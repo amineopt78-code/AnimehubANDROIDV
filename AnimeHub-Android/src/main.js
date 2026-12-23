@@ -104,6 +104,11 @@ function playEpisode(a, number) {
 
   enabled.addEventListener('change', () => session.setEnabled(enabled.checked));
   select.addEventListener('change', async () => {
+    if (select.value === '') {
+      session.dispose();
+      status.textContent = 'الترجمة متوقفة';
+      return;
+    }
     const track = state.subtitleTracks[Number(select.value)];
     if (!track) return;
     status.textContent = 'جارٍ تحميل ' + track.label + '...';
@@ -133,7 +138,7 @@ function playEpisode(a, number) {
   video.play().catch(() => {});
 
   discoverEpisodeSubtitles(a, number, url).then(async result => {
-    if (state.activeAnime?.id !== a.id || !$('#video')) return;
+    if (state.activeAnime?.id !== a.id || $('#video') !== video) return;
     state.subtitleTracks = result.tracks || [];
     select.innerHTML = '<option value="">بدون ترجمة</option>' +
       state.subtitleTracks.map((track, index) =>
@@ -157,7 +162,7 @@ function playEpisode(a, number) {
       status.textContent = 'لم نعثر على ملفات ترجمة لهذا المصدر.';
     }
   }).catch(error => {
-    if (state.activeAnime?.id === a.id && $('#subtitle-status')) {
+    if (state.activeAnime?.id === a.id && $('#video') === video && $('#subtitle-status')) {
       status.textContent = error.message || 'تعذر الاتصال بخدمة الترجمات';
     }
   });
