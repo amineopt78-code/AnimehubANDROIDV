@@ -57,7 +57,11 @@ jobs:
 
       - name: Install Android SDK packages
         run: |
+          # sdkmanager can close the pipe after accepting licenses; avoid pipefail
+          # treating the expected SIGPIPE from yes as a workflow failure.
+          set +o pipefail
           yes | "$SDKMANAGER" --licenses
+          set -o pipefail
           "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Install JavaScript dependencies
