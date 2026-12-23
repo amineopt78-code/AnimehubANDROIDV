@@ -1,11 +1,24 @@
 const API_BASE = 'http://127.0.0.1:4000';
 const ANILIST_URL = 'https://graphql.anilist.co';
 
-async function apiJson(path) {
-  const response = await fetch(API_BASE + path, {
+async function fetchWithTimeout(url, options = {}, timeoutMs = 15000, timeoutMessage = 'انتهت مهلة الاتصال') {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } catch (error) {
+    if (error?.name === 'AbortError') throw new Error(timeoutMessage);
+    throw new Error('تعذر الاتصال بالخادم: ' + (error?.message || 'تحقق من تشغيل السيرفر والاتصال'));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function apiJson(path, timeoutMs = 18000) {
+  const response = await fetchWithTimeout(API_BASE + path, {
     headers: { Accept: 'application/json' },
     cache: 'no-store'
-  });
+  }, timeoutMs, 'تأخر رد Anivexa أكثر من اللازم (' + path + ')');
   const body = await response.text();
   let data;
   try { data = JSON.parse(body); } catch { data = body; }
@@ -20,7 +33,7 @@ function titleKey(value) {
   return String(value || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9\u0600-\u06ff]/g, '');
 }
 
-async function resolveAniListId(anime) {
+async function resolveAniListId(anime, onStatus = () => {}) {
   const explicit = Number(anime?.anilistId || String(anime?.id || '').match(/^anilist-(\d+)$/)?.[1]);
   if (Number.isInteger(explicit) && explicit > 0) return explicit;
 
@@ -31,11 +44,12 @@ async function resolveAniListId(anime) {
   } catch {}
 
   const query = 'query ($search: String) { Page(perPage: 8) { media(search: $search, type: ANIME, isAdult: false, sort: [SEARCH_MATCH, POPULARITY_DESC]) { id title { romaji english native } } } }';
-  const response = await fetch(ANILIST_URL, {
+  onStatus('جارٍ تحديد معرّف الأنمي عبر AniList...');
+  const response = await fetchWithTimeout(ANILIST_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ query, variables: { search: anime.title } })
-  });
+  }, 12000, 'انتهت مهلة AniList. تحقق من اتصال الإنترنت ثم أعد المحاولة.');
   if (!response.ok) throw new Error('AniList search failed: HTTP ' + response.status);
   const result = await response.json();
   const candidates = result?.data?.Page?.media || [];
@@ -153,9 +167,11 @@ function providerOrder(providers, videoUrl) {
     : names;
 }
 
-export async function discoverEpisodeSubtitles(anime, episode, videoUrl) {
-  const anilistId = await resolveAniListId(anime);
-  const catalog = await apiJson('/episodes/' + encodeURIComponent(anilistId));
+export async function discoverEpisodeSubtitles(anime, episode, videoUrl, onStatus = () => {}) {
+  onStatus('جارٍ تحديد الأنمي...');
+  const anilistId = await resolveAniListId(anime, onStatus);
+  onStatus('تم تحديد الأنمي. جارٍ الاتصال بـ Anivexa لجلب قائمة الحلقات...');
+  const catalog = await apiJson('/episodes/' + encodeURIComponent(anilistId), 25000);
   const providers = collectProviders(catalog);
   const ordered = providerOrder(providers, videoUrl);
   if (!ordered.length) throw new Error('Anivexa لم يُرجع قائمة مزودات للحلقات');
@@ -168,7 +184,8 @@ export async function discoverEpisodeSubtitles(anime, episode, videoUrl) {
     const path = '/watch/' + encodeURIComponent(provider) + '/' +
       encodeURIComponent(anilistId) + '/sub/' + encodeURIComponent(watchId);
     try {
-      const watchData = await apiJson(path);
+      onStatus('تم العثور على مزود ' + provider + '. جارٍ فحص ترجمة الحلقة...');
+      const watchData = await apiJson(path, 18000);
       const tracks = extractSubtitleTracks(watchData, provider);
       if (!tracks.length) continue;
       const arabic = tracks.filter(isArabicTrack);
@@ -181,6 +198,7 @@ export async function discoverEpisodeSubtitles(anime, episode, videoUrl) {
     }
   }
 
+  onStatus('اكتمل فحص المزودات.');
   if (fallback.length) return { anilistId, provider: fallback[0].provider, tracks: fallback, selected: null };
   return { anilistId, provider: null, tracks: [], selected: null };
 }
