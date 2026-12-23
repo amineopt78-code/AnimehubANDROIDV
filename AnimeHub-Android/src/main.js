@@ -137,7 +137,11 @@ function playEpisode(a, number) {
   }
   video.play().catch(() => {});
 
-  discoverEpisodeSubtitles(a, number, url).then(async result => {
+  discoverEpisodeSubtitles(a, number, url, message => {
+    if (state.activeAnime?.id === a.id && $('#video') === video && $('#subtitle-status')) {
+      status.textContent = message;
+    }
+  }).then(async result => {
     if (state.activeAnime?.id !== a.id || $('#video') !== video) return;
     state.subtitleTracks = result.tracks || [];
     select.innerHTML = '<option value="">بدون ترجمة</option>' +
