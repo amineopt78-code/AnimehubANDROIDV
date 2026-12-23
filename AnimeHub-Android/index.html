@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#090910" />
+  <title>AnimeHub</title>
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark">A</span><span>Anime<span class="accent">Hub</span></span></div>
+      <button id="search-toggle" class="icon-btn" aria-label="بحث">⌕</button>
+    </header>
+    <main>
+      <section id="hero" class="hero">
+        <div class="hero-content">
+          <span class="eyebrow">عالم الأنمي بين يديك</span>
+          <h1 id="hero-title">اكتشف أنميك القادم</h1>
+          <p id="hero-desc">أحدث الحلقات والمغامرات في مكان واحد.</p>
+          <button id="hero-action" class="primary-btn">استكشف الآن</button>
+        </div>
+      </section>
+      <section id="search-panel" class="search-panel hidden">
+        <input id="search-input" type="search" placeholder="ابحث عن أنمي..." autocomplete="off" />
+      </section>
+      <section class="section">
+        <div class="section-heading"><div><span class="eyebrow">اختياراتنا</span><h2>اكتشف الأنمي</h2></div><span id="count" class="muted"></span></div>
+        <div id="anime-grid" class="anime-grid"><div class="loading">جارٍ تحميل المكتبة...</div></div>
+      </section>
+    </main>
+    <nav class="bottom-nav">
+      <button class="nav-item active" data-tab="home"><span>⌂</span>الرئيسية</button>
+      <button class="nav-item" data-tab="search"><span>⌕</span>بحث</button>
+      <button class="nav-item" data-tab="saved"><span>♡</span>مكتبتي</button>
+    </nav>
+    <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-card">
+        <button id="modal-close" class="close-btn" aria-label="إغلاق">×</button>
+        <div id="modal-body"></div>
+      </div>
+    </div>
+    <div id="toast" class="toast hidden"></div>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
