@@ -80,7 +80,7 @@ function playEpisode(a, number) {
   const url = a.links?.[number];
   if (!url) return;
   destroyPlayer();
-  $('#player-area').innerHTML = \`
+  $('#player-area').innerHTML = `
     <div class="player-wrap">
       <div class="video-stage">
         <video id="video" controls playsinline autoplay></video>
@@ -91,8 +91,8 @@ function playEpisode(a, number) {
         <select id="subtitle-select" disabled><option value="">جارٍ البحث عن ترجمة عربية...</option></select>
         <span id="subtitle-status" role="status">يتم البحث عن الترجمات المتاحة...</span>
       </div>
-      <p class="muted">الحلقة \${escapeHtml(number)}</p>
-    </div>\`;
+      <p class="muted">الحلقة ${escapeHtml(number)}</p>
+    </div>`;
   const video = $('#video');
   const canvas = $('#ass-canvas');
   const select = $('#subtitle-select');
@@ -142,7 +142,7 @@ function playEpisode(a, number) {
     state.subtitleTracks = result.tracks || [];
     select.innerHTML = '<option value="">بدون ترجمة</option>' +
       state.subtitleTracks.map((track, index) =>
-        \`<option value="\${index}">\${escapeHtml(track.label)} (\${escapeHtml(track.provider)} · \${escapeHtml(track.format)})</option>\`
+        `<option value="${index}">${escapeHtml(track.label)} (${escapeHtml(track.provider)} · ${escapeHtml(track.format)})</option>`
       ).join('');
     select.disabled = !state.subtitleTracks.length;
     const chosen = result.selected;
