@@ -7,7 +7,7 @@ const state = { anime: [], filtered: [], saved: readSaved(), query: '', activeAn
 
 const $ = (s) => document.querySelector(s);
 const escapeHtml = (v='') => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const posterOf = a => { const poster = String(a?.poster || '').trim(); if (!poster) return ''; if (/^(https?:|data:|blob:)/i.test(poster)) return poster; return `https://raw.githubusercontent.com/amineopt78-code/Amine./main/${poster.replace(/^\\/+/, '')}`; };
+const posterOf = a => { const poster = String(a?.poster || '').trim(); if (!poster) return ''; if (/^(https?:|data:|blob:)/i.test(poster)) return poster; const relativePath = poster.startsWith('/') ? poster.slice(1) : poster; return `https://raw.githubusercontent.com/amineopt78-code/Amine./main/${relativePath}`; };
 const episodesOf = a => a.links && typeof a.links === 'object' ? Object.entries(a.links).filter(([,url]) => typeof url === 'string' && url.trim()) : [];
 
 async function loadLibrary() {
