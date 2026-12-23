@@ -17,8 +17,10 @@ export function createSubtitleSession(video, canvas) {
   let nativeTrack = null;
   let blobUrl = null;
   let enabled = true;
+  let generation = 0;
 
   function clearCurrent() {
+    generation += 1;
     if (assRenderer) {
       try { assRenderer.dispose(); } catch {}
       assRenderer = null;
@@ -38,10 +40,12 @@ export function createSubtitleSession(video, canvas) {
 
   async function load(track) {
     clearCurrent();
+    const currentGeneration = generation;
     if (!track?.url) throw new Error('رابط الترجمة غير صالح');
     const response = await fetch(track.url, { cache: 'no-store' });
     if (!response.ok) throw new Error('تعذر تنزيل ملف الترجمة: HTTP ' + response.status);
     const content = await response.text();
+    if (currentGeneration !== generation) return;
     const format = String(track.format || '').toLowerCase();
 
     if (format === 'ass' || format === 'ssa' || /^\s*\[Script Info\]/i.test(content)) {
