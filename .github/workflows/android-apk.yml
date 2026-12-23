@@ -1,4 +1,4 @@
-name: Build AnimeHub Android APK
+name: AnimeHub APK Builder - Arabic Subtitles
 
 on:
   push:
