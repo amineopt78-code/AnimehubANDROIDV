@@ -2,11 +2,12 @@ import './style.css';
 import Hls from 'hls.js';
 
 const LIBRARY_URL = 'https://raw.githubusercontent.com/amineopt78-code/Amine./main/library.json';
-const state = { anime: [], filtered: [], saved: new Set(JSON.parse(localStorage.getItem('animehub:saved') || '[]')), query: '', activeAnime: null, hls: null };
+const readSaved = () => { try { const value = JSON.parse(localStorage.getItem('animehub:saved') || '[]'); return new Set(Array.isArray(value) ? value : []); } catch { return new Set(); } };
+const state = { anime: [], filtered: [], saved: readSaved(), query: '', activeAnime: null, hls: null };
 
 const $ = (s) => document.querySelector(s);
 const escapeHtml = (v='') => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const posterOf = a => a.poster || '';
+const posterOf = a => { const poster = String(a?.poster || '').trim(); if (!poster) return ''; if (/^(https?:|data:|blob:)/i.test(poster)) return poster; return `https://raw.githubusercontent.com/amineopt78-code/Amine./main/${poster.replace(/^\\/+/, '')}`; };
 const episodesOf = a => a.links && typeof a.links === 'object' ? Object.entries(a.links).filter(([,url]) => typeof url === 'string' && url.trim()) : [];
 
 async function loadLibrary() {
@@ -53,7 +54,7 @@ function openAnime(id) {
   const eps = episodesOf(a);
   $('#modal-body').innerHTML = `
     <div class="detail-layout">
-      ${a.poster ? `<img class="detail-poster" src="${escapeHtml(a.poster)}" alt="">` : ''}
+      ${posterOf(a) ? `<img class="detail-poster" src="${escapeHtml(posterOf(a))}" alt="">` : ''}
       <div class="detail-info"><span class="eyebrow">${escapeHtml(a.year || 'Anime')}</span><h2>${escapeHtml(a.title || '')}</h2>
       <p>${escapeHtml(a.story || 'لا توجد قصة متاحة حالياً.')}</p>
       <div class="detail-meta">${escapeHtml(a.genres || '')}</div>
