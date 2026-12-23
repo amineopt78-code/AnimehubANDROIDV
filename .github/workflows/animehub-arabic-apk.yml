@@ -1,0 +1,91 @@
+name: AnimeHub Arabic Subtitles APK CI
+
+on:
+  push:
+    branches:
+      - feature/arabic-ass-subtitles
+    paths:
+      - 'AnimeHub-Android/**'
+      - '.github/workflows/animehub-arabic-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build AnimeHub Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+
+    steps:
+      - name: Checkout development branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/arabic-ass-subtitles
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: AnimeHub-Android/package.json
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Locate Android SDK tools
+        run: |
+          test -d "$ANDROID_HOME"
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort | tail -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "Android sdkmanager was not found in $ANDROID_HOME"
+            exit 1
+          fi
+          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+
+      - name: Install Android SDK packages
+        run: |
+          yes | "$SDKMANAGER" --licenses
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Install JavaScript dependencies
+        working-directory: AnimeHub-Android
+        run: npm install --no-audit --no-fund
+
+      - name: Build web application
+        working-directory: AnimeHub-Android
+        run: npm run build
+
+      - name: Generate native Android project
+        working-directory: AnimeHub-Android
+        run: npx cap add android
+
+      - name: Sync Capacitor Android project
+        working-directory: AnimeHub-Android
+        run: npx cap sync android
+
+      - name: Build debug APK
+        working-directory: AnimeHub-Android/android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AnimeHub-Arabic-Subtitles-APK
+          path: AnimeHub-Android/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
