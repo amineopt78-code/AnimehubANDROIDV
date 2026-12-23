@@ -156,7 +156,10 @@ function playEpisode(a, number) {
     const signal = state.discovery.signal;
     try {
       status.textContent = 'جارٍ تنزيل الترجمة للترجمة الآلية...';
+      const partKey = cacheKey + ':part';
       const result = await translateSubtitle(await fetchSubtitle(source), {
+        partial: await readSubtitle(partKey) || {},
+        onBatch: done => saveSubtitle(partKey, done).catch(() => {}),
         apiKey: getApiKey(), title: a.title, signal,
         onProgress: percent => { if (alive()) status.textContent = `جارٍ الترجمة إلى العربية... ${percent}%`; }
       });

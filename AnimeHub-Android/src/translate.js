@@ -2,7 +2,8 @@
 import { fetchJson } from './net.js';
 import { detectFormat } from './subtitle-format.js';
 
-const MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
+const MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'];
+const ATTEMPTS = 9;
 const BATCH = 80;
 const KEY_NAME = 'animehub:gemini-key';
 
@@ -68,7 +69,7 @@ async function translateBatch(lines, { apiKey, title, signal, retryMs }) {
     'Return only a JSON array of strings with exactly the same length and order.\n' + JSON.stringify(lines);
   let model = 0;
   let last;
-  for (let attempt = 0; attempt < 5; attempt += 1) {
+  for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
     if (signal?.aborted) throw new Error('أُلغيت الترجمة');
     try {
       const data = await fetchJson(`https://generativelanguage.googleapis.com/v1beta/models/${MODELS[model]}:generateContent`, {
@@ -85,24 +86,28 @@ async function translateBatch(lines, { apiKey, title, signal, retryMs }) {
       if (signal?.aborted) throw new Error('أُلغيت الترجمة');
       if (error.status === 400 || error.status === 401 || error.status === 403) throw new Error(`رفض Gemini الطلب (HTTP ${error.status}). تحقق من المفتاح`);
       last = error;
-      // النموذج غير متاح أو بلغ حدّه: ننتقل للنموذج البديل.
-      if ((error.status === 404 || error.status === 429) && model < MODELS.length - 1) { model += 1; continue; }
-      await wait(error.status === 429 ? retryMs * 6 : retryMs, signal);
+      // مشغول (503) أو بلغ حدّه أو غير متاح: نجرب النموذج التالي، وننتظر أطول بعد كل دورة.
+      model = (model + 1) % MODELS.length;
+      if (model === 0) await wait(retryMs * 2 ** Math.floor(attempt / MODELS.length), signal);
     }
   }
-  throw new Error(last?.status === 429 ? 'بلغت حد الاستخدام المجاني، حاول لاحقاً' : 'فشلت الترجمة: ' + (last?.message || 'خطأ'));
+  throw new Error(last?.status === 429 ? 'بلغت حد الاستخدام المجاني، حاول لاحقاً'
+    : last?.status === 503 ? 'خوادم Gemini مشغولة الآن. اضغط «ترجم الآن» بعد دقائق وسنكمل من حيث توقفنا'
+    : 'فشلت الترجمة: ' + (last?.message || 'خطأ'));
 }
 
-export async function translateSubtitle(content, { apiKey, title = '', signal, onProgress = () => {}, retryMs = 5000 }) {
+export async function translateSubtitle(content, { apiKey, title = '', signal, onProgress = () => {}, retryMs = 5000, partial = {}, onBatch = () => {} }) {
   const parsed = parseCues(content);
   if (!parsed.cues.length) throw new Error('لا يوجد نص للترجمة في هذا الملف');
   const unique = [...new Set(parsed.cues.map(cue => cue.text))];
-  const done = new Map();
+  const done = new Map(Object.entries(partial));
   for (let start = 0; start < unique.length; start += BATCH) {
     onProgress(Math.round(start / unique.length * 100));
-    const lines = unique.slice(start, start + BATCH);
+    const lines = unique.slice(start, start + BATCH).filter(line => !done.has(line));
+    if (!lines.length) continue;
     const result = await translateBatch(lines, { apiKey, title, signal, retryMs });
     lines.forEach((line, i) => done.set(line, result[i]));
+    await onBatch(Object.fromEntries(done));
   }
   return { format: parsed.format, content: parsed.build(parsed.cues.map(cue => done.get(cue.text))) };
 }

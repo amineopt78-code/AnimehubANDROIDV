@@ -124,6 +124,12 @@ test('الترجمة الآلية: تحافظ على التوقيت والتنس
   const out = await translateSubtitle(ass, { apiKey: 'k' });
   assert.match(out.content, /0:00:01\.00,0:00:02\.00,Default,,0,0,0,,\{\\pos\(1,2\)\}مرحباً أيها العالم\\Nوداعاً/);
   assert.notEqual(urls[0], urls[1]);
+  globalThis.fetch = () => assert.fail('محفوظ مسبقاً');
+  await translateSubtitle(ass, { apiKey: 'k', partial: { 'Hello, world\nBye': 'x' } });
+  let n = 0;
+  globalThis.fetch = () => (++n < 5 ? reply({}, 503) : reply({ candidates: [{ content: { parts: [{ text: '["x"]' }] } }] }));
+  await translateSubtitle(ass, { apiKey: 'k', retryMs: 1 });
+  assert.equal(n, 5);
   const srt = parseCues('1\n00:00:01,000 --> 00:00:02,000\n<i>Hi</i>\n');
   assert.match(srt.build(['أهلاً']), /00:00:01,000 --> 00:00:02,000\nأهلاً/);
   assert.equal(pickSourceTrack([{ label: 'Signs', language: 'en' }, { label: 'Français', language: 'fr' }, { label: 'English', language: 'en' }]).label, 'English');
