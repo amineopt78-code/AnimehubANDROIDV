@@ -43,7 +43,7 @@ async function download(track) {
   }
 }
 
-export function createSubtitleSession(video, canvas) {
+export function createSubtitleSession(video) {
   let assRenderer = null;
   let nativeTrack = null;
   let blobUrl = null;
@@ -65,8 +65,9 @@ export function createSubtitleSession(video, canvas) {
       URL.revokeObjectURL(blobUrl);
       blobUrl = null;
     }
-    canvas.style.display = 'none';
   }
+
+  const showAss = () => { if (assRenderer?.canvasParent) assRenderer.canvasParent.style.display = enabled ? '' : 'none'; };
 
   /** يعيد false إذا حلّ طلب أحدث محل هذا الطلب. */
   async function load(track) {
@@ -85,10 +86,8 @@ export function createSubtitleSession(video, canvas) {
     if (detectFormat(content, track.format) === 'ass') {
       const SubtitlesOctopus = await loadOctopus();
       if (current !== generation) return false;
-      canvas.style.display = enabled ? 'block' : 'none';
       assRenderer = new SubtitlesOctopus({
         video,
-        canvas,
         subContent: content,
         renderMode: 'wasm-blend',
         workerUrl: asset('libass/subtitles-octopus-worker.js'),
@@ -97,6 +96,7 @@ export function createSubtitleSession(video, canvas) {
         fallbackFont: asset('fonts/fallback-arabic.ttf'),
         onError: error => console.error('ASS renderer error:', error)
       });
+      showAss();
       return true;
     }
 
@@ -114,7 +114,7 @@ export function createSubtitleSession(video, canvas) {
 
   function setEnabled(value) {
     enabled = Boolean(value);
-    if (assRenderer) canvas.style.display = enabled ? 'block' : 'none';
+    showAss();
     if (nativeTrack) nativeTrack.track.mode = enabled ? 'showing' : 'disabled';
   }
 

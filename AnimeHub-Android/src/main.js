@@ -91,7 +91,6 @@ function playEpisode(a, number) {
     <div class="player-wrap">
       <div class="video-stage">
         <video id="video" controls controlslist="nofullscreen" playsinline autoplay></video>
-        <canvas id="ass-canvas" class="ass-canvas" aria-hidden="true"></canvas>
         <button id="stage-full" class="stage-full" aria-label="ملء الشاشة">⛶</button>
       </div>
       <div id="video-error" class="video-error hidden" role="alert"><span></span><button id="video-retry" class="secondary-btn">إعادة المحاولة</button></div>
@@ -117,7 +116,6 @@ function playEpisode(a, number) {
       <p class="muted">الحلقة ${escapeHtml(number)}</p>
     </div>`;
   const video = $('#video');
-  const canvas = $('#ass-canvas');
   const stage = video.parentElement;
   const select = $('#subtitle-select');
   const sourceSelect = $('#source-select');
@@ -125,7 +123,7 @@ function playEpisode(a, number) {
   const status = $('#subtitle-status');
   const errorBox = $('#video-error');
   const retry = $('#discover-retry');
-  const session = createSubtitleSession(video, canvas);
+  const session = createSubtitleSession(video);
   state.subtitleSession = session;
   const tracks = [];
   const streams = [];

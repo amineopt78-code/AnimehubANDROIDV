@@ -19,7 +19,7 @@ button,input{font:inherit}button{cursor:pointer}#app{max-width:900px;margin:auto
 /* Subtitle rendering layer */
 .video-stage{position:relative;width:100%;background:#000;border-radius:12px;overflow:hidden}
 .video-stage video{position:relative;z-index:1;display:block;width:100%;max-height:50vh;background:#000;border-radius:12px}
-.video-stage .ass-canvas{position:absolute;z-index:2;inset:0;width:100%;height:100%;display:none;pointer-events:none}
+.video-stage .libassjs-canvas-parent{position:relative;z-index:2;pointer-events:none}
 .subtitle-controls{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:11px;padding:10px;border:1px solid #ffffff14;border-radius:12px;background:#171421}
 .subtitle-toggle{display:flex;align-items:center;gap:6px;color:#eee;font-size:12px;white-space:nowrap}
 .subtitle-toggle input{accent-color:#a855f7}
