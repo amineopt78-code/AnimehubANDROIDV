@@ -24,7 +24,7 @@ async function resolveAniListId(anime) {
   const explicit = Number(anime?.anilistId || String(anime?.id || '').match(/^anilist-(\d+)$/)?.[1]);
   if (Number.isInteger(explicit) && explicit > 0) return explicit;
 
-  const cacheKey = 'animehub:anilist-id:' + anime.id;
+  const cacheKey = 'animehub:anilist-id:' + anime.id + ':' + titleKey(anime.title);
   try {
     const cached = Number(localStorage.getItem(cacheKey));
     if (cached > 0) return cached;
@@ -46,9 +46,9 @@ async function resolveAniListId(anime) {
     [item.title?.romaji, item.title?.english, item.title?.native]
       .some(title => titleKey(title) === wanted)
   );
-  const selected = exact || candidates[0];
-  try { localStorage.setItem(cacheKey, String(selected.id)); } catch {}
-  return Number(selected.id);
+  if (!exact) throw new Error('لم أتمكن من مطابقة عنوان الأنمي بدقة في AniList، أوقفت البحث لتجنب جلب ترجمة لأنمي آخر');
+  try { localStorage.setItem(cacheKey, String(exact.id)); } catch {}
+  return Number(exact.id);
 }
 
 function episodeNumber(item, fallback) {
