@@ -42,7 +42,17 @@ export function createSubtitleSession(video, canvas) {
     clearCurrent();
     const currentGeneration = generation;
     if (!track?.url) throw new Error('رابط الترجمة غير صالح');
-    const response = await fetch(track.url, { cache: 'no-store' });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    let response;
+    try {
+      response = await fetch(track.url, { cache: 'no-store', signal: controller.signal });
+    } catch (error) {
+      if (error?.name === 'AbortError') throw new Error('انتهت مهلة تحميل ملف الترجمة');
+      throw new Error('تعذر الاتصال بملف الترجمة: ' + (error?.message || 'خطأ شبكة'));
+    } finally {
+      clearTimeout(timer);
+    }
     if (!response.ok) throw new Error('تعذر تنزيل ملف الترجمة: HTTP ' + response.status);
     const content = await response.text();
     if (currentGeneration !== generation) return;
