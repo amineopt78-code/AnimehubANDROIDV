@@ -1,15 +1,41 @@
-import SubtitlesOctopus from '@biliblitz/libass-wasm';
+import { Capacitor, CapacitorHttp } from '@capacitor/core';
+import { linkSignals } from './net.js';
+import { decodeSubtitle, detectFormat, toVtt } from './subtitle-format.js';
 
-function removeNativeTracks(video) {
-  video.querySelectorAll('track[data-animehub-subtitle]').forEach(node => node.remove());
+const asset = path => new URL('./' + path, document.baseURI).href;
+let octopusScript = null;
+
+function loadOctopus() {
+  octopusScript ||= new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = asset('libass/subtitles-octopus.js');
+    script.onload = () => window.SubtitlesOctopus ? resolve(window.SubtitlesOctopus) : reject(new Error('محرك ASS غير متاح'));
+    script.onerror = () => { octopusScript = null; script.remove(); reject(new Error('تعذر تحميل محرك ASS')); };
+    document.head.appendChild(script);
+  });
+  return octopusScript;
 }
 
-function toVtt(content, format) {
-  let text = String(content || '').replace(/^\uFEFF/, '').replace(/\r/g, '');
-  if (format === 'srt') {
-    text = text.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2');
+async function download(track) {
+  // على Android يمر الطلب عبر الشبكة الأصلية: لا قيود CORS، وتُرسل ترويسات المزود.
+  if (Capacitor.isNativePlatform() && !/^(blob|data):/.test(track.url)) {
+    const response = await CapacitorHttp.get({
+      url: track.url, headers: track.headers || {}, responseType: 'arraybuffer', connectTimeout: 15000, readTimeout: 15000
+    });
+    if (response.status < 200 || response.status >= 300) throw new Error('HTTP ' + response.status);
+    return Uint8Array.from(atob(String(response.data).replace(/\s/g, '')), c => c.charCodeAt(0));
   }
-  return /^WEBVTT/m.test(text) ? text : 'WEBVTT\n\n' + text;
+  const link = linkSignals(null, 15000);
+  try {
+    const response = await fetch(track.url, { cache: 'no-store', headers: track.headers || {}, signal: link.signal });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    return new Uint8Array(await response.arrayBuffer());
+  } catch (error) {
+    if (link.timedOut()) throw new Error('انتهت المهلة');
+    throw error;
+  } finally {
+    link.done();
+  }
 }
 
 export function createSubtitleSession(video, canvas) {
@@ -35,52 +61,50 @@ export function createSubtitleSession(video, canvas) {
       blobUrl = null;
     }
     canvas.style.display = 'none';
-    removeNativeTracks(video);
   }
 
+  /** يعيد false إذا حلّ طلب أحدث محل هذا الطلب. */
   async function load(track) {
     clearCurrent();
-    const currentGeneration = generation;
+    const current = generation;
     if (!track?.url) throw new Error('رابط الترجمة غير صالح');
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15000);
-    let response;
+    let content;
     try {
-      response = await fetch(track.url, { cache: 'no-store', signal: controller.signal });
+      content = decodeSubtitle(await download(track));
     } catch (error) {
-      if (error?.name === 'AbortError') throw new Error('انتهت مهلة تحميل ملف الترجمة');
-      throw new Error('تعذر الاتصال بملف الترجمة: ' + (error?.message || 'خطأ شبكة'));
-    } finally {
-      clearTimeout(timer);
+      if (current !== generation) return false;
+      throw new Error('تعذر تنزيل ملف الترجمة: ' + error.message);
     }
-    if (!response.ok) throw new Error('تعذر تنزيل ملف الترجمة: HTTP ' + response.status);
-    const content = await response.text();
-    if (currentGeneration !== generation) return;
-    const format = String(track.format || '').toLowerCase();
+    if (current !== generation) return false;
 
-    if (format === 'ass' || format === 'ssa' || /^\s*\[Script Info\]/i.test(content)) {
+    if (detectFormat(content, track.format) === 'ass') {
+      const SubtitlesOctopus = await loadOctopus();
+      if (current !== generation) return false;
       canvas.style.display = enabled ? 'block' : 'none';
       assRenderer = new SubtitlesOctopus({
         video,
         canvas,
         subContent: content,
         renderMode: 'wasm-blend',
+        workerUrl: asset('libass/subtitles-octopus-worker.js'),
+        legacyWorkerUrl: asset('libass/subtitles-octopus-worker-legacy.js'),
+        fonts: [asset('fonts/fallback-arabic.ttf')],
+        fallbackFont: asset('fonts/fallback-arabic.ttf'),
         onError: error => console.error('ASS renderer error:', error)
       });
-      return;
+      return true;
     }
 
-    const vtt = toVtt(content, format);
-    blobUrl = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt;charset=utf-8' }));
+    blobUrl = URL.createObjectURL(new Blob([toVtt(content)], { type: 'text/vtt;charset=utf-8' }));
     nativeTrack = document.createElement('track');
     nativeTrack.kind = 'subtitles';
     nativeTrack.label = track.label || 'Subtitles';
     nativeTrack.srclang = track.language || 'und';
     nativeTrack.src = blobUrl;
     nativeTrack.default = true;
-    nativeTrack.dataset.animehubSubtitle = 'true';
     video.appendChild(nativeTrack);
     nativeTrack.track.mode = enabled ? 'showing' : 'disabled';
+    return true;
   }
 
   function setEnabled(value) {
@@ -89,9 +113,5 @@ export function createSubtitleSession(video, canvas) {
     if (nativeTrack) nativeTrack.track.mode = enabled ? 'showing' : 'disabled';
   }
 
-  function dispose() {
-    clearCurrent();
-  }
-
-  return { load, setEnabled, dispose };
+  return { load, setEnabled, dispose: clearCurrent };
 }

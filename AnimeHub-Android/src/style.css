@@ -25,3 +25,13 @@ button,input{font:inherit}button{cursor:pointer}#app{max-width:900px;margin:auto
 .subtitle-toggle input{accent-color:#a855f7}
 .subtitle-controls select{min-width:125px;max-width:100%;flex:1;border:1px solid #40344e;border-radius:9px;padding:8px;background:#211b2b;color:#fff;font:inherit;font-size:11px}
 #subtitle-status{color:#a9a1b7;font-size:10px;flex-basis:100%;line-height:1.6}
+
+.stage-full{position:absolute;z-index:3;top:6px;left:6px;width:34px;height:34px;border:0;border-radius:9px;background:#0009;color:#fff;font-size:18px}
+.video-stage:fullscreen{display:flex;flex-direction:column;justify-content:center;border-radius:0}
+.video-stage:fullscreen video{max-height:100vh;height:100%}
+video::cue{direction:rtl;unicode-bidi:plaintext}
+.video-error{display:flex;gap:10px;align-items:center;justify-content:space-between;margin-top:9px;font-size:12px;color:#ffb4b4}
+.video-error.hidden{display:none}
+.provider-status{list-style:none;padding:0;margin:10px 0;display:flex;flex-wrap:wrap;gap:6px}
+.provider-status li{font-size:10px;padding:4px 8px;border-radius:8px;background:#171421;color:#918ba1}
+.provider-status li.done{color:#9ee6b0}.provider-status li.error{color:#ffb4b4}

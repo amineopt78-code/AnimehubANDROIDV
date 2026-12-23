@@ -68,6 +68,10 @@ jobs:
         working-directory: AnimeHub-Android
         run: npm install --no-audit --no-fund
 
+      - name: Run tests
+        working-directory: AnimeHub-Android
+        run: npm test
+
       - name: Build web application
         working-directory: AnimeHub-Android
         run: npm run build

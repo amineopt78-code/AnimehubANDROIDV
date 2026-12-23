@@ -1,11 +1,11 @@
 import './style.css';
 import Hls from 'hls.js';
-import { discoverEpisodeSubtitles } from './anivexa.js';
+import { discoverSources, isArabicTrack } from './anivexa.js';
 import { createSubtitleSession } from './subtitles.js';
 
 const LIBRARY_URL = 'https://raw.githubusercontent.com/amineopt78-code/Amine./main/library.json';
 const readSaved = () => { try { const value = JSON.parse(localStorage.getItem('animehub:saved') || '[]'); return new Set(Array.isArray(value) ? value : []); } catch { return new Set(); } };
-const state = { anime: [], filtered: [], saved: readSaved(), query: '', activeAnime: null, hls: null, subtitleSession: null, subtitleTracks: [] };
+const state = { anime: [], filtered: [], saved: readSaved(), query: '', activeAnime: null, hls: null, subtitleSession: null, discovery: null };
 
 const $ = (s) => document.querySelector(s);
 const escapeHtml = (v='') => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -83,97 +83,183 @@ function playEpisode(a, number) {
   $('#player-area').innerHTML = `
     <div class="player-wrap">
       <div class="video-stage">
-        <video id="video" controls playsinline autoplay></video>
+        <video id="video" controls controlslist="nofullscreen" playsinline autoplay></video>
         <canvas id="ass-canvas" class="ass-canvas" aria-hidden="true"></canvas>
+        <button id="stage-full" class="stage-full" aria-label="ملء الشاشة">⛶</button>
       </div>
+      <div id="video-error" class="video-error hidden" role="alert"><span></span><button id="video-retry" class="secondary-btn">إعادة المحاولة</button></div>
       <div class="subtitle-controls">
         <label class="subtitle-toggle"><input id="subtitle-enabled" type="checkbox" checked> الترجمة</label>
         <select id="subtitle-select" disabled><option value="">جارٍ البحث عن ترجمة عربية...</option></select>
         <span id="subtitle-status" role="status">يتم البحث عن الترجمات المتاحة...</span>
       </div>
+      <div class="subtitle-controls">
+        <select id="source-select"><option value="">رابط المكتبة</option></select>
+        <button id="discover-retry" class="secondary-btn hidden">إعادة البحث</button>
+      </div>
+      <ul id="provider-status" class="provider-status"></ul>
       <p class="muted">الحلقة ${escapeHtml(number)}</p>
     </div>`;
   const video = $('#video');
   const canvas = $('#ass-canvas');
+  const stage = video.parentElement;
   const select = $('#subtitle-select');
+  const sourceSelect = $('#source-select');
   const enabled = $('#subtitle-enabled');
   const status = $('#subtitle-status');
+  const errorBox = $('#video-error');
+  const retry = $('#discover-retry');
   const session = createSubtitleSession(video, canvas);
   state.subtitleSession = session;
-  state.subtitleTracks = [];
+  const tracks = [];
+  const streams = [];
+  let currentUrl = url;
+  let userPicked = false;
+  let arabicLoaded = false;
 
+  const alive = () => $('#video') === video;
+
+  function fail(message) {
+    errorBox.querySelector('span').textContent = message;
+    errorBox.classList.remove('hidden');
+  }
+
+  function playSource(source, resumeAt = 0) {
+    currentUrl = source;
+    errorBox.classList.add('hidden');
+    if (state.hls) { state.hls.destroy(); state.hls = null; }
+    if (resumeAt > 0) video.addEventListener('loadedmetadata', () => { video.currentTime = resumeAt; }, { once: true });
+    if (source.includes('.m3u8') && Hls.isSupported()) {
+      const hls = new Hls();
+      let networkRetries = 0;
+      let mediaRecovered = false;
+      hls.on(Hls.Events.ERROR, (_, data) => {
+        if (!data.fatal) return;
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && data.details !== 'manifestLoadError' && networkRetries++ < 2) hls.startLoad();
+        else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !mediaRecovered) { mediaRecovered = true; hls.recoverMediaError(); }
+        else fail('تعذر تشغيل هذا المصدر. تحقق من الاتصال أو اختر مصدراً آخر.');
+      });
+      hls.loadSource(source);
+      hls.attachMedia(video);
+      state.hls = hls;
+    } else {
+      video.src = source;
+    }
+    video.play().catch(() => {});
+  }
+
+  video.addEventListener('error', () => { if (alive() && !state.hls) fail('تعذر تشغيل هذا المصدر. تحقق من الاتصال أو اختر مصدراً آخر.'); });
+  $('#video-retry').addEventListener('click', () => playSource(currentUrl, video.currentTime));
+  $('#stage-full').addEventListener('click', () => {
+    // نكبّر الحاوية لا الفيديو حتى تبقى ترجمة ASS ظاهرة.
+    if (document.fullscreenElement) document.exitFullscreen();
+    else stage.requestFullscreen?.().catch(() => toast('تعذر ملء الشاشة'));
+  });
   enabled.addEventListener('change', () => session.setEnabled(enabled.checked));
+
+  async function useTrack(track) {
+    status.textContent = 'جارٍ تحميل ' + track.label + '...';
+    if (!await session.load(track)) return false;
+    session.setEnabled(enabled.checked);
+    status.textContent = `الترجمة: ${track.label} · ${track.provider} (قد يختلف التوقيت بين المصادر)`;
+    return true;
+  }
+
   select.addEventListener('change', async () => {
+    userPicked = true;
     if (select.value === '') {
       session.dispose();
       status.textContent = 'الترجمة متوقفة';
       return;
     }
-    const track = state.subtitleTracks[Number(select.value)];
-    if (!track) return;
-    status.textContent = 'جارٍ تحميل ' + track.label + '...';
     try {
-      await session.load(track);
-      session.setEnabled(enabled.checked);
-      status.textContent = 'الترجمة: ' + track.label + ' · ' + track.format.toUpperCase();
+      await useTrack(tracks[Number(select.value)]);
     } catch (error) {
       status.textContent = error.message || 'تعذر تشغيل الترجمة';
       toast('تعذر تحميل ملف الترجمة');
     }
   });
 
-  if (url.includes('.m3u8')) {
-    if (video.canPlayType('application/vnd.apple.mpegurl')) {
-      video.src = url;
-    } else if (Hls.isSupported()) {
-      state.hls = new Hls();
-      state.hls.loadSource(url);
-      state.hls.attachMedia(video);
-    } else {
-      toast('هذا الجهاز لا يدعم تشغيل مصدر الفيديو.');
-    }
-  } else {
-    video.src = url;
-  }
-  video.play().catch(() => {});
-
-  discoverEpisodeSubtitles(a, number, url, message => {
-    if (state.activeAnime?.id === a.id && $('#video') === video && $('#subtitle-status')) {
-      status.textContent = message;
-    }
-  }).then(async result => {
-    if (state.activeAnime?.id !== a.id || $('#video') !== video) return;
-    state.subtitleTracks = result.tracks || [];
-    select.innerHTML = '<option value="">بدون ترجمة</option>' +
-      state.subtitleTracks.map((track, index) =>
-        `<option value="${index}">${escapeHtml(track.label)} (${escapeHtml(track.provider)} · ${escapeHtml(track.format)})</option>`
-      ).join('');
-    select.disabled = !state.subtitleTracks.length;
-    const chosen = result.selected;
-    if (chosen) {
-      const index = state.subtitleTracks.indexOf(chosen);
-      select.value = String(index);
-      try {
-        await session.load(chosen);
-        session.setEnabled(enabled.checked);
-        status.textContent = 'تم اختيار الترجمة العربية تلقائياً · ' + chosen.provider;
-      } catch (error) {
-        status.textContent = error.message || 'تعذر تشغيل الترجمة العربية';
-      }
-    } else if (state.subtitleTracks.length) {
-      status.textContent = 'لم نجد العربية. يمكنك اختيار ترجمة أخرى يدوياً.';
-    } else {
-      status.textContent = 'لم نعثر على ملفات ترجمة لهذا المصدر.';
-    }
-  }).catch(error => {
-    if (state.activeAnime?.id === a.id && $('#video') === video && $('#subtitle-status')) {
-      status.textContent = error.message || 'تعذر الاتصال بخدمة الترجمات';
-    }
+  sourceSelect.addEventListener('change', () => {
+    playSource(sourceSelect.value === '' ? url : streams[Number(sourceSelect.value)].url, video.currentTime);
   });
+
+  async function tryArabic() {
+    if (arabicLoaded || userPicked) return;
+    arabicLoaded = true;
+    for (let index = 0; index < tracks.length && !userPicked && alive(); index += 1) {
+      if (!isArabicTrack(tracks[index])) continue;
+      select.value = String(index);
+      try { await useTrack(tracks[index]); return; }
+      catch (error) { status.textContent = error.message; }
+    }
+    arabicLoaded = false;
+  }
+
+  function showResult(result, results) {
+    if (!alive()) return;
+    $('#provider-status').innerHTML = results.map(r =>
+      `<li class="${r.state}"><b>${escapeHtml(r.provider)}</b> ${escapeHtml(r.message || (r.state === 'loading' ? 'جارٍ الفحص...' : ''))}</li>`).join('');
+    if (result.state !== 'done') return;
+    for (const stream of result.streams) {
+      const index = streams.push(stream) - 1;
+      sourceSelect.add(new Option(`${stream.provider} · ${stream.server}${stream.needsReferer ? ' (قد لا يعمل)' : ''}`, String(index)));
+    }
+    if (result.tracks.length) {
+      if (!tracks.length) select.options[0].textContent = 'بدون ترجمة';
+      for (const track of result.tracks) {
+        const index = tracks.push(track) - 1;
+        const option = new Option(`${isArabicTrack(track) ? '★ ' : ''}${track.label} (${track.provider})`, String(index));
+        select.add(option);
+      }
+      select.disabled = false;
+      tryArabic();
+    }
+  }
+
+  async function discover() {
+    state.discovery?.abort();
+    const controller = new AbortController();
+    state.discovery = controller;
+    retry.classList.add('hidden');
+    tracks.length = 0;
+    streams.length = 0;
+    userPicked = false;
+    arabicLoaded = false;
+    session.dispose();
+    select.innerHTML = '<option value="">جارٍ البحث...</option>';
+    select.disabled = true;
+    sourceSelect.length = 1;
+    $('#provider-status').innerHTML = '';
+    try {
+      await discoverSources(a, number, {
+        signal: controller.signal,
+        onStatus: message => { if (alive()) status.textContent = message; },
+        onUpdate: showResult
+      });
+      if (!alive() || controller.signal.aborted) return;
+      if (!tracks.some(isArabicTrack)) {
+        select.options[0].textContent = tracks.length ? 'بدون ترجمة' : 'لا توجد ترجمة';
+        status.textContent = tracks.length ? 'لم نجد العربية. يمكنك اختيار ترجمة أخرى.' : 'لم نعثر على ملفات ترجمة لهذه الحلقة.';
+        retry.classList.remove('hidden');
+      }
+    } catch (error) {
+      if (!alive() || controller.signal.aborted) return;
+      status.textContent = error.message || 'تعذر الاتصال بخدمة الترجمات';
+      select.options[0].textContent = 'لا توجد ترجمة';
+      retry.classList.remove('hidden');
+    }
+  }
+  retry.addEventListener('click', discover);
+
+  playSource(url);
+  discover();
 }
 function destroyPlayer() {
+  state.discovery?.abort();
+  state.discovery = null;
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   if (state.subtitleSession) { state.subtitleSession.dispose(); state.subtitleSession = null; }
-  state.subtitleTracks = [];
   if (state.hls) { state.hls.destroy(); state.hls = null; }
 }
 function toast(msg) { const el=$('#toast'); el.textContent=msg; el.classList.remove('hidden'); setTimeout(()=>el.classList.add('hidden'),2200); }

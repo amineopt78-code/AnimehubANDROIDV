@@ -1,213 +1,143 @@
-const API_BASE = 'http://127.0.0.1:4000';
-const ANILIST_URL = 'https://graphql.anilist.co';
-const KNOWN_ANILIST_IDS = {
-  'dbs-beerus': 206814,
-  'dragon ball super: beerus': 206814,
-  'dragon ball super beerus': 206814
+import { fetchJson } from './net.js';
+import { resolveAniListId } from './anilist.js';
+
+export const API_BASE = 'http://127.0.0.1:4000';
+// قائمة مزودات Anivexa 2.3. لإضافة مزود جديد أضف اسمه هنا.
+export const PROVIDERS = ['anizone', 'anikoto', 'reanime', 'animedunya', 'animeonsen', 'anihq', 'animegg',
+  'animenosub', 'pahenime', 'animesalt', 'kaa', 'anipm', 'animeheaven', 'mmani'];
+
+const LIST_TIMEOUT = 45000;
+const WATCH_TIMEOUT = 30000;
+const listCache = new Map();
+
+export function episodeList(entry) {
+  const episodes = Array.isArray(entry) ? entry : entry?.episodes;
+  if (Array.isArray(episodes)) return episodes;
+  return Array.isArray(episodes?.sub) ? episodes.sub : [];
+}
+
+export function watchPath(provider, anilistId, item) {
+  const id = String(item?.id ?? item?.episodeId ?? '');
+  // Anivexa يعيد المسار كاملاً: watch/<provider>/<anilistId>/sub/<provider>-<n>
+  if (/^\/?watch\//.test(id)) return '/' + id.replace(/^\//, '').split('/').map(encodeURIComponent).join('/');
+  const slug = id.startsWith(provider + '-') ? id : provider + '-' + (id || item.number);
+  return `/watch/${provider}/${anilistId}/sub/${encodeURIComponent(slug)}`;
+}
+
+const absolute = url => {
+  if (typeof url !== 'string' || !url.trim()) return '';
+  try {
+    const parsed = new URL(url, API_BASE);
+    return /^https?:$/.test(parsed.protocol) ? parsed.href : '';
+  } catch { return ''; }
 };
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = 15000, timeoutMessage = 'انتهت مهلة الاتصال') {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, { ...options, signal: controller.signal });
-  } catch (error) {
-    if (error?.name === 'AbortError') throw new Error(timeoutMessage);
-    throw new Error('تعذر الاتصال بالخادم: ' + (error?.message || 'تحقق من تشغيل السيرفر والاتصال'));
-  } finally {
-    clearTimeout(timer);
-  }
+export function isArabicTrack(track) {
+  return /^(ar|ara)(?:[-_]|$)/i.test(track.language) || /arabic|العربية|عربي/i.test(track.label);
 }
 
-async function apiJson(path, timeoutMs = 18000) {
-  const response = await fetchWithTimeout(API_BASE + path, {
-    headers: { Accept: 'application/json' },
-    cache: 'no-store'
-  }, timeoutMs, 'تأخر رد Anivexa أكثر من اللازم (' + path + ')');
-  const body = await response.text();
-  let data;
-  try { data = JSON.parse(body); } catch { data = body; }
-  if (!response.ok) {
-    throw new Error('Anivexa HTTP ' + response.status);
-  }
-  if (typeof data === 'string') throw new Error('Anivexa returned an unexpected response');
-  return data;
-}
-
-function titleKey(value) {
-  return String(value || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9\u0600-\u06ff]/g, '');
-}
-
-async function resolveAniListId(anime, onStatus = () => {}) {
-  const explicit = Number(anime?.anilistId || anime?.aniListId || anime?.malId || String(anime?.id || '').match(/^anilist-(\d+)$/)?.[1]);
-  if (Number.isInteger(explicit) && explicit > 0) return explicit;
-
-  const knownId = KNOWN_ANILIST_IDS[String(anime?.id || '').toLowerCase()]
-    || KNOWN_ANILIST_IDS[String(anime?.title || '').trim().toLowerCase()];
-  if (Number.isInteger(knownId) && knownId > 0) return knownId;
-
-  const cacheKey = 'animehub:anilist-id:' + anime.id + ':' + titleKey(anime.title);
-  try {
-    const cached = Number(localStorage.getItem(cacheKey));
-    if (cached > 0) return cached;
-  } catch {}
-
-  const query = 'query ($search: String) { Page(perPage: 8) { media(search: $search, type: ANIME, isAdult: false, sort: [SEARCH_MATCH, POPULARITY_DESC]) { id title { romaji english native } } } }';
-  onStatus('جارٍ تحديد معرّف الأنمي عبر AniList...');
-  const response = await fetchWithTimeout(ANILIST_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ query, variables: { search: anime.title } })
-  }, 12000, 'انتهت مهلة AniList. تحقق من اتصال الإنترنت ثم أعد المحاولة.');
-  if (!response.ok) throw new Error('AniList search failed: HTTP ' + response.status);
-  const result = await response.json();
-  const candidates = result?.data?.Page?.media || [];
-  if (!candidates.length) throw new Error('لم أجد معرّف AniList لهذا الأنمي');
-
-  const wanted = titleKey(anime.title);
-  const exact = candidates.find(item =>
-    [item.title?.romaji, item.title?.english, item.title?.native]
-      .some(title => titleKey(title) === wanted)
-  );
-  if (!exact) throw new Error('لم أتمكن من مطابقة عنوان الأنمي بدقة في AniList، أوقفت البحث لتجنب جلب ترجمة لأنمي آخر');
-  try { localStorage.setItem(cacheKey, String(exact.id)); } catch {}
-  return Number(exact.id);
-}
-
-function episodeNumber(item, fallback) {
-  const value = item && typeof item === 'object'
-    ? (item.number ?? item.episodeNumber ?? item.episode ?? item.ep ?? item.episode_no ?? item.num)
-    : fallback;
-  const match = String(value ?? '').match(/\d+(?:\.\d+)?/);
-  return match ? Number(match[0]) : 0;
-}
-
-function episodeId(item, fallback) {
-  if (typeof item === 'string' || typeof item === 'number') return String(item);
-  return String(item?.id ?? item?.episodeId ?? item?.episode_id ?? item?.epId ?? item?.slug ?? item?.providerId ?? fallback ?? '');
-}
-
-function collectProviders(data) {
-  const found = {};
-  function walk(node, path) {
-    if (!node || typeof node !== 'object') return;
-    if (Array.isArray(node)) {
-      const rows = node.filter(item => item && (typeof item === 'object' || typeof item === 'string' || typeof item === 'number'));
-      const sample = rows.find(item => typeof item === 'object' && (item.id != null || item.episodeId != null || item.number != null || item.episode != null));
-      if (sample && path.length) {
-        const provider = String(sample.provider || sample.source || path[path.length - 1] || '').toLowerCase();
-        if (provider && !found[provider]) {
-          const episodes = rows.map((item, index) => ({
-            number: episodeNumber(item, index + 1),
-            id: episodeId(item, index + 1)
-          })).filter(item => item.number > 0 && item.id);
-          if (episodes.length) found[provider] = episodes;
-        }
-      }
-      node.forEach((item, index) => { if (item && typeof item === 'object') walk(item, path.concat(String(index))); });
-      return;
-    }
-    for (const [key, value] of Object.entries(node)) {
-      if (value && typeof value === 'object') walk(value, path.concat(key));
-    }
-  }
-  walk(data, []);
-
-  for (const root of [data?.providers, data?.results, data?.data]) {
-    if (!root || typeof root !== 'object' || Array.isArray(root)) continue;
-    for (const [name, value] of Object.entries(root)) {
-      const rows = Array.isArray(value) ? value : value?.episodes || value?.data || value?.results;
-      if (!Array.isArray(rows) || found[name.toLowerCase()]) continue;
-      const episodes = rows.map((item, index) => ({
-        number: episodeNumber(item, index + 1),
-        id: episodeId(item, index + 1)
-      })).filter(item => item.number > 0 && item.id);
-      if (episodes.length) found[name.toLowerCase()] = episodes;
-    }
-  }
-  return found;
-}
-
-function extractSubtitleTracks(data, provider) {
+export function parseWatch(data, provider) {
   const tracks = [];
+  const streams = [];
   const seen = new Set();
-  function add(item) {
-    if (!item || typeof item !== 'object') return;
-    const url = item.url || item.file || item.src;
-    if (typeof url !== 'string' || !/^https?:\/\//i.test(url) || seen.has(url)) return;
+  function addTrack(item, headers) {
+    const url = absolute(item?.url || item?.file || item?.src);
+    if (!url || seen.has(url) || /thumb|chapter|sprite|storyboard/i.test(item.kind || item.label || '')) return;
     seen.add(url);
-    const label = String(item.label || item.title || item.name || item.language || 'Subtitle');
-    const language = String(item.srclang || item.lang || item.languageCode || item.language || '');
-    const ext = url.split('?')[0].split('.').pop().toLowerCase();
+    const ext = url.split(/[?#]/)[0].split('.').pop().toLowerCase();
     tracks.push({
       url,
-      label,
-      language,
-      format: String(item.format || (['ass', 'ssa', 'srt', 'vtt'].includes(ext) ? ext : 'vtt')).toLowerCase(),
+      label: String(item.label || item.title || item.language || item.srclang || 'ترجمة'),
+      language: String(item.srclang || item.lang || item.languageCode || item.language || ''),
+      format: String(item.format || (['ass', 'ssa', 'srt', 'vtt'].includes(ext) ? ext : 'auto')).toLowerCase(),
       default: Boolean(item.default),
+      headers: item.headers || headers || null,
       provider
     });
   }
-  function walk(node) {
+  function walk(node, headers) {
     if (!node || typeof node !== 'object') return;
-    if (Array.isArray(node)) { node.forEach(walk); return; }
-    if (Array.isArray(node.subtitles)) node.subtitles.forEach(add);
-    for (const [key, value] of Object.entries(node)) {
-      if (key !== 'subtitles' && value && typeof value === 'object') walk(value);
-    }
+    if (Array.isArray(node)) { node.forEach(child => walk(child, headers)); return; }
+    const own = node.headers && typeof node.headers === 'object' ? node.headers : headers;
+    if (Array.isArray(node.subtitles)) node.subtitles.forEach(item => addTrack(item, own));
+    for (const [key, value] of Object.entries(node)) if (key !== 'subtitles' && key !== 'headers') walk(value, own);
   }
-  walk(data);
-  return tracks;
+  walk(data, null);
+  for (const stream of Array.isArray(data?.streams) ? data.streams : []) {
+    const url = absolute(stream?.url);
+    const type = String(stream?.type || (url.includes('.m3u8') ? 'hls' : url.includes('.mp4') ? 'mp4' : '')).toLowerCase();
+    // الروابط المضمنة وDASH والقوائم المشفرة لا يستطيع هذا المشغل تشغيلها.
+    if (!url || !['hls', 'mp4', 'm3u8'].includes(type) || stream.playlist_key) continue;
+    streams.push({ url, type: type === 'mp4' ? 'mp4' : 'hls', server: String(stream.server || provider), needsReferer: Boolean(stream.referer), provider });
+  }
+  return { tracks, streams };
 }
 
-function isArabicTrack(track) {
-  return /^ar(?:-|$)/i.test(track.language) || /arabic|العربية|عربي/i.test(track.label);
+const describe = error => error.name === 'TimeoutError' ? 'انتهت المهلة'
+  : error.status ? 'HTTP ' + error.status
+  : error.fromProvider ? 'غير متوفر لدى المزود' : 'تعذر الاتصال';
+
+async function getList(provider, anilistId, signal) {
+  const key = provider + ':' + anilistId;
+  const cached = listCache.get(key);
+  if (cached && Date.now() - cached.at < 5 * 60000) return cached.list;
+  const data = await fetchJson(`${API_BASE}/episodes/${provider}/${anilistId}?map=false`, { signal, timeoutMs: LIST_TIMEOUT });
+  const entry = data[provider] ?? data.providers?.[provider];
+  if (entry?.error) throw Object.assign(new Error(String(entry.error)), { fromProvider: true });
+  const list = episodeList(entry);
+  if (list.length) listCache.set(key, { at: Date.now(), list });
+  return list;
 }
 
-function providerOrder(providers, videoUrl) {
-  const names = Object.keys(providers);
-  let preferred = '';
-  try {
-    const host = new URL(videoUrl).hostname.toLowerCase();
-    if (host.includes('suzaku') || host.includes('seiryuu') || host.includes('vid-cdn')) preferred = 'anizone';
-  } catch {}
-  return preferred && providers[preferred]
-    ? [preferred, ...names.filter(name => name !== preferred)]
-    : names;
-}
-
-export async function discoverEpisodeSubtitles(anime, episode, videoUrl, onStatus = () => {}) {
+/** يفحص كل المزودات بالتوازي ويبلغ onUpdate فور وصول كل نتيجة. */
+export async function discoverSources(anime, episode, { signal, onStatus = () => {}, onUpdate = () => {} } = {}) {
   onStatus('جارٍ تحديد الأنمي...');
-  const anilistId = await resolveAniListId(anime, onStatus);
-  onStatus('تم تحديد الأنمي. جارٍ الاتصال بـ Anivexa لجلب قائمة الحلقات...');
-  const catalog = await apiJson('/episodes/' + encodeURIComponent(anilistId), 25000);
-  const providers = collectProviders(catalog);
-  const ordered = providerOrder(providers, videoUrl);
-  if (!ordered.length) throw new Error('Anivexa لم يُرجع قائمة مزودات للحلقات');
+  const anilistId = await resolveAniListId(anime, { signal });
+  onStatus('جارٍ فحص المزودات...');
+  const results = [];
+  let legacy = null; // نسخ Anivexa القديمة التي لا تدعم طلب مزود واحد
+  const loadLegacy = () => legacy ||= fetchJson(`${API_BASE}/episodes/${anilistId}`, { signal, timeoutMs: 90000 })
+    .then(data => data.providers || data);
 
-  let fallback = [];
-  for (const provider of ordered) {
-    const match = (providers[provider] || []).find(item => item.number === Number(episode));
-    if (!match) continue;
-    const watchId = provider + '-' + match.id;
-    const path = '/watch/' + encodeURIComponent(provider) + '/' +
-      encodeURIComponent(anilistId) + '/sub/' + encodeURIComponent(watchId);
+  async function check(provider, preloaded) {
+    const result = { provider, state: 'loading', tracks: [], streams: [], message: '' };
+    results.push(result);
+    const update = (state, message = '') => {
+      if (signal?.aborted) return;
+      Object.assign(result, { state, message });
+      onUpdate(result, results);
+    };
+    update('loading');
     try {
-      onStatus('تم العثور على مزود ' + provider + '. جارٍ فحص ترجمة الحلقة...');
-      const watchData = await apiJson(path, 18000);
-      const tracks = extractSubtitleTracks(watchData, provider);
-      if (!tracks.length) continue;
-      const arabic = tracks.filter(isArabicTrack);
-      if (arabic.length) {
-        return { anilistId, provider, tracks, selected: arabic.find(track => track.default) || arabic[0] };
+      let list;
+      try {
+        list = preloaded ?? await getList(provider, anilistId, signal);
+      } catch (error) {
+        if (error.status !== 404 && error.status !== 400) throw error;
+        list = episodeList((await loadLegacy())[provider]);
       }
-      if (!fallback.length) fallback = tracks;
+      const item = list.find(row => Number(row?.number) === Number(episode));
+      if (!item) return update('missing', 'الحلقة غير متوفرة');
+      update('loading', 'وُجدت الحلقة');
+      const data = await fetchJson(API_BASE + watchPath(provider, anilistId, item), { signal, timeoutMs: WATCH_TIMEOUT });
+      Object.assign(result, parseWatch(data, provider));
+      const arabic = result.tracks.some(isArabicTrack);
+      update('done', arabic ? 'ترجمة عربية' : result.tracks.length ? 'ترجمة بلغات أخرى' : 'بدون ملف ترجمة');
     } catch (error) {
-      console.warn('Subtitle discovery failed for provider:', provider, error);
+      if (!signal?.aborted) update('error', describe(error));
     }
   }
 
-  onStatus('اكتمل فحص المزودات.');
-  if (fallback.length) return { anilistId, provider: fallback[0].provider, tracks: fallback, selected: null };
-  return { anilistId, provider: null, tracks: [], selected: null };
+  await Promise.all(PROVIDERS.map(provider => check(provider)));
+  // مزودات أضيفت في الخادم القديم وليست في القائمة.
+  if (legacy) {
+    const all = await legacy.catch(() => ({}));
+    await Promise.all(Object.keys(all)
+      .filter(name => !PROVIDERS.includes(name) && episodeList(all[name]).length)
+      .map(name => check(name, episodeList(all[name]))));
+  }
+  if (!signal?.aborted && results.every(r => r.state === 'error' && r.message === 'تعذر الاتصال')) {
+    throw new Error('تعذر الاتصال بـ Anivexa. تأكد من تشغيله على المنفذ 4000');
+  }
+  return { anilistId, results };
 }
