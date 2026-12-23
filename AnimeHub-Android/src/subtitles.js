@@ -16,6 +16,11 @@ function loadOctopus() {
   return octopusScript;
 }
 
+/** ينزّل ملف الترجمة ويعيد نصه. */
+export async function fetchSubtitle(track) {
+  return track.content || decodeSubtitle(await download(track));
+}
+
 async function download(track) {
   // على Android يمر الطلب عبر الشبكة الأصلية: لا قيود CORS، وتُرسل ترويسات المزود.
   if (Capacitor.isNativePlatform() && !/^(blob|data):/.test(track.url)) {
@@ -67,10 +72,10 @@ export function createSubtitleSession(video, canvas) {
   async function load(track) {
     clearCurrent();
     const current = generation;
-    if (!track?.url) throw new Error('رابط الترجمة غير صالح');
+    if (!track?.url && !track?.content) throw new Error('رابط الترجمة غير صالح');
     let content;
     try {
-      content = decodeSubtitle(await download(track));
+      content = await fetchSubtitle(track);
     } catch (error) {
       if (current !== generation) return false;
       throw new Error('تعذر تنزيل ملف الترجمة: ' + error.message);

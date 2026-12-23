@@ -3,7 +3,9 @@ import Hls from 'hls.js';
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { createNativeLoader } from './native-hls.js';
 import { discoverSources, isArabicTrack } from './anivexa.js';
-import { createSubtitleSession } from './subtitles.js';
+import { createSubtitleSession, fetchSubtitle } from './subtitles.js';
+import { getApiKey, setApiKey, pickSourceTrack, translateSubtitle } from './translate.js';
+import { readSubtitle, saveSubtitle } from './cache.js';
 
 // روابط المكتبة من شبكة AniZone، وخوادمها قد تشترط هذا الـReferer.
 const DEFAULT_REFERER = 'https://anizone.to/';
@@ -98,6 +100,15 @@ function playEpisode(a, number) {
         <select id="subtitle-select" disabled><option value="">جارٍ البحث عن ترجمة عربية...</option></select>
         <span id="subtitle-status" role="status">يتم البحث عن الترجمات المتاحة...</span>
       </div>
+      <details class="ai-settings">
+        <summary>الترجمة الآلية (Gemini)</summary>
+        <div class="subtitle-controls">
+          <input id="api-key" type="password" autocomplete="off" placeholder="${getApiKey() ? 'المفتاح محفوظ ✓' : 'الصق مفتاح Gemini API'}">
+          <button id="api-key-save" class="secondary-btn">حفظ</button>
+          <button id="translate-now" class="secondary-btn" disabled>ترجم الآن</button>
+          <span>يُحفظ المفتاح على هاتفك فقط. ترسل نصوص الترجمة إلى Google.</span>
+        </div>
+      </details>
       <div class="subtitle-controls">
         <select id="source-select"><option value="">رابط المكتبة</option></select>
         <button id="discover-retry" class="secondary-btn hidden">إعادة البحث</button>
@@ -123,6 +134,58 @@ function playEpisode(a, number) {
   let arabicLoaded = false;
 
   const alive = () => $('#video') === video;
+  const cacheKey = `${a.id}:${number}`;
+  const translateButton = $('#translate-now');
+  let translating = false;
+
+  function addTrack(track, label) {
+    const index = tracks.push(track) - 1;
+    select.add(new Option(label, String(index)));
+    select.disabled = false;
+    return index;
+  }
+
+  async function translate() {
+    const source = pickSourceTrack(tracks.filter(track => !track.machine));
+    if (translating || !source) return;
+    if (!getApiKey()) {
+      status.textContent = 'لا توجد ترجمة عربية. أضف مفتاح Gemini لترجمتها آلياً.';
+      $('.ai-settings').open = true;
+      return;
+    }
+    translating = true;
+    translateButton.disabled = true;
+    const signal = state.discovery.signal;
+    try {
+      status.textContent = 'جارٍ تنزيل الترجمة للترجمة الآلية...';
+      const result = await translateSubtitle(await fetchSubtitle(source), {
+        apiKey: getApiKey(), title: a.title, signal,
+        onProgress: percent => { if (alive()) status.textContent = `جارٍ الترجمة إلى العربية... ${percent}%`; }
+      });
+      const track = { ...result, label: 'العربية (ترجمة آلية)', language: 'ar', provider: source.provider, machine: true };
+      let saved = true;
+      await saveSubtitle(cacheKey, track).catch(() => { saved = false; });
+      if (!alive() || signal.aborted) return;
+      userPicked = true;
+      select.value = String(addTrack(track, '★ ' + track.label));
+      await useTrack(track);
+      toast(saved ? 'تم حفظ الترجمة على الهاتف' : 'تعذر حفظ الترجمة على الهاتف');
+    } catch (error) {
+      if (alive() && !signal.aborted) status.textContent = error.message || 'فشلت الترجمة الآلية';
+    } finally {
+      translating = false;
+      translateButton.disabled = false;
+    }
+  }
+  translateButton.addEventListener('click', translate);
+  $('#api-key-save').addEventListener('click', () => {
+    const input = $('#api-key');
+    setApiKey(input.value.trim());
+    input.placeholder = getApiKey() ? 'المفتاح محفوظ ✓' : 'الصق مفتاح Gemini API';
+    input.value = '';
+    toast(getApiKey() ? 'تم حفظ المفتاح' : 'تم مسح المفتاح');
+    if (getApiKey() && !tracks.some(isArabicTrack)) translate();
+  });
 
   function fail(message) {
     errorBox.querySelector('span').textContent = message;
@@ -217,6 +280,7 @@ function playEpisode(a, number) {
     }
     if (result.tracks.length) {
       if (!tracks.length) select.options[0].textContent = 'بدون ترجمة';
+      translateButton.disabled = translating;
       for (const track of result.tracks) {
         const index = tracks.push(track) - 1;
         const option = new Option(`${isArabicTrack(track) ? '★ ' : ''}${track.label} (${track.provider})`, String(index));
@@ -241,10 +305,19 @@ function playEpisode(a, number) {
     select.disabled = true;
     sourceSelect.length = 1;
     $('#provider-status').innerHTML = '';
+    translateButton.disabled = true;
     try {
+      const cached = await readSubtitle(cacheKey);
+      if (!alive() || controller.signal.aborted) return;
+      if (cached) {
+        select.innerHTML = '<option value="">بدون ترجمة</option>';
+        arabicLoaded = true;
+        select.value = String(addTrack(cached, '★ ' + cached.label + ' · محفوظة'));
+        await useTrack(cached);
+      }
       await discoverSources(a, number, {
         signal: controller.signal,
-        onStatus: message => { if (alive()) status.textContent = message; },
+        onStatus: message => { if (alive() && !tracks.some(t => t.machine) && !translating) status.textContent = message; },
         onUpdate: showResult
       });
       if (!alive() || controller.signal.aborted) return;
@@ -252,6 +325,7 @@ function playEpisode(a, number) {
         select.options[0].textContent = tracks.length ? 'بدون ترجمة' : 'لا توجد ترجمة';
         status.textContent = tracks.length ? 'لم نجد العربية. يمكنك اختيار ترجمة أخرى.' : 'لم نعثر على ملفات ترجمة لهذه الحلقة.';
         retry.classList.remove('hidden');
+        if (tracks.length) await translate();
       }
     } catch (error) {
       if (!alive() || controller.signal.aborted) return;

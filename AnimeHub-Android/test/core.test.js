@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { resolveAniListId } from '../src/anilist.js';
 import { watchPath, episodeList, parseWatch, isArabicTrack, discoverSources, PROVIDERS } from '../src/anivexa.js';
 import { createNativeLoader } from '../src/native-hls.js';
+import { translateSubtitle, parseCues, pickSourceTrack } from '../src/translate.js';
 import { toVtt, detectFormat, decodeSubtitle } from '../src/subtitle-format.js';
 
 const store = new Map();
@@ -109,4 +110,21 @@ test('محمّل HLS الأصلي: يرسل Referer ويفك البيانات و
   assert.equal(seen[0].Referer, 'https://anizone.to/');
   assert.equal(await run('https://a/m.m3u8', ''), 403);
   assert.deepEqual(seen.at(-1), {});
+});
+
+test('الترجمة الآلية: تحافظ على التوقيت والتنسيق، وتنتقل للنموذج البديل', async () => {
+  const ass = '[Script Info]\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,{\\pos(1,2)}Hello, world\\NBye\n';
+  const urls = [];
+  globalThis.fetch = (url, o) => {
+    urls.push(url);
+    if (urls.length === 1) return reply({}, 429);
+    assert.equal(o.headers['x-goog-api-key'], 'k');
+    return reply({ candidates: [{ content: { parts: [{ text: JSON.stringify(['مرحباً أيها العالم\nوداعاً']) }] } }] });
+  };
+  const out = await translateSubtitle(ass, { apiKey: 'k' });
+  assert.match(out.content, /0:00:01\.00,0:00:02\.00,Default,,0,0,0,,\{\\pos\(1,2\)\}مرحباً أيها العالم\\Nوداعاً/);
+  assert.notEqual(urls[0], urls[1]);
+  const srt = parseCues('1\n00:00:01,000 --> 00:00:02,000\n<i>Hi</i>\n');
+  assert.match(srt.build(['أهلاً']), /00:00:01,000 --> 00:00:02,000\nأهلاً/);
+  assert.equal(pickSourceTrack([{ label: 'Signs', language: 'en' }, { label: 'Français', language: 'fr' }, { label: 'English', language: 'en' }]).label, 'English');
 });
