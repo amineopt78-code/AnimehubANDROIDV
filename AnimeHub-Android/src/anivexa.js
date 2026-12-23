@@ -1,5 +1,10 @@
 const API_BASE = 'http://127.0.0.1:4000';
 const ANILIST_URL = 'https://graphql.anilist.co';
+const KNOWN_ANILIST_IDS = {
+  'dbs-beerus': 206814,
+  'dragon ball super: beerus': 206814,
+  'dragon ball super beerus': 206814
+};
 
 async function fetchWithTimeout(url, options = {}, timeoutMs = 15000, timeoutMessage = 'انتهت مهلة الاتصال') {
   const controller = new AbortController();
@@ -34,8 +39,12 @@ function titleKey(value) {
 }
 
 async function resolveAniListId(anime, onStatus = () => {}) {
-  const explicit = Number(anime?.anilistId || String(anime?.id || '').match(/^anilist-(\d+)$/)?.[1]);
+  const explicit = Number(anime?.anilistId || anime?.aniListId || anime?.malId || String(anime?.id || '').match(/^anilist-(\d+)$/)?.[1]);
   if (Number.isInteger(explicit) && explicit > 0) return explicit;
+
+  const knownId = KNOWN_ANILIST_IDS[String(anime?.id || '').toLowerCase()]
+    || KNOWN_ANILIST_IDS[String(anime?.title || '').trim().toLowerCase()];
+  if (Number.isInteger(knownId) && knownId > 0) return knownId;
 
   const cacheKey = 'animehub:anilist-id:' + anime.id + ':' + titleKey(anime.title);
   try {
