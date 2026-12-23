@@ -1,8 +1,13 @@
 import './style.css';
 import Hls from 'hls.js';
+import { Capacitor, CapacitorHttp } from '@capacitor/core';
+import { createNativeLoader } from './native-hls.js';
 import { discoverSources, isArabicTrack } from './anivexa.js';
 import { createSubtitleSession } from './subtitles.js';
 
+// روابط المكتبة من شبكة AniZone، وخوادمها قد تشترط هذا الـReferer.
+const DEFAULT_REFERER = 'https://anizone.to/';
+const DEFAULT_REFERERS = { anizone: DEFAULT_REFERER };
 const LIBRARY_URL = 'https://raw.githubusercontent.com/amineopt78-code/Amine./main/library.json';
 const readSaved = () => { try { const value = JSON.parse(localStorage.getItem('animehub:saved') || '[]'); return new Set(Array.isArray(value) ? value : []); } catch { return new Set(); } };
 const state = { anime: [], filtered: [], saved: readSaved(), query: '', activeAnime: null, hls: null, subtitleSession: null, discovery: null };
@@ -124,20 +129,23 @@ function playEpisode(a, number) {
     errorBox.classList.remove('hidden');
   }
 
-  function playSource(source, resumeAt = 0) {
+  let currentReferer = DEFAULT_REFERER;
+
+  function playSource(source, resumeAt = 0, referer = currentReferer) {
     currentUrl = source;
+    currentReferer = referer;
     errorBox.classList.add('hidden');
     if (state.hls) { state.hls.destroy(); state.hls = null; }
     if (resumeAt > 0) video.addEventListener('loadedmetadata', () => { video.currentTime = resumeAt; }, { once: true });
     if (source.includes('.m3u8') && Hls.isSupported()) {
-      const hls = new Hls();
+      const hls = new Hls(Capacitor.isNativePlatform() ? { loader: createNativeLoader(CapacitorHttp, referer) } : {});
       let networkRetries = 0;
       let mediaRecovered = false;
       hls.on(Hls.Events.ERROR, (_, data) => {
         if (!data.fatal) return;
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR && data.details !== 'manifestLoadError' && networkRetries++ < 2) hls.startLoad();
         else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !mediaRecovered) { mediaRecovered = true; hls.recoverMediaError(); }
-        else fail('تعذر تشغيل هذا المصدر. تحقق من الاتصال أو اختر مصدراً آخر.');
+        else fail(`تعذر تشغيل هذا المصدر (${data.details}${data.response?.code ? ' · HTTP ' + data.response.code : ''}). اختر مصدراً آخر.`);
       });
       hls.loadSource(source);
       hls.attachMedia(video);
@@ -148,7 +156,7 @@ function playEpisode(a, number) {
     video.play().catch(() => {});
   }
 
-  video.addEventListener('error', () => { if (alive() && !state.hls) fail('تعذر تشغيل هذا المصدر. تحقق من الاتصال أو اختر مصدراً آخر.'); });
+  video.addEventListener('error', () => { if (alive() && !state.hls) fail(`تعذر تشغيل هذا المصدر (video ${video.error?.code || '?'}). اختر مصدراً آخر.`); });
   $('#video-retry').addEventListener('click', () => playSource(currentUrl, video.currentTime));
   $('#stage-full').addEventListener('click', () => {
     // نكبّر الحاوية لا الفيديو حتى تبقى ترجمة ASS ظاهرة.
@@ -181,7 +189,9 @@ function playEpisode(a, number) {
   });
 
   sourceSelect.addEventListener('change', () => {
-    playSource(sourceSelect.value === '' ? url : streams[Number(sourceSelect.value)].url, video.currentTime);
+    const stream = streams[Number(sourceSelect.value)];
+    if (sourceSelect.value === '') playSource(url, video.currentTime, DEFAULT_REFERER);
+    else playSource(stream.url, video.currentTime, stream.referer || DEFAULT_REFERERS[stream.provider] || '');
   });
 
   async function tryArabic() {
@@ -203,7 +213,7 @@ function playEpisode(a, number) {
     if (result.state !== 'done') return;
     for (const stream of result.streams) {
       const index = streams.push(stream) - 1;
-      sourceSelect.add(new Option(`${stream.provider} · ${stream.server}${stream.needsReferer ? ' (قد لا يعمل)' : ''}`, String(index)));
+      sourceSelect.add(new Option(`${stream.provider} · ${stream.server}`, String(index)));
     }
     if (result.tracks.length) {
       if (!tracks.length) select.options[0].textContent = 'بدون ترجمة';

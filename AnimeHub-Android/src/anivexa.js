@@ -68,7 +68,7 @@ export function parseWatch(data, provider) {
     const type = String(stream?.type || (url.includes('.m3u8') ? 'hls' : url.includes('.mp4') ? 'mp4' : '')).toLowerCase();
     // الروابط المضمنة وDASH والقوائم المشفرة لا يستطيع هذا المشغل تشغيلها.
     if (!url || !['hls', 'mp4', 'm3u8'].includes(type) || stream.playlist_key) continue;
-    streams.push({ url, type: type === 'mp4' ? 'mp4' : 'hls', server: String(stream.server || provider), needsReferer: Boolean(stream.referer), provider });
+    streams.push({ url, type: type === 'mp4' ? 'mp4' : 'hls', server: String(stream.server || provider), referer: String(stream.referer || stream.headers?.Referer || data.headers?.Referer || ''), provider });
   }
   return { tracks, streams };
 }

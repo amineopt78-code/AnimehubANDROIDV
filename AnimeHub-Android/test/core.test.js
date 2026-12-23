@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveAniListId } from '../src/anilist.js';
 import { watchPath, episodeList, parseWatch, isArabicTrack, discoverSources, PROVIDERS } from '../src/anivexa.js';
+import { createNativeLoader } from '../src/native-hls.js';
 import { toVtt, detectFormat, decodeSubtitle } from '../src/subtitle-format.js';
 
 const store = new Map();
@@ -95,4 +96,17 @@ test('كل أنميات library.json الحقيقية: المعرف أو الب�
     globalThis.fetch = (_, o) => reply({ data: { Page: { media: [media(1000, JSON.parse(o.body).variables.search, Number(anime.year) || 2000)] } } });
     assert.ok(await resolveAniListId(anime) > 0, anime.id);
   }
+});
+
+test('محمّل HLS الأصلي: يرسل Referer ويفك البيانات ويبلغ رمز الخطأ', async () => {
+  const seen = [];
+  const http = { get: async o => { seen.push(o.headers); return o.url.endsWith('.ts') ? { status: 200, data: btoa('abc') } : { status: 403, data: '' }; } };
+  const Loader = createNativeLoader(http, 'https://anizone.to/');
+  const run = (url, responseType) => new Promise(resolve => new Loader().load({ url, responseType }, {}, {
+    onSuccess: r => resolve(r.data.byteLength), onError: e => resolve(e.code)
+  }));
+  assert.equal(await run('https://a/s.ts', 'arraybuffer'), 3);
+  assert.equal(seen[0].Referer, 'https://anizone.to/');
+  assert.equal(await run('https://a/m.m3u8', ''), 403);
+  assert.deepEqual(seen.at(-1), {});
 });

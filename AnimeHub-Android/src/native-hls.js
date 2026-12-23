@@ -1,0 +1,57 @@
+// محمّل hls.js يمر عبر شبكة Android الأصلية: لا قيود CORS، ويمكن إرسال Referer.
+const newStats = () => ({
+  aborted: false, loaded: 0, retry: 0, total: 0, chunkCount: 0, bwEstimate: 0,
+  loading: { start: 0, first: 0, end: 0 }, parsing: { start: 0, end: 0 }, buffering: { start: 0, first: 0, end: 0 }
+});
+
+export function headersFor(referer) {
+  if (!referer) return {};
+  try { return { Referer: referer, Origin: new URL(referer).origin }; } catch { return {}; }
+}
+
+export function createNativeLoader(http, referer) {
+  return class NativeLoader {
+    constructor() { this.stats = newStats(); this.context = null; this.cancelled = false; }
+    destroy() { this.abort(); }
+    abort() { this.cancelled = true; this.stats.aborted = true; }
+
+    load(context, config, callbacks) {
+      this.context = context;
+      const stats = this.stats;
+      const timeout = config.loadPolicy?.maxLoadTimeMs || config.timeout || 30000;
+      const binary = context.responseType === 'arraybuffer';
+      const range = context.rangeEnd ? { Range: `bytes=${context.rangeStart || 0}-${context.rangeEnd - 1}` } : {};
+      stats.loading.start = performance.now();
+
+      const request = headers => http.get({
+        url: context.url, headers: { ...headers, ...range }, responseType: binary ? 'arraybuffer' : 'text',
+        connectTimeout: timeout, readTimeout: timeout
+      });
+
+      (async () => {
+        let response = await request(headersFor(referer));
+        // بعض الخوادم ترفض الـReferer نفسه، فنجرب بدونه.
+        if (referer && (response.status === 401 || response.status === 403) && !this.cancelled) response = await request({});
+        if (this.cancelled) return;
+        if (response.status < 200 || response.status >= 300) {
+          callbacks.onError({ code: response.status, text: 'HTTP ' + response.status }, context, null, stats);
+          return;
+        }
+        let data = response.data;
+        if (binary) data = Uint8Array.from(atob(String(data).replace(/\s/g, '')), c => c.charCodeAt(0)).buffer;
+        else if (typeof data !== 'string') data = JSON.stringify(data);
+        stats.loaded = stats.total = binary ? data.byteLength : data.length;
+        stats.loading.end = performance.now();
+        stats.loading.first = stats.loading.start + 1;
+        stats.bwEstimate = stats.loaded * 8000 / Math.max(1, stats.loading.end - stats.loading.first);
+        callbacks.onProgress?.(stats, context, data, null);
+        callbacks.onSuccess({ url: response.url || context.url, data, code: response.status }, stats, context, null);
+      })().catch(error => {
+        if (!this.cancelled) callbacks.onError({ code: 0, text: String(error?.message || error) }, context, null, stats);
+      });
+    }
+
+    getCacheAge() { return null; }
+    getResponseHeader() { return null; }
+  };
+}
