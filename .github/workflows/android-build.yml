@@ -1,0 +1,62 @@
+name: Build AnimeHub Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "AnimeHub-Android/**"
+      - ".github/workflows/android-build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Install web dependencies
+        working-directory: AnimeHub-Android
+        run: npm install --no-audit --no-fund
+
+      - name: Generate Android project
+        working-directory: AnimeHub-Android
+        run: npx cap add android
+
+      - name: Build web app and sync Capacitor
+        working-directory: AnimeHub-Android
+        run: npm run android:sync
+
+      - name: Build debug APK
+        working-directory: AnimeHub-Android/android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: AnimeHub-debug-apk
+          path: AnimeHub-Android/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
