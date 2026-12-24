@@ -102,6 +102,9 @@ async function translateBatch(lines, { apiKey, title, signal, retryMs }) {
 }
 
 export async function translateSubtitle(content, { apiKey, title = '', signal, onProgress = () => {}, retryMs = 5000, partial = {}, onBatch = () => {} }) {
+  if (!/^[\x21-\x7e]+$/.test(apiKey || '')) {
+    throw Object.assign(new Error('مفتاح Gemini غير صالح: ضع المفتاح الحقيقي (أحرف إنجليزية دون مسافات)'), { code: 'auth' });
+  }
   const parsed = parseCues(content);
   if (!parsed.cues.length) throw new Error('لا يوجد نص للترجمة في هذا الملف');
   const unique = [...new Set(parsed.cues.map(cue => cue.text))];

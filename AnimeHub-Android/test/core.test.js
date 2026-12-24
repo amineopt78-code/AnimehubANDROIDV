@@ -134,3 +134,8 @@ test('الترجمة الآلية: تحافظ على التوقيت والتنس
   assert.match(srt.build(['أهلاً']), /00:00:01,000 --> 00:00:02,000\nأهلاً/);
   assert.equal(pickSourceTrack([{ label: 'Signs', language: 'en' }, { label: 'Français', language: 'fr' }, { label: 'English', language: 'en' }]).label, 'English');
 });
+
+test('مفتاح غير صالح يعطي رسالة واضحة دون إرسال طلب', async () => {
+  globalThis.fetch = () => assert.fail('no request');
+  await assert.rejects(translateSubtitle('WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHi\n', { apiKey: 'مفتاحك' }), { code: 'auth' });
+});
