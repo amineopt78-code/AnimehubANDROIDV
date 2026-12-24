@@ -158,7 +158,7 @@ export function createOrchestrator(engines, { settings = {}, onSettings = () => 
       for (const [name, value] of entries) {
         if (!allowed.has(name)) throw new Error('محرك غير معروف: ' + name);
         if (value !== null && typeof value !== 'string') throw new Error('قيمة المفتاح غير صالحة');
-        if (typeof value === 'string' && (value.length > 512 || (value.trim() && !/^[\\x21-\\x7e]+$/.test(value.trim())))) throw new Error('صيغة المفتاح غير صالحة');
+        if (typeof value === 'string' && (value.length > 512 || [...value.trim()].some(char => char.charCodeAt(0) < 33 || char.charCodeAt(0) > 126))) throw new Error('صيغة المفتاح غير صالحة');
         if (!engines.find(item => item.name === name)?.setApiKey) throw new Error('إدارة مفاتيح هذا المحرك غير متاحة');
       }
       for (const [name, value] of entries) {
