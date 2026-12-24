@@ -190,3 +190,20 @@ test('محرك واحد فقط: يتحمل 429 و503 المؤقتة ولا يف�
   const o = createOrchestrator([only], { retryMs: 1, cooldownMs: 50 });
   assert.ok((await o.translate(srt(10))).content.includes('ع line 9'));
 });
+
+
+test('تحديث مفاتيح المحركات أثناء التشغيل دون كشفها', async () => {
+  let usedKey = '';
+  const gemini = geminiEngine({ apiKey: 'old-gemini-key', call: async (lines, options) => { usedKey = options.apiKey; return lines; } });
+  const deepl = deeplEngine({ apiKey: 'old-deepl-key' });
+  const qwen = qwenEngine({ apiKey: 'old-qwen-key' });
+  const orchestrator = createOrchestrator([gemini, deepl, qwen]);
+  assert.equal(orchestrator.ready(), true);
+  const statuses = orchestrator.setCredentials({ gemini: 'new-gemini-key', deepl: null });
+  assert.deepEqual(statuses.map(x => x.configured), [true, false, true]);
+  await gemini.translate(['Hello'], {});
+  assert.equal(usedKey, 'new-gemini-key');
+  assert.equal(orchestrator.status().some(x => JSON.stringify(x).includes('new-gemini-key')), false);
+  orchestrator.setCredentials({ gemini: null, qwen: null });
+  assert.equal(orchestrator.ready(), false);
+});
