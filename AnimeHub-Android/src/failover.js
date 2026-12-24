@@ -4,15 +4,17 @@ const WITCHER_SERVER_PRIORITY = Object.freeze({ PD: 0, MF: 1, MF2: 1, GF: 2, Ani
 
 export function rankCandidates(candidates, preferred) {
   const score = candidate => {
-    if (candidate.key === preferred) return 0;
-    if (candidate.key === 'library') return 1;
+    // اختيار المستخدم الصريح يتقدم دائماً على الترتيب الافتراضي.
+    if (preferred && candidate.key === preferred) return 0;
+    // الترتيب الافتراضي الظاهر والتلقائي: PD ثم MF/MF2 ثم GF ثم Anime3rb.
     if (Object.hasOwn(WITCHER_SERVER_PRIORITY, candidate.server)) {
-      return 2 + WITCHER_SERVER_PRIORITY[candidate.server];
+      return 1 + WITCHER_SERVER_PRIORITY[candidate.server];
     }
-    // نحافظ على ترتيب AnimeHub الحالي للمصادر التي لا تحمل أسماء Anime Witcher.
-    if (candidate.provider === 'anizone') return 7;
-    if (candidate.type === 'hls') return 8;
-    return 9;
+    if (candidate.key === 'library') return 5;
+    // بقية مصادر AnimeHub تبقى متاحة كخيارات احتياطية.
+    if (candidate.provider === 'anizone') return 6;
+    if (candidate.type === 'hls') return 7;
+    return 8;
   };
   return [...candidates].sort((a, b) => score(a) - score(b));
 }
