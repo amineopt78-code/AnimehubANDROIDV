@@ -204,6 +204,8 @@ test('تحديث مفاتيح المحركات أثناء التشغيل دون 
   await gemini.translate(['Hello'], {});
   assert.equal(usedKey, 'new-gemini-key');
   assert.equal(orchestrator.status().some(x => JSON.stringify(x).includes('new-gemini-key')), false);
+  assert.throws(() => orchestrator.setCredentials({ gemini: 'bad key', qwen: null }), /صيغة المفتاح/);
+  assert.equal(orchestrator.status().find(x => x.name === 'qwen').configured, true);
   orchestrator.setCredentials({ gemini: null, qwen: null });
   assert.equal(orchestrator.ready(), false);
 });
