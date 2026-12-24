@@ -7,7 +7,7 @@ import { resolveMediaFireUrl } from './mediafire-resolver.js';
 import { allRecords, saveRecord, isFresh, serverRecord, publishRecord } from './records.js';
 import { resolveAniListId, searchAniList, preferLocal } from './anilist.js';
 import { rankSources, findUsable } from './source-subtitle.js';
-import { nextCandidate } from './failover.js';
+import { nextCandidate, rankCandidates } from './failover.js';
 import { getServerUrl, setServerUrl, centralTranslation, requestInfo, sendRequest } from './central.js';
 import { createSubtitleSession, fetchSubtitle } from './subtitles.js';
 import { getApiKey, setApiKey, translateSubtitle } from './translate.js';
@@ -279,6 +279,23 @@ function playEpisode(a, number) {
     ...streams.map(x => ({ key: x.provider, url: x.url, referer: x.referer || DEFAULT_REFERERS[x.provider] || '', provider: x.provider, server: x.server, type: x.type }))
   ];
 
+  // اعرض السيرفرات بنفس أولوية التشغيل، مع إبقاء قيمة الخيار مرتبطة بالرابط لا بترتيب وصول الشبكة.
+  function renderSourceOptions() {
+    const selectedUrl = currentCandidateUrl || (sourceSelect.value === '' ? '' : streams[Number(sourceSelect.value)]?.url || '');
+    const ranked = rankCandidates(streams.map((stream, originalIndex) => ({
+      ...stream, key: stream.provider, originalIndex
+    })), preferred);
+    const ordered = ranked.map(candidate => streams[candidate.originalIndex]);
+    streams.splice(0, streams.length, ...ordered);
+    sourceSelect.length = 1;
+    sourceSelect.options[0].textContent = url ? 'رابط المكتبة / اختيار تلقائي' : 'اختيار تلقائي';
+    streams.forEach((stream, index) => {
+      sourceSelect.add(new Option(`${stream.server || stream.provider} · ${stream.provider}`, String(index)));
+    });
+    const selectedIndex = streams.findIndex(stream => stream.url === selectedUrl);
+    sourceSelect.value = selectedIndex >= 0 ? String(selectedIndex) : '';
+  }
+
   async function requestMediaFirePage(pageUrl, { timeoutMs }) {
     if (Capacitor.isNativePlatform()) {
       const response = await CapacitorHttp.get({
@@ -424,9 +441,9 @@ function playEpisode(a, number) {
       `<li class="${r.state}"><b>${escapeHtml(r.provider)}</b> ${escapeHtml(r.message || (r.state === 'loading' ? 'جارٍ الفحص...' : ''))}</li>`).join('');
     if (result.state !== 'done') return;
     for (const stream of result.streams) {
-      const index = streams.push(stream) - 1;
-      sourceSelect.add(new Option(`${stream.provider} · ${stream.server}`, String(index)));
+      if (!streams.some(existing => existing.url === stream.url)) streams.push(stream);
     }
+    renderSourceOptions();
     // لا يوجد مصدر يعمل حالياً: نبدأ بأول مصدر وصل.
     if (!currentUrl && result.streams.length) {
       const next = nextCandidate(candidates(), failedSources, preferred);
