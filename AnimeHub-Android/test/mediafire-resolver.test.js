@@ -42,6 +42,17 @@ test('يرفض التحويل إلى نطاق خارجي', async () => {
   }), /غير موثوق|غير صالح/);
 });
 
+test('لا يتجاوز ثلاث طلبات صفحات عند تتالي التحويلات', async () => {
+  let calls = 0;
+  await assert.rejects(resolveMediaFireUrl('https://mediafire.com/file/id/video', {
+    request: async url => {
+      calls += 1;
+      return { status: 302, url, headers: { location: '/file/id/step-' + calls }, data: '' };
+    }
+  }), /تجاوز MediaFire/);
+  assert.equal(calls, 3);
+});
+
 test('يرفض رابطاً غير MediaFire وصفحة بلا رابط تنزيل', async () => {
   await assert.rejects(resolveMediaFireUrl('https://example.com/file'), /غير صالح/);
   await assert.rejects(resolveMediaFireUrl('https://mediafire.com/file/id/video', {
