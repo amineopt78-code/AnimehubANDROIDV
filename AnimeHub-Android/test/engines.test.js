@@ -114,6 +114,30 @@ test('صيغ طلبات المحركات الثلاثة', async () => {
   assert.equal(calls[2].body.translation_options.terms[0].target, 'أ');
 });
 
+test('Gemini: يعيد محاولة 429 المؤقت مع احترام Retry-After ويميز حصة اليوم', async () => {
+  let calls = 0;
+  const waits = [];
+  const gemini = geminiEngine({
+    apiKey: 'test-key',
+    call: async lines => {
+      calls += 1;
+      if (calls < 3) throw Object.assign(http(429), { retryAfter: 0.4 });
+      return arabic(lines);
+    },
+    sleep: async ms => { waits.push(ms); }
+  });
+  assert.deepEqual(await gemini.translate(['Hello'], {}), ['ع Hello']);
+  assert.equal(calls, 3);
+  assert.deepEqual(waits, [400, 400]);
+
+  const daily = http(429, JSON.stringify({
+    error: { details: [{ '@type': 'type.googleapis.com/google.rpc.QuotaFailure',
+      violations: [{ quotaId: 'GenerateRequestsPerDayPerModel-FreeTier' }] }] }
+  }));
+  assert.equal(classify(daily), 'quota');
+  assert.equal(classify(http(429, 'rate limit exceeded')), 'rate');
+});
+
 const dir = () => mkdtempSync(join(tmpdir(), 'q-'));
 const until = async fn => { const end = Date.now() + 4000; while (!fn()) { if (Date.now() > end) throw new Error('timeout'); await new Promise(r => setTimeout(r, 5)); } };
 const found = async () => ({ results: [{ state: 'done', tracks: [{ url: 'u', label: 'English', language: 'en', provider: 'p' }] }] });
