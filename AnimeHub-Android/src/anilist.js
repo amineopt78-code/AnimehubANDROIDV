@@ -90,3 +90,25 @@ export async function resolveAniListId(anime, { signal } = {}) {
   inflight.set(cacheKey, task);
   return task;
 }
+
+/** بحث عام لعرض المعلومات فقط. AniList ليس مصدراً لروابط المشاهدة. */
+export async function searchAniList(term, { signal } = {}) {
+  const result = await fetchJson(ANILIST_URL, {
+    method: 'POST', signal, timeoutMs: 9000,
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({
+      query: 'query ($search: String) { Page(perPage: 12) { media(search: $search, type: ANIME, isAdult: false) { id title { romaji english native } coverImage { large } description(asHtml: false) averageScore episodes status seasonYear format genres } } }',
+      variables: { search: term }
+    })
+  });
+  return (result?.data?.Page?.media || []).map(m => ({
+    id: 'anilist-' + m.id, anilistId: m.id, external: true,
+    title: m.title?.english || m.title?.romaji || m.title?.native || 'بدون عنوان',
+    poster: m.coverImage?.large || '',
+    story: String(m.description || '').replace(/<[^>]*>/g, ''),
+    year: m.seasonYear || '', status: m.status || '',
+    genres: (m.genres || []).join('، '),
+    info: [m.format, m.episodes ? m.episodes + ' حلقة' : '', m.averageScore ? '★ ' + m.averageScore + '%' : ''].filter(Boolean).join(' · '),
+    links: {}
+  }));
+}

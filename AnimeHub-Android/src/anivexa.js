@@ -51,14 +51,15 @@ export function parseWatch(data, provider) {
       language: String(item.srclang || item.lang || item.languageCode || item.language || ''),
       format: String(item.format || (['ass', 'ssa', 'srt', 'vtt'].includes(ext) ? ext : 'auto')).toLowerCase(),
       default: Boolean(item.default),
-      headers: item.headers || headers || null,
+      headers: item.headers || headers || (provider === 'anizone' ? { Referer: 'https://anizone.to/' } : null),
       provider
     });
   }
   function walk(node, headers) {
     if (!node || typeof node !== 'object') return;
     if (Array.isArray(node)) { node.forEach(child => walk(child, headers)); return; }
-    const own = node.headers && typeof node.headers === 'object' ? node.headers : headers;
+    const own = node.headers && typeof node.headers === 'object' ? node.headers
+      : typeof node.referer === 'string' && node.referer ? { Referer: node.referer } : headers;
     if (Array.isArray(node.subtitles)) node.subtitles.forEach(item => addTrack(item, own));
     for (const [key, value] of Object.entries(node)) if (key !== 'subtitles' && key !== 'headers') walk(value, own);
   }
@@ -140,4 +141,23 @@ export async function discoverSources(anime, episode, { signal, onStatus = () =>
     throw new Error('تعذر الاتصال بـ Anivexa. تأكد من تشغيله على المنفذ 4000');
   }
   return { anilistId, results };
+}
+
+/** أرقام الحلقات المتاحة لدى المزودات (لأنمي ليست له روابط في المكتبة). */
+export async function listEpisodes(anilistId, { signal, onUpdate = () => {} } = {}) {
+  const numbers = new Set();
+  let reached = 0;
+  await Promise.all(PROVIDERS.map(async provider => {
+    try {
+      const list = await getList(provider, anilistId, signal);
+      reached += 1;
+      const before = numbers.size;
+      for (const item of list) if (Number.isFinite(Number(item?.number))) numbers.add(Number(item.number));
+      if (numbers.size !== before && !signal?.aborted) onUpdate([...numbers].sort((a, b) => a - b));
+    } catch (error) {
+      if (error.status || error.fromProvider) reached += 1;
+    }
+  }));
+  if (!reached && !signal?.aborted) throw new Error('تعذر الاتصال بـ Anivexa. تأكد من تشغيله على المنفذ 4000');
+  return [...numbers].sort((a, b) => a - b);
 }

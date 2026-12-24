@@ -37,3 +37,5 @@ video::cue{direction:rtl;unicode-bidi:plaintext}
 .provider-status li.done{color:#9ee6b0}.provider-status li.error{color:#ffb4b4}
 .ai-settings{margin-top:10px;font-size:12px}.ai-settings input{flex:1;min-width:150px;border:1px solid #40344e;border-radius:9px;padding:8px;background:#211b2b;color:#fff}
 .secondary-btn:disabled{opacity:.4}
+.ai-settings input[type=url]{flex-basis:100%}
+.hidden.subtitle-controls{display:none}

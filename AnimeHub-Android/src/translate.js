@@ -84,16 +84,21 @@ async function translateBatch(lines, { apiKey, title, signal, retryMs }) {
       last = new Error('رد الترجمة ناقص');
     } catch (error) {
       if (signal?.aborted) throw new Error('أُلغيت الترجمة');
-      if (error.status === 400 || error.status === 401 || error.status === 403) throw new Error(`رفض Gemini الطلب (HTTP ${error.status}). تحقق من المفتاح`);
+      if (error.status === 400 || error.status === 401 || error.status === 403) throw Object.assign(new Error(`رفض Gemini الطلب (HTTP ${error.status}). تحقق من المفتاح`), { code: 'auth' });
       last = error;
       // مشغول (503) أو بلغ حدّه أو غير متاح: نجرب النموذج التالي، وننتظر أطول بعد كل دورة.
       model = (model + 1) % MODELS.length;
       if (model === 0) await wait(retryMs * 2 ** Math.floor(attempt / MODELS.length), signal);
     }
   }
-  throw new Error(last?.status === 429 ? 'بلغت حد الاستخدام المجاني، حاول لاحقاً'
-    : last?.status === 503 ? 'خوادم Gemini مشغولة الآن. اضغط «ترجم الآن» بعد دقائق وسنكمل من حيث توقفنا'
-    : 'فشلت الترجمة: ' + (last?.message || 'خطأ'));
+  const code = last?.status === 429 ? 'quota' : last?.status === 503 ? 'busy' : last?.status === 404 ? 'model' : 'failed';
+  const message = {
+    quota: 'بلغت حد الاستخدام المجاني، حاول لاحقاً',
+    busy: 'خوادم Gemini مشغولة الآن. اضغط «ترجم الآن» بعد دقائق وسنكمل من حيث توقفنا',
+    model: 'نماذج Gemini المطلوبة غير متاحة لمفتاحك (HTTP 404 من Gemini)',
+    failed: 'فشلت الترجمة من Gemini: ' + (last?.message || 'خطأ')
+  }[code];
+  throw Object.assign(new Error(message), { code });
 }
 
 export async function translateSubtitle(content, { apiKey, title = '', signal, onProgress = () => {}, retryMs = 5000, partial = {}, onBatch = () => {} }) {
