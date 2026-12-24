@@ -5,11 +5,29 @@ import { watchPath, episodeList, parseWatch, isArabicTrack, discoverSources, PRO
 import { createNativeLoader } from '../src/native-hls.js';
 import { translateSubtitle, parseCues, pickSourceTrack } from '../src/translate.js';
 import { toVtt, detectFormat, decodeSubtitle } from '../src/subtitle-format.js';
+import { fetchJson } from '../src/net.js';
 
 const store = new Map();
 globalThis.localStorage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
 const reply = (body, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }));
 const media = (id, romaji, year, synonyms = []) => ({ id, seasonYear: year, synonyms, title: { romaji, english: null, native: null } });
+
+
+test('الشبكة: يقرأ Retry-After من ترويسة HTTP وتفاصيل Google RetryInfo', async () => {
+  const original = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => new Response(JSON.stringify({
+      error: { details: [{ '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '2.5s' }] }
+    }), { status: 429, headers: { 'Content-Type': 'application/json' } });
+    await assert.rejects(fetchJson('https://example.test'), error => error.status === 429 && error.retryAfter === 2.5);
+    globalThis.fetch = async () => new Response('{"error":"rate"}', {
+      status: 429, headers: { 'Retry-After': '4' }
+    });
+    await assert.rejects(fetchJson('https://example.test'), error => error.status === 429 && error.retryAfter === 4);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
 
 test('AniList: المعرف الموجود يستخدم دون أي طلب', async () => {
   globalThis.fetch = () => assert.fail('no network expected');
