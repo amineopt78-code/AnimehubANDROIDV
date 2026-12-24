@@ -24,11 +24,18 @@ export function classify(error) {
 export function geminiEngine({ apiKey, fast = false, call = geminiCall } = {}) {
   const models = geminiModels(fast);
   let model = 0;
+  let currentKey = validKey(apiKey) ? apiKey : '';
   return {
-    name: 'gemini', label: 'Google Gemini', configured: validKey(apiKey), batchSize: 80, maxChars: 12000, parallel: 3, timeoutMs: 75000, tries: 4,
+    name: 'gemini', label: 'Google Gemini', get configured() { return validKey(currentKey); },
+    setApiKey(value) {
+      const key = value == null ? '' : String(value).trim();
+      if (key && !validKey(key)) throw new Error('صيغة مفتاح Gemini غير صالحة');
+      currentKey = key;
+    },
+    batchSize: 80, maxChars: 12000, parallel: 3, timeoutMs: 75000, tries: 4,
     async translate(lines, options) {
       try {
-        return await call(lines, { ...options, apiKey, model: models[model] });
+        return await call(lines, { ...options, apiKey: currentKey, model: models[model] });
       } catch (error) {
         if (!['auth', 'invalid'].includes(classify(error))) model = (model + 1) % models.length;
         throw error;
@@ -38,14 +45,20 @@ export function geminiEngine({ apiKey, fast = false, call = geminiCall } = {}) {
 }
 
 export function deeplEngine({ apiKey } = {}) {
-  // مفاتيح الخطة المجانية تنتهي بـ :fx ولها عنوان مختلف.
-  const base = apiKey?.endsWith(':fx') ? 'https://api-free.deepl.com' : 'https://api.deepl.com';
-  const headers = { Authorization: 'DeepL-Auth-Key ' + apiKey, 'Content-Type': 'application/json' };
+  let currentKey = validKey(apiKey) ? apiKey : '';
+  const base = () => currentKey.endsWith(':fx') ? 'https://api-free.deepl.com' : 'https://api.deepl.com';
+  const headers = () => ({ Authorization: 'DeepL-Auth-Key ' + currentKey, 'Content-Type': 'application/json' });
   return {
-    name: 'deepl', label: 'DeepL', configured: validKey(apiKey), batchSize: 50, maxChars: 30000, parallel: 3, timeoutMs: 30000,
+    name: 'deepl', label: 'DeepL', get configured() { return validKey(currentKey); },
+    setApiKey(value) {
+      const key = value == null ? '' : String(value).trim();
+      if (key && !validKey(key)) throw new Error('صيغة مفتاح DeepL غير صالحة');
+      currentKey = key;
+    },
+    batchSize: 50, maxChars: 30000, parallel: 3, timeoutMs: 30000,
     async translate(lines, { title, signal, timeoutMs, terms = [] }) {
-      const data = await fetchJson(base + '/v2/translate', {
-        method: 'POST', headers, signal, timeoutMs,
+      const data = await fetchJson(base() + '/v2/translate', {
+        method: 'POST', headers: headers(), signal, timeoutMs,
         body: JSON.stringify({
           text: lines, target_lang: 'AR', preserve_formatting: true, split_sentences: 'nonewlines',
           context: `Dialogue from the anime "${title}". ` + terms.map(t => `${t.source} = ${t.target}`).join('; ')
@@ -57,15 +70,22 @@ export function deeplEngine({ apiKey } = {}) {
     },
     /** يتحقق من صلاحية الحساب والحصة المتبقية. */
     async usage(signal) {
-      const data = await fetchJson(base + '/v2/usage', { headers, signal, timeoutMs: 10000 });
+      const data = await fetchJson(base() + '/v2/usage', { headers: headers(), signal, timeoutMs: 10000 });
       return { used: data.character_count, limit: data.character_limit };
     }
   };
 }
 
 export function qwenEngine({ apiKey, baseUrl = 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', model = 'qwen-mt-flash' } = {}) {
+  let currentKey = validKey(apiKey) ? apiKey : '';
   return {
-    name: 'qwen', label: 'Alibaba Qwen-MT', configured: validKey(apiKey), batchSize: 25, maxChars: 4000, parallel: 2, timeoutMs: 45000,
+    name: 'qwen', label: 'Alibaba Qwen-MT', get configured() { return validKey(currentKey); },
+    setApiKey(value) {
+      const key = value == null ? '' : String(value).trim();
+      if (key && !validKey(key)) throw new Error('صيغة مفتاح Qwen غير صالحة');
+      currentKey = key;
+    },
+    batchSize: 25, maxChars: 4000, parallel: 2, timeoutMs: 45000,
     // Qwen-MT يقبل رسالة واحدة فقط، لذا نرقم الأسطر ثم نتحقق أنها عادت كلها.
     async translate(lines, { signal, timeoutMs, terms = [] }) {
       const content = lines.map((line, i) => `[${i + 1}] ${line.replace(/\n/g, ' ⏎ ')}`).join('\n');
@@ -73,7 +93,7 @@ export function qwenEngine({ apiKey, baseUrl = 'https://dashscope-intl.aliyuncs.
       if (terms.length) options.terms = terms;
       const data = await fetchJson(baseUrl.replace(/\/+$/, '') + '/chat/completions', {
         method: 'POST', signal, timeoutMs,
-        headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
+        headers: { Authorization: 'Bearer ' + currentKey, 'Content-Type': 'application/json' },
         body: JSON.stringify({ model, messages: [{ role: 'user', content }], translation_options: options })
       });
       const found = new Map();
