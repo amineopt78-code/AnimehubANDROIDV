@@ -71,10 +71,13 @@ test('استخراج الترجمة والبث من رد المشاهدة مع �
   const r = parseWatch({ streams: [
     { url: 'https://a/x.m3u8', type: 'hls', subtitles: [{ url: 'https://a/ar.ass', label: 'Arabic', srclang: 'ar' }, { url: 'https://a/t.vtt', kind: 'thumbnails' }] },
     { url: 'https://www.mediafire.com/file/id/video', type: 'embed', server: 'MF' },
+    { url: '//m.mediafire.com/file/id/second', type: 'embed', server: 'MF2' },
     { url: 'https://a/embed', type: 'embed' }] }, 'anizone');
   assert.equal(r.tracks.length, 1);
-  assert.equal(r.streams.length, 2);
-  assert.equal(r.streams.find(x => x.type === 'mediafire')?.server, 'MF');
+  assert.equal(r.streams.length, 3);
+  assert.equal(r.streams.filter(x => x.type === 'mediafire').length, 2);
+  assert.equal(r.streams.find(x => x.server === 'MF')?.type, 'mediafire');
+  assert.equal(r.streams.find(x => x.server === 'MF2')?.url, 'https://m.mediafire.com/file/id/second');
   assert.ok(isArabicTrack(r.tracks[0]));
   assert.ok(!isArabicTrack({ language: 'en', label: 'English' }));
 });
