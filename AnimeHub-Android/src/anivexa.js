@@ -28,7 +28,7 @@ export function watchPath(provider, anilistId, item) {
 const absolute = url => {
   if (typeof url !== 'string' || !url.trim()) return '';
   try {
-    const parsed = new URL(url, API_BASE);
+    const parsed = new URL(url.startsWith('//') ? 'https:' + url : url, API_BASE);
     return /^https?:$/.test(parsed.protocol) ? parsed.href : '';
   } catch { return ''; }
 };
