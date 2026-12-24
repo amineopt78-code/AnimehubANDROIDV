@@ -48,7 +48,7 @@ function findDirectLink(html, pageUrl) {
 export async function resolveMediaFireUrl(input, {
   request = defaultRequest,
   timeoutMs = 10000,
-  maxRedirects = 3
+  maxRequests = 3
 } = {}) {
   const initial = parseTrustedUrl(input);
   if (!initial) throw new Error('رابط MediaFire غير صالح');
@@ -56,7 +56,7 @@ export async function resolveMediaFireUrl(input, {
   if (!trustedPage(initial)) throw new Error('رابط MediaFire غير صالح');
   let current = initial;
 
-  for (let redirects = 0; redirects <= maxRedirects; redirects += 1) {
+  for (let requestCount = 0; requestCount < maxRequests; requestCount += 1) {
     const response = await request(current.href, { timeoutMs });
     const finalUrl = parseTrustedUrl(response.url || current.href, current.href);
     if (!finalUrl || (!trustedPage(finalUrl) && !directDownload(finalUrl))) {
@@ -69,7 +69,7 @@ export async function resolveMediaFireUrl(input, {
       const next = parseTrustedUrl(location, finalUrl.href);
       if (!next || (!trustedPage(next) && !directDownload(next))) throw new Error('تحويل MediaFire غير صالح');
       if (directDownload(next)) return next.href;
-      if (redirects === maxRedirects) throw new Error('تجاوز MediaFire عدد التحويلات المسموح');
+      if (requestCount === maxRequests - 1) throw new Error('تجاوز MediaFire عدد التحويلات المسموح');
       current = next;
       continue;
     }
