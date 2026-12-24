@@ -6,6 +6,7 @@ import { createNativeLoader } from '../src/native-hls.js';
 import { translateSubtitle, parseCues, pickSourceTrack } from '../src/translate.js';
 import { toVtt, detectFormat, decodeSubtitle } from '../src/subtitle-format.js';
 import { fetchJson } from '../src/net.js';
+import { rankCandidates, nextCandidate } from '../src/failover.js';
 
 const store = new Map();
 globalThis.localStorage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
@@ -27,6 +28,23 @@ test('الشبكة: يقرأ Retry-After من ترويسة HTTP وتفاصيل G
   } finally {
     globalThis.fetch = original;
   }
+});
+
+
+test('أولوية سيرفرات Anime Witcher تحترم PD ثم MF/MF2 ثم GF ثم Anime3rb', () => {
+  const candidates = [
+    { key: 'other', url: 'other', provider: 'other', server: 'Other', type: 'mp4' },
+    { key: 'anime3rb', url: 'anime3rb', provider: 'other', server: 'Anime3rb', type: 'mp4' },
+    { key: 'gf', url: 'gf', provider: 'other', server: 'GF', type: 'mp4' },
+    { key: 'mf2', url: 'mf2', provider: 'other', server: 'MF2', type: 'mp4' },
+    { key: 'mf', url: 'mf', provider: 'other', server: 'MF', type: 'mediafire' },
+    { key: 'pd', url: 'pd', provider: 'other', server: 'PD', type: 'mp4' }
+  ];
+  assert.deepEqual(rankCandidates(candidates).map(x => x.key), ['pd', 'mf2', 'mf', 'gf', 'anime3rb', 'other']);
+  assert.equal(nextCandidate(candidates, new Set(['pd'])).key, 'mf2');
+  assert.equal(rankCandidates(candidates, 'gf')[0].key, 'gf');
+  // أسماء السيرفرات مطابقة حرفياً كما في تحليل Anime Witcher.
+  assert.equal(rankCandidates([{ key: 'lower', url: 'lower', server: 'mf' }])[0].key, 'lower');
 });
 
 test('AniList: المعرف الموجود يستخدم دون أي طلب', async () => {
