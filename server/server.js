@@ -105,6 +105,11 @@ export function createApp({ store, queue, adminToken = '', episodesOf = listEpis
     }
     if (req.method !== 'POST') throw fail(404, 'غير موجود');
     const body = await readBody(req);
+    if (a === 'credentials') {
+      if (!orchestrator?.setCredentials) throw fail(503, 'إدارة مفاتيح المحركات غير متاحة');
+      try { return { engines: orchestrator.setCredentials(body) }; }
+      catch (error) { throw fail(400, error.message); }
+    }
     if (a === 'settings' || a === 'engines') {
       if (!orchestrator) throw fail(503, 'المحركات غير متاحة');
       return a === 'settings' ? orchestrator.update(body) : { results: await orchestrator.test() };
