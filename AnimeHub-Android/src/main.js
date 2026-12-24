@@ -11,6 +11,7 @@ import { getServerUrl, setServerUrl, centralTranslation, requestInfo, sendReques
 import { createSubtitleSession, fetchSubtitle } from './subtitles.js';
 import { getApiKey, setApiKey, translateSubtitle } from './translate.js';
 import { readSubtitle, saveSubtitle } from './cache.js';
+import { fetchLibrary } from './library.js';
 
 // روابط المكتبة من شبكة AniZone، وخوادمها قد تشترط هذا الـReferer.
 const DEFAULT_REFERER = 'https://anizone.to/';
@@ -26,10 +27,8 @@ const episodesOf = a => a.links && typeof a.links === 'object' ? Object.entries(
 
 async function loadLibrary() {
   try {
-    const res = await fetch(`${LIBRARY_URL}?t=${Date.now()}`, { cache: 'no-store' });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    if (!Array.isArray(data)) throw new Error('صيغة library.json غير متوقعة');
+    const { data, offline } = await fetchLibrary(LIBRARY_URL);
+    if (offline) toast('لا يوجد اتصال، نعرض آخر نسخة محفوظة من المكتبة');
     state.anime = data;
     state.filtered = data;
     renderGrid();
@@ -508,7 +507,8 @@ function destroyPlayer() {
   if (state.subtitleSession) { state.subtitleSession.dispose(); state.subtitleSession = null; }
   if (state.hls) { state.hls.destroy(); state.hls = null; }
 }
-function toast(msg) { const el=$('#toast'); el.textContent=msg; el.classList.remove('hidden'); setTimeout(()=>el.classList.add('hidden'),2200); }
+let toastTimer = 0;
+function toast(msg) { const el=$('#toast'); el.textContent=msg; el.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.classList.add('hidden'),2200); }
 
 $('#modal-close').onclick = () => { destroyPlayer(); state.listing?.abort(); $('#modal').classList.add('hidden'); $('#modal-body').innerHTML=''; };
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') $('#modal-close').click(); });
