@@ -147,34 +147,19 @@ export async function discoverSources(anime, episode, { signal, onStatus = () =>
 export async function listEpisodes(anilistId, { signal, onUpdate = () => {}, onProvider = () => {} } = {}) {
   const numbers = new Set();
   let reached = 0;
-  let legacy = null;
-  // توافق مع نسخ Anivexa القديمة التي تعرض كل المزودات من /episodes/:id فقط.
-  const loadLegacy = () => legacy ||= fetchJson(`${API_BASE}/episodes/${anilistId}`, { signal, timeoutMs: 90000 })
-    .then(data => data.providers || data);
-
   await Promise.all(PROVIDERS.map(async provider => {
     try {
-      let list;
-      try {
-        list = await getList(provider, anilistId, signal);
-      } catch (error) {
-        if (error.status !== 404 && error.status !== 400) throw error;
-        const all = await loadLegacy();
-        list = episodeList(all[provider]);
-      }
+      const list = await getList(provider, anilistId, signal);
       reached += 1;
-      // استبعاد الأرقام المفقودة أو الفارغة؛ Number(null) يساوي صفراً وليس حلقة.
-      const valid = list.filter(item => item && item.number !== null && item.number !== undefined
-        && String(item.number).trim() !== '' && Number.isFinite(Number(item.number)));
       // نحفظ معرفات الحلقات الثابتة فقط، لا روابط التشغيل المؤقتة.
-      const stable = valid.map(item => ({ number: Number(item.number), id: String(item.id ?? item.episodeId ?? '') }));
+      const stable = list.filter(item => Number.isFinite(Number(item?.number))).map(item => ({ number: Number(item.number), id: String(item.id ?? item.episodeId ?? '') }));
       onProvider(provider, { state: stable.length ? 'done' : 'missing', list: stable });
       const before = numbers.size;
-      for (const item of valid) numbers.add(Number(item.number));
+      for (const item of list) if (Number.isFinite(Number(item?.number))) numbers.add(Number(item.number));
       if (numbers.size !== before && !signal?.aborted) onUpdate([...numbers].sort((a, b) => a - b));
     } catch (error) {
       if (error.status || error.fromProvider) reached += 1;
-      if (!signal?.aborted) onProvider(provider, { state: 'error', list: [], message: describe(error) });
+      onProvider(provider, { state: 'error', list: [], message: describe(error) });
     }
   }));
   if (!reached && !signal?.aborted) throw new Error('تعذر الاتصال بـ Anivexa. تأكد من تشغيله على المنفذ 4000');
