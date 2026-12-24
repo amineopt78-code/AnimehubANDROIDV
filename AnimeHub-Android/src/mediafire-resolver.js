@@ -51,7 +51,9 @@ export async function resolveMediaFireUrl(input, {
   maxRedirects = 3
 } = {}) {
   const initial = parseTrustedUrl(input);
-  if (!initial || !trustedPage(initial)) throw new Error('رابط MediaFire غير صالح');
+  if (!initial) throw new Error('رابط MediaFire غير صالح');
+  if (directDownload(initial)) return initial.href;
+  if (!trustedPage(initial)) throw new Error('رابط MediaFire غير صالح');
   let current = initial;
 
   for (let redirects = 0; redirects <= maxRedirects; redirects += 1) {
