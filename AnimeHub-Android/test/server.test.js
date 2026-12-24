@@ -11,12 +11,39 @@ import { createCatalog } from '../../server/catalog.js';
 import { toAnime, preferLocal } from '../src/anilist.js';
 import { translateSubtitle } from '../src/translate.js';
 import { nextCandidate } from '../src/failover.js';
+import { listEpisodes } from '../src/anivexa.js';
 
 const SRT = '1\n00:00:01,000 --> 00:00:02,000\nHi\n';
 const track = (provider, language = 'en') => ({ provider, language, label: language, url: 'https://x/' + provider });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const dir = () => mkdtempSync(join(tmpdir(), 'ah-'));
 const until = async check => { for (let i = 0; i < 200; i++) { if (check()) return; await sleep(5); } assert.fail('timeout'); };
+
+test('قوائم الحلقات تدعم Anivexa القديم وتستبعد الأرقام الفارغة', async () => {
+  const original = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async input => {
+    const url = String(input);
+    calls.push(url);
+    if (url.endsWith('/episodes/987654')) {
+      return new Response(JSON.stringify({ providers: {
+        anizone: { episodes: [{ number: 1, id: 'anizone-1' }, { number: null, id: 'bad' }] },
+        kaa: { episodes: { sub: [{ number: 2, id: 'kaa-2' }, { number: '', id: 'empty' }] } }
+      } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    return new Response(JSON.stringify({ error: 'route not found' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    const statuses = {};
+    const numbers = await listEpisodes(987654, { onProvider: (name, result) => { statuses[name] = result; } });
+    assert.deepEqual(numbers, [1, 2]);
+    assert.equal(statuses.anizone.state, 'done');
+    assert.equal(statuses.kaa.state, 'done');
+    assert.equal(calls.filter(url => url.endsWith('/episodes/987654')).length, 1);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
 
 test('الملفات الفارغة و404 تُتخطى إلى مزود آخر', async () => {
   const files = { a: '', b: 'WEBVTT\n\n' };
