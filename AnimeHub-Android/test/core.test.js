@@ -36,11 +36,12 @@ test('أولوية سيرفرات Anime Witcher تحترم PD ثم MF/MF2 ثم G
     { key: 'other', url: 'other', provider: 'other', server: 'Other', type: 'mp4' },
     { key: 'anime3rb', url: 'anime3rb', provider: 'other', server: 'Anime3rb', type: 'mp4' },
     { key: 'gf', url: 'gf', provider: 'other', server: 'GF', type: 'mp4' },
-    { key: 'mf2', url: 'mf2', provider: 'other', server: 'MF2', type: 'mp4' },
+    { key: 'mf2', url: 'mf2', provider: 'other', server: 'MF2', type: 'mediafire' },
     { key: 'mf', url: 'mf', provider: 'other', server: 'MF', type: 'mediafire' },
-    { key: 'pd', url: 'pd', provider: 'other', server: 'PD', type: 'mp4' }
+    { key: 'pd', url: 'pd', provider: 'other', server: 'PD', type: 'mp4' },
+    { key: 'library', url: 'library', provider: 'library', type: 'mp4' }
   ];
-  assert.deepEqual(rankCandidates(candidates).map(x => x.key), ['pd', 'mf2', 'mf', 'gf', 'anime3rb', 'other']);
+  assert.deepEqual(rankCandidates(candidates).map(x => x.key), ['pd', 'mf2', 'mf', 'gf', 'anime3rb', 'library', 'other']);
   assert.equal(nextCandidate(candidates, new Set(['pd'])).key, 'mf2');
   assert.equal(rankCandidates(candidates, 'gf')[0].key, 'gf');
   // أسماء السيرفرات مطابقة حرفياً كما في تحليل Anime Witcher.
