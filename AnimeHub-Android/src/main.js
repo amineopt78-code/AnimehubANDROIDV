@@ -3,6 +3,7 @@ import Hls from 'hls.js';
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { createNativeLoader } from './native-hls.js';
 import { discoverSources, isArabicTrack, listEpisodes, seedEpisodeLists } from './anivexa.js';
+import { resolveMediaFireUrl } from './mediafire-resolver.js';
 import { allRecords, saveRecord, isFresh, serverRecord, publishRecord } from './records.js';
 import { resolveAniListId, searchAniList, preferLocal } from './anilist.js';
 import { rankSources, findUsable } from './source-subtitle.js';
@@ -202,6 +203,8 @@ function playEpisode(a, number) {
   const tracks = [];
   const streams = [];
   let currentUrl = url;
+  let currentCandidateUrl = '';
+  let candidateGeneration = 0;
   let anilistId = 0;
   const failedSources = new Set();
   const preferenceKey = 'animehub:source:' + a.id;
@@ -276,16 +279,48 @@ function playEpisode(a, number) {
     ...streams.map(x => ({ key: x.provider, url: x.url, referer: x.referer || DEFAULT_REFERERS[x.provider] || '', provider: x.provider, type: x.type }))
   ];
 
-  function playCandidate(candidate, resumeAt = 0) {
+  async function requestMediaFirePage(pageUrl, { timeoutMs }) {
+    if (Capacitor.isNativePlatform()) {
+      const response = await CapacitorHttp.get({
+        url: pageUrl, responseType: 'text', connectTimeout: timeoutMs, readTimeout: timeoutMs
+      });
+      return { status: response.status, data: response.data, url: response.url || pageUrl, headers: response.headers };
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetch(pageUrl, { redirect: 'follow', signal: controller.signal });
+      return { status: response.status, data: await response.text(), url: response.url || pageUrl, headers: response.headers };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function playCandidate(candidate, resumeAt = 0) {
+    const generation = ++candidateGeneration;
     const index = streams.findIndex(x => x.url === candidate.url);
     sourceSelect.value = candidate.key === 'library' || index < 0 ? '' : String(index);
-    playSource(candidate.url, resumeAt, candidate.referer);
+    currentCandidateUrl = candidate.url;
+    if (candidate.type === 'mediafire') {
+      currentUrl = candidate.url;
+      try {
+        const directUrl = await resolveMediaFireUrl(candidate.url, { request: requestMediaFirePage });
+        if (!alive() || generation !== candidateGeneration) return;
+        playSource(directUrl, resumeAt, candidate.referer || '');
+      } catch (error) {
+        if (!alive() || generation !== candidateGeneration) return;
+        fail('تعذر حل رابط MediaFire: ' + (error.message || 'خطأ غير معروف'));
+      }
+      return;
+    }
+    if (alive() && generation === candidateGeneration) playSource(candidate.url, resumeAt, candidate.referer);
   }
 
   function fail(message) {
     clearTimeout(watchdog);
     if (!alive()) return;
     if (currentUrl) failedSources.add(currentUrl);
+    if (currentCandidateUrl) failedSources.add(currentCandidateUrl);
     const next = nextCandidate(candidates(), failedSources, preferred);
     if (next) {
       toast('المصدر لا يعمل، ننتقل إلى ' + (next.key === 'library' ? 'رابط المكتبة' : next.provider));
