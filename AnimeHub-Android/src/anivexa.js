@@ -1,5 +1,6 @@
 import { fetchJson } from './net.js';
 import { resolveAniListId } from './anilist.js';
+import { isMediaFireUrl } from './mediafire-resolver.js';
 
 export const API_BASE = 'http://127.0.0.1:4000';
 // قائمة مزودات Anivexa 2.3. لإضافة مزود جديد أضف اسمه هنا.
@@ -66,10 +67,18 @@ export function parseWatch(data, provider) {
   walk(data, null);
   for (const stream of Array.isArray(data?.streams) ? data.streams : []) {
     const url = absolute(stream?.url);
+    if (!url || stream.playlist_key) continue;
+    const server = String(stream.server || provider);
+    const referer = String(stream.referer || stream.headers?.Referer || data.headers?.Referer || '');
+    // روابط MediaFire صفحات وسيطة؛ تُحل لاحقاً قبل تمريرها إلى مشغل الفيديو.
+    if (isMediaFireUrl(url)) {
+      streams.push({ url, type: 'mediafire', server, referer, provider });
+      continue;
+    }
     const type = String(stream?.type || (url.includes('.m3u8') ? 'hls' : url.includes('.mp4') ? 'mp4' : '')).toLowerCase();
     // الروابط المضمنة وDASH والقوائم المشفرة لا يستطيع هذا المشغل تشغيلها.
-    if (!url || !['hls', 'mp4', 'm3u8'].includes(type) || stream.playlist_key) continue;
-    streams.push({ url, type: type === 'mp4' ? 'mp4' : 'hls', server: String(stream.server || provider), referer: String(stream.referer || stream.headers?.Referer || data.headers?.Referer || ''), provider });
+    if (!['hls', 'mp4', 'm3u8'].includes(type)) continue;
+    streams.push({ url, type: type === 'mp4' ? 'mp4' : 'hls', server, referer, provider });
   }
   return { tracks, streams };
 }
