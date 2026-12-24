@@ -24,6 +24,14 @@ label.row,div.row{display:block;padding:4px 0}.muted{color:#9c95ad}.bad{color:#f
   <div><button data-anivexa="start">تشغيل Anivexa</button><button data-anivexa="stop">إيقاف</button><button data-anivexa="restart">إعادة تشغيل</button><button data-anivexa="health">فحص الصحة</button></div>
 </section>
 <section>
+  <h2>مفاتيح محركات الترجمة</h2>
+  <p class="muted">المفاتيح لا تظهر بعد الحفظ ولا تُحفظ في ملف الحالة. التغيير يعمل حتى إعادة تشغيل الخادم.</p>
+  <div class="row">Google Gemini <input id="key-gemini" type="password" autocomplete="new-password" placeholder="مفتاح Gemini الجديد"><label><input id="clear-gemini" type="checkbox"> مسح المفتاح الحالي</label></div>
+  <div class="row">DeepL <input id="key-deepl" type="password" autocomplete="new-password" placeholder="مفتاح DeepL الجديد"><label><input id="clear-deepl" type="checkbox"> مسح المفتاح الحالي</label></div>
+  <div class="row">Alibaba Qwen-MT <input id="key-qwen" type="password" autocomplete="new-password" placeholder="مفتاح DashScope الجديد"><label><input id="clear-qwen" type="checkbox"> مسح المفتاح الحالي</label></div>
+  <button id="save-keys">حفظ المفاتيح</button><div id="keys-state" class="muted"></div>
+</section>
+<section>
   <h2>محركات الترجمة</h2>
   <div id="engines"></div>
   <select id="mode"><option value="failover">أساسي واحتياطي</option><option value="balance">توزيع المقاطع على المحركات</option></select>
@@ -156,6 +164,23 @@ async function refresh() {
 const action = fn => async () => { try { say(await fn() || 'تم'); await refresh(); } catch (error) { say(error.message); } };
 const summary = r => `أضيفت ${r.added}، وتُخطيت ${r.skipped}`;
 
+$('save-keys').onclick = action(async () => {
+  const credentials = {};
+  for (const name of ['gemini', 'deepl', 'qwen']) {
+    const value = $('key-' + name).value.trim();
+    if ($('clear-' + name).checked) credentials[name] = null;
+    else if (value) credentials[name] = value;
+  }
+  if (!Object.keys(credentials).length) throw new Error('أدخل مفتاحاً أو اختر مسح مفتاح');
+  const result = await api('credentials', credentials);
+  for (const name of ['gemini', 'deepl', 'qwen']) {
+    $('key-' + name).value = '';
+    $('clear-' + name).checked = false;
+  }
+  $('keys-state').textContent = result.engines.map(e => e.name + ': ' + (e.configured ? 'مضبوط' : 'غير مضبوط')).join(' · ');
+  editingEngines = false;
+  return 'تم تحديث مفاتيح المحركات في الذاكرة';
+});
 $('engines').onchange = () => { editingEngines = true; };
 for (const button of document.querySelectorAll('[data-anivexa]')) button.onclick = action(async () => {
   say('جارٍ التنفيذ...');
