@@ -151,6 +151,22 @@ export function createOrchestrator(engines, { settings = {}, onSettings = () => 
       available: e.configured && !config.disabled.includes(e.name) && state[e.name].blockedUntil <= Date.now()
     })),
     settings: () => config,
+    setCredentials(changes = {}) {
+      if (!changes || typeof changes !== 'object' || Array.isArray(changes)) throw new Error('بيانات المفاتيح غير صالحة');
+      const allowed = new Set(['gemini', 'deepl', 'qwen']);
+      for (const [name, value] of Object.entries(changes)) {
+        if (!allowed.has(name)) throw new Error('محرك غير معروف: ' + name);
+        if (value !== null && typeof value !== 'string') throw new Error('قيمة المفتاح غير صالحة');
+        if (typeof value === 'string' && value.length > 512) throw new Error('المفتاح أطول من المسموح');
+        const engine = engines.find(item => item.name === name);
+        if (!engine?.setApiKey) throw new Error('إدارة مفاتيح هذا المحرك غير متاحة');
+        engine.setApiKey(value);
+        state[name].blockedUntil = 0;
+        state[name].lastError = '';
+        state[name].strikes = 0;
+      }
+      return engines.map(engine => ({ name: engine.name, configured: Boolean(engine.configured) }));
+    },
     update(changes = {}) {
       const names = engines.map(e => e.name);
       const next = { ...config };
