@@ -5,6 +5,7 @@ on:
     branches:
       - feature/arabic-ass-subtitles
       - fix/gemini-429-ui-polish
+      - work/animehub-next-step
     paths:
       - 'AnimeHub-Android/**'
       - '.github/workflows/animehub-arabic-apk.yml'
