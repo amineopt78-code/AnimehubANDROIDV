@@ -10,6 +10,8 @@ on:
       - feature/arabic-ass-subtitles
       - fix/gemini-429-ui-polish
       - work/animehub-next-step
+      - fix/stability-review
+      - fix/stability-on-latest
     paths:
       - 'AnimeHub-Android/**'
       - '.github/workflows/animehub-arabic-apk.yml'
