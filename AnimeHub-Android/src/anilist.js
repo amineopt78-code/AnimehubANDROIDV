@@ -91,24 +91,62 @@ export async function resolveAniListId(anime, { signal } = {}) {
   return task;
 }
 
-/** بحث عام لعرض المعلومات فقط. AniList ليس مصدراً لروابط المشاهدة. */
-export async function searchAniList(term, { signal } = {}) {
-  const result = await fetchJson(ANILIST_URL, {
-    method: 'POST', signal, timeoutMs: 9000,
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({
-      query: 'query ($search: String) { Page(perPage: 12) { media(search: $search, type: ANIME, isAdult: false) { id title { romaji english native } coverImage { large } description(asHtml: false) averageScore episodes status seasonYear format genres } } }',
-      variables: { search: term }
-    })
-  });
-  return (result?.data?.Page?.media || []).map(m => ({
+const FIELDS = 'id title { romaji english native } synonyms coverImage { large } description(asHtml: false) averageScore episodes status seasonYear format genres';
+const STATUS = { FINISHED: 'مكتمل', RELEASING: 'يُعرض حالياً', NOT_YET_RELEASED: 'لم يُعرض بعد', CANCELLED: 'ملغى', HIATUS: 'متوقف مؤقتاً' };
+
+export function toAnime(m) {
+  return {
     id: 'anilist-' + m.id, anilistId: m.id, external: true,
     title: m.title?.english || m.title?.romaji || m.title?.native || 'بدون عنوان',
+    titleJa: m.title?.native || '',
+    names: [m.title?.english, m.title?.romaji, m.title?.native, ...(m.synonyms || [])].filter(Boolean).slice(0, 20),
     poster: m.coverImage?.large || '',
-    story: String(m.description || '').replace(/<[^>]*>/g, ''),
-    year: m.seasonYear || '', status: m.status || '',
+    story: String(m.description || '').replace(/<[^>]*>/g, '').slice(0, 3000),
+    year: m.seasonYear || '', status: STATUS[m.status] || '',
     genres: (m.genres || []).join('، '),
     info: [m.format, m.episodes ? m.episodes + ' حلقة' : '', m.averageScore ? '★ ' + m.averageScore + '%' : ''].filter(Boolean).join(' · '),
     links: {}
+  };
+}
+
+async function graphql(query, variables, signal) {
+  const result = await fetchJson(ANILIST_URL, {
+    method: 'POST', signal, timeoutMs: 9000,
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ query, variables })
+  });
+  return result?.data;
+}
+
+const searches = new Map();
+/** بحث عام لعرض المعلومات فقط. AniList ليس مصدراً لروابط المشاهدة. النتائج تُخزن ساعة. */
+export async function searchAniList(term, { signal } = {}) {
+  const key = term.trim().toLowerCase();
+  const cached = searches.get(key);
+  if (cached && Date.now() - cached.at < 3600000) return cached.list;
+  const data = await graphql(`query ($search: String) { Page(perPage: 12) { media(search: $search, type: ANIME, isAdult: false) { ${FIELDS} } } }`, { search: term }, signal);
+  const list = (data?.Page?.media || []).map(toAnime);
+  if (searches.size > 50) searches.clear();
+  searches.set(key, { at: Date.now(), list });
+  return list;
+}
+
+export async function fetchAnime(anilistId, { signal } = {}) {
+  const data = await graphql(`query ($id: Int) { Media(id: $id, type: ANIME, isAdult: false) { ${FIELDS} } }`, { id: anilistId }, signal);
+  return data?.Media ? toAnime(data.Media) : null;
+}
+
+/** يستبدل نتيجة AniList بالأنمي المحلي المطابق حتى لا يتكرر. */
+export function preferLocal(results, library) {
+  const index = library.map(local => ({
+    local, id: explicitId(local) || LEGACY_IDS[String(local.id || '')], year: Number(local.year) || 0,
+    names: new Set(aliases(local).map(titleKey).filter(Boolean))
   }));
+  const used = new Set();
+  return results.map(remote => {
+    const names = remote.names.map(titleKey).filter(Boolean);
+    const match = index.find(x => x.id ? x.id === remote.anilistId
+      : names.some(n => x.names.has(n)) && (!x.year || !remote.year || Math.abs(x.year - remote.year) <= 1));
+    return match ? match.local : remote;
+  }).filter(a => !used.has(a.id) && used.add(a.id));
 }

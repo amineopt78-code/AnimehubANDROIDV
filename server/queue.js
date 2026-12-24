@@ -13,7 +13,7 @@ export async function downloadTrack(track) {
 export const jobKey = (anilistId, episode) => `${anilistId}:${episode}`;
 
 export function createQueue(store, {
-  apiKey, concurrency = 1, delayMs = 5000, graceMs = 20000,
+  apiKey, concurrency = 1, delayMs = 5000, graceMs = 20000, fast = false,
   discover = discoverSources, download = downloadTrack, translate = translateSubtitle
 } = {}) {
   const { data } = store;
@@ -70,7 +70,7 @@ export function createQueue(store, {
     }
     if (!apiKey) throw Object.assign(new Error('GEMINI_API_KEY غير مضبوط على الخادم'), { code: 'auth' });
     const result = await translate(source.content, {
-      apiKey, title: job.title, signal, partial: job.partial || {},
+      apiKey, title: job.title, signal, fast, partial: job.partial || {},
       onBatch: done => set(job, { partial: done }),
       onProgress: progress => set(job, { progress })
     });

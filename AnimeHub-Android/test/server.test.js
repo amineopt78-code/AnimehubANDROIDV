@@ -7,6 +7,9 @@ import { createStore } from '../../server/store.js';
 import { createQueue } from '../../server/queue.js';
 import { createApp } from '../../server/server.js';
 import { findUsable, rankSources } from '../src/source-subtitle.js';
+import { createCatalog } from '../../server/catalog.js';
+import { toAnime, preferLocal } from '../src/anilist.js';
+import { translateSubtitle } from '../src/translate.js';
 import { nextCandidate } from '../src/failover.js';
 
 const SRT = '1\n00:00:01,000 --> 00:00:02,000\nHi\n';
@@ -92,4 +95,42 @@ test('حد الاستخدام يوقف القائمة ثم تُستكمل، وب
   second.resume();
   await until(() => reloaded.data.jobs['1:2'].status === 'no_subtitle' && reloaded.data.jobs['1:1'].status === 'completed');
   second.stop();
+});
+
+test('السجل المركزي: لا يتكرر، ويستخدم المحفوظ، ولا يقبل بيانات من العميل', async () => {
+  const store = createStore(dir());
+  let meta = 0;
+  let scans = 0;
+  const catalog = createCatalog(store, {
+    anime: async id => { meta++; return { id: 'anilist-' + id, title: 'Real' }; },
+    episodes: async (_, { onProvider }) => { scans++; onProvider('anizone', { list: [{ number: 1, id: 'watch/anizone/9/sub/anizone-1' }] }); }
+  });
+  await Promise.all([catalog.ensure(9), catalog.ensure(9)]);
+  const second = await catalog.ensure(9);
+  assert.equal(meta, 1);
+  assert.equal(scans, 1);
+  assert.equal(store.countAnime(), 1);
+  assert.deepEqual(second.episodes, [1]);
+  assert.equal(createStore(store.dir).getAnime(9).anime.title, 'Real');
+});
+
+test('نتيجة AniList المطابقة للمكتبة تُستبدل بالمحلية دون تكرار', () => {
+  const local = { id: 'death-note', title: 'Death Note', year: '2006', links: {} };
+  const remote = toAnime({ id: 1535, seasonYear: 2006, title: { romaji: 'DEATH NOTE', native: 'デスノート' } });
+  const other = toAnime({ id: 2, seasonYear: 2020, title: { romaji: 'Other' } });
+  assert.deepEqual(preferLocal([remote, other], [local]).map(a => a.id), ['death-note', 'anilist-2']);
+  assert.equal(remote.titleJa, 'デスノート');
+});
+
+test('الوضع السريع يبدأ بنموذج flash-lite', async () => {
+  const original = globalThis.fetch;
+  const used = [];
+  globalThis.fetch = async url => { used.push(String(url)); return new Response('{}', { status: 401 }); };
+  try {
+    for (const fast of [false, true]) {
+      await translateSubtitle('1\n00:00:01,000 --> 00:00:02,000\nHello\n', { apiKey: 'AIzaTestKey123', title: 'x', fast }).catch(() => {});
+    }
+  } finally { globalThis.fetch = original; }
+  assert.match(used[0], /gemini-3\.8-flash/);
+  assert.match(used.at(-1), /flash-lite/);
 });

@@ -144,20 +144,31 @@ export async function discoverSources(anime, episode, { signal, onStatus = () =>
 }
 
 /** أرقام الحلقات المتاحة لدى المزودات (لأنمي ليست له روابط في المكتبة). */
-export async function listEpisodes(anilistId, { signal, onUpdate = () => {} } = {}) {
+export async function listEpisodes(anilistId, { signal, onUpdate = () => {}, onProvider = () => {} } = {}) {
   const numbers = new Set();
   let reached = 0;
   await Promise.all(PROVIDERS.map(async provider => {
     try {
       const list = await getList(provider, anilistId, signal);
       reached += 1;
+      // نحفظ معرفات الحلقات الثابتة فقط، لا روابط التشغيل المؤقتة.
+      const stable = list.filter(item => Number.isFinite(Number(item?.number))).map(item => ({ number: Number(item.number), id: String(item.id ?? item.episodeId ?? '') }));
+      onProvider(provider, { state: stable.length ? 'done' : 'missing', list: stable });
       const before = numbers.size;
       for (const item of list) if (Number.isFinite(Number(item?.number))) numbers.add(Number(item.number));
       if (numbers.size !== before && !signal?.aborted) onUpdate([...numbers].sort((a, b) => a - b));
     } catch (error) {
       if (error.status || error.fromProvider) reached += 1;
+      onProvider(provider, { state: 'error', list: [], message: describe(error) });
     }
   }));
   if (!reached && !signal?.aborted) throw new Error('تعذر الاتصال بـ Anivexa. تأكد من تشغيله على المنفذ 4000');
   return [...numbers].sort((a, b) => a - b);
+}
+
+/** يعيد استخدام قوائم محفوظة حديثة حتى لا تُفحص المزودات من جديد. */
+export function seedEpisodeLists(anilistId, providers) {
+  for (const [provider, list] of Object.entries(providers || {})) {
+    if (Array.isArray(list) && list.length) listCache.set(provider + ':' + anilistId, { at: Date.now(), list });
+  }
 }

@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { listEpisodes } from '../AnimeHub-Android/src/anivexa.js';
 import { createStore } from './store.js';
 import { createQueue, jobKey } from './queue.js';
+import { createCatalog } from './catalog.js';
 
 const MAX_REQUESTS = 3000;
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -21,7 +22,7 @@ async function readBody(req) {
   try { return JSON.parse(body || '{}') || {}; } catch { throw fail(400, 'JSON غير صالح'); }
 }
 
-export function createApp({ store, queue, adminToken = '', episodesOf = listEpisodes }) {
+export function createApp({ store, queue, adminToken = '', episodesOf = listEpisodes, catalog = createCatalog(store) }) {
   const { data } = store;
   const page = readFileSync(fileURLToPath(new URL('./admin.html', import.meta.url)));
 
@@ -40,6 +41,13 @@ export function createApp({ store, queue, adminToken = '', episodesOf = listEpis
     const [root, resource, a, b] = path;
     if (root !== 'api') throw fail(404, 'غير موجود');
 
+    if (resource === 'anime') {
+      const anilistId = positive(a);
+      if (req.method === 'POST') return catalog.ensure(anilistId);
+      const record = catalog.get(anilistId);
+      if (!record) throw fail(404, 'غير محفوظ');
+      return record;
+    }
     if (req.method === 'GET' && resource === 'translations') {
       const found = store.getTranslation(jobKey(positive(a), episodeNumber(b)));
       if (!found) throw fail(404, 'لا توجد ترجمة');
@@ -64,6 +72,8 @@ export function createApp({ store, queue, adminToken = '', episodesOf = listEpis
           clients: [], status: 'pending', createdAt: new Date().toISOString()
         };
       }
+      const episodeId = String(body.episodeId || '');
+      if (/^[\w\/.:-]{1,200}$/.test(episodeId)) request.episodeId = episodeId;
       if (!request.clients.includes(client) && request.clients.length < 10000) request.clients.push(client);
       store.save();
       return info(key, client);
@@ -149,7 +159,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const queue = createQueue(store, {
     apiKey: env.GEMINI_API_KEY || '',
     concurrency: Math.min(3, Math.max(1, Number(env.QUEUE_CONCURRENCY) || 1)),
-    delayMs: Number(env.QUEUE_DELAY_MS) || 5000
+    delayMs: Number(env.QUEUE_DELAY_MS) || 5000,
+    fast: env.TRANSLATE_MODE === 'fast'
   });
   const port = Number(env.PORT) || 4002;
   const host = env.HOST || '127.0.0.1';
@@ -157,6 +168,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.log(`AnimeHub translation server: http://${host}:${port}/admin`);
     if (!env.ADMIN_TOKEN) console.log('تنبيه: ADMIN_TOKEN غير مضبوط، لوحة الإدارة معطلة');
     if (!env.GEMINI_API_KEY) console.log('تنبيه: GEMINI_API_KEY غير مضبوط، الترجمة الآلية معطلة');
+    console.log('وضع الترجمة: ' + (env.TRANSLATE_MODE === 'fast' ? 'سريع' : 'دقيق'));
     queue.start();
   });
 }

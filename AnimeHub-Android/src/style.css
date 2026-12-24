@@ -39,3 +39,5 @@ video::cue{direction:rtl;unicode-bidi:plaintext}
 .secondary-btn:disabled{opacity:.4}
 .ai-settings input[type=url]{flex-basis:100%}
 .hidden.subtitle-controls{display:none}
+.card-story{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:normal}
+.search-more{grid-column:1/-1}

@@ -2,8 +2,9 @@ import './style.css';
 import Hls from 'hls.js';
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { createNativeLoader } from './native-hls.js';
-import { discoverSources, isArabicTrack, listEpisodes } from './anivexa.js';
-import { resolveAniListId, searchAniList } from './anilist.js';
+import { discoverSources, isArabicTrack, listEpisodes, seedEpisodeLists } from './anivexa.js';
+import { allRecords, saveRecord, isFresh, serverRecord, publishRecord } from './records.js';
+import { resolveAniListId, searchAniList, preferLocal } from './anilist.js';
 import { rankSources, findUsable } from './source-subtitle.js';
 import { nextCandidate } from './failover.js';
 import { getServerUrl, setServerUrl, centralTranslation, requestInfo, sendRequest } from './central.js';
@@ -16,7 +17,7 @@ const DEFAULT_REFERER = 'https://anizone.to/';
 const DEFAULT_REFERERS = { anizone: DEFAULT_REFERER };
 const LIBRARY_URL = 'https://raw.githubusercontent.com/amineopt78-code/Amine./main/library.json';
 const readSaved = () => { try { const value = JSON.parse(localStorage.getItem('animehub:saved') || '[]'); return new Set(Array.isArray(value) ? value : []); } catch { return new Set(); } };
-const state = { anime: [], filtered: [], saved: readSaved(), query: '', activeAnime: null, hls: null, subtitleSession: null, discovery: null, listing: null, searchAbort: null, searchTimer: null, external: new Map() };
+const state = { anime: [], filtered: [], saved: readSaved(), query: '', activeAnime: null, hls: null, subtitleSession: null, discovery: null, listing: null, searchAbort: null, searchTimer: null, external: new Map(Object.values(allRecords()).map(r => [r.anime.id, r.anime])) };
 
 const $ = (s) => document.querySelector(s);
 const escapeHtml = (v='') => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -56,6 +57,7 @@ function renderGrid() {
       </div>
       <span class="card-title">${escapeHtml(a.title || 'بدون عنوان')}</span>
       <span class="card-meta">${escapeHtml(a.status || a.genres || '')}</span>
+      ${a.external ? `<span class="card-meta">${escapeHtml(a.titleJa || '')}</span><span class="card-meta">${escapeHtml(a.info || '')}</span><span class="card-meta card-story">${escapeHtml(a.story || '')}</span>` : ''}
     </button>`).join('');
   document.querySelectorAll('.anime-card').forEach(card => card.addEventListener('click', () => openAnime(card.dataset.id)));
 }
@@ -71,16 +73,18 @@ function openAnime(id) {
     <div class="detail-layout">
       ${posterOf(a) ? `<img class="detail-poster" src="${escapeHtml(posterOf(a))}" alt="">` : ''}
       <div class="detail-info"><span class="eyebrow">${escapeHtml(a.year || 'Anime')}</span><h2>${escapeHtml(a.title || '')}</h2>
-      <div class="detail-meta">${escapeHtml(a.info || '')}</div>
+      <div class="detail-meta">${escapeHtml([a.titleJa, a.external ? a.status : '', a.info].filter(Boolean).join(' · '))}</div>
       <p>${escapeHtml(a.story || 'لا توجد قصة متاحة حالياً.')}</p>
       <div class="detail-meta">${escapeHtml(a.genres || '')}</div>
-      ${a.external ? '<span class="muted">من AniList · ليس في المكتبة</span>' : `<button id="save-toggle" class="secondary-btn">${state.saved.has(a.id) ? 'إزالة من مكتبتي' : 'أضف إلى مكتبتي'}</button>`}</div>
+      ${a.external ? '<div class="muted">من AniList</div>' : ''}<button id="save-toggle" class="secondary-btn">${state.saved.has(a.id) ? 'إزالة من مكتبتي' : 'أضف إلى مكتبتي'}</button></div>
     </div>
     <h3 class="episode-heading">الحلقات <small id="episode-count"></small></h3>
     <p id="episode-note" class="muted"></p>
+    <ul id="anime-providers" class="provider-status"></ul>
     <div class="episode-list"></div>
     <div id="player-area"></div>`;
-  if (!a.external) $('#save-toggle').onclick = () => toggleSaved(a.id);
+  if (a.external) saveRecord(a);
+  $('#save-toggle').onclick = () => toggleSaved(a.id);
   $('#modal').classList.remove('hidden');
   if (local.length) renderEpisodes(a, local);
   else loadProviderEpisodes(a);
@@ -94,12 +98,48 @@ async function loadProviderEpisodes(a) {
   const controller = new AbortController();
   state.listing = controller;
   const note = $('#episode-note');
-  note.textContent = 'جارٍ البحث عن الحلقات لدى المزودات...';
+  const box = $('#anime-providers');
+  const statuses = new Map();
+  const providers = {};
   const alive = () => !controller.signal.aborted && note.isConnected;
+  const show = (name, text, kind) => {
+    statuses.set(name, `<li class="${kind}"><b>${escapeHtml(name)}</b> ${escapeHtml(text)}</li>`);
+    box.innerHTML = [...statuses.values()].join('');
+  };
+  const numbersOf = map => [...new Set(Object.values(map || {}).flatMap(list => list.map(e => e.number)))].sort((x, y) => x - y);
+  note.textContent = 'جارٍ البحث عن الحلقات لدى المزودات...';
   try {
     const anilistId = await resolveAniListId(a, { signal: controller.signal });
-    const numbers = await listEpisodes(anilistId, { signal: controller.signal, onUpdate: list => { if (alive()) renderEpisodes(a, list); } });
-    if (alive()) note.textContent = numbers.length ? '' : 'لا توجد روابط حلقات متاحة لهذا العنوان حالياً.';
+    let record = allRecords()[a.id];
+    if (!isFresh(record)) {
+      const remote = await serverRecord(anilistId, controller.signal);
+      if (remote?.anime && a.external) saveRecord({ ...a, ...remote.anime, id: a.id });
+      if (isFresh(remote)) record = remote;
+    }
+    if (!alive()) return;
+    if (isFresh(record)) {
+      seedEpisodeLists(anilistId, record.providers);
+      for (const [name, list] of Object.entries(record.providers)) show(name, list.length + ' حلقة', 'done');
+      renderEpisodes(a, numbersOf(record.providers));
+      note.textContent = '';
+      if (a.external) saveRecord(a, { providers: record.providers, providersAt: record.providersAt });
+      return;
+    }
+    await listEpisodes(anilistId, {
+      signal: controller.signal,
+      onUpdate: list => { if (alive()) renderEpisodes(a, list); },
+      onProvider: (name, result) => {
+        if (!alive()) return;
+        if (result.list.length) providers[name] = result.list;
+        show(name, result.state === 'done' ? result.list.length + ' حلقة' : result.message || 'غير متوفر', result.state);
+      }
+    });
+    if (!alive()) return;
+    note.textContent = numbersOf(providers).length ? '' : 'لا توجد روابط حلقات متاحة لهذا العنوان حالياً.';
+    if (Object.keys(providers).length) {
+      if (a.external) saveRecord(a, { providers, providersAt: Date.now() });
+      publishRecord(anilistId);
+    }
   } catch (error) {
     if (alive()) note.textContent = error.message || 'تعذر جلب الحلقات';
   }
@@ -446,7 +486,8 @@ function playEpisode(a, number) {
   }
   $('#request-btn').addEventListener('click', async () => {
     try {
-      const info = await sendRequest({ anime: { anilistId, title: a.title, poster: posterOf(a) }, episode: Number(number) });
+      const episodeId = Object.values(allRecords()[a.id]?.providers || {}).flat().find(e => e.number === Number(number))?.id || '';
+      const info = await sendRequest({ anime: { anilistId, title: a.title, poster: posterOf(a) }, episode: Number(number), episodeId });
       if (alive()) renderRequest(info);
     } catch { toast('تعذر إرسال الطلب. تأكد من تشغيل خادم الترجمة'); }
   });
@@ -474,25 +515,42 @@ $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') $('#mo
 $('#search-toggle').onclick = () => { $('#search-panel').classList.toggle('hidden'); $('#search-input').focus(); };
 $('#search-input').addEventListener('input', e => {
   state.query = e.target.value.trim().toLowerCase();
-  state.filtered = state.anime.filter(a => `${a.title||''} ${a.keywords||''} ${a.genres||''}`.toLowerCase().includes(state.query));
+  const matches = a => `${a.title||''} ${a.titleJa||''} ${(a.names||[]).join(' ')} ${a.keywords||''} ${a.genres||''}`.toLowerCase().includes(state.query);
+  const library = state.anime.filter(matches);
+  // الأنميات المكتشفة سابقاً تظهر من السجل المحفوظ دون تكرار.
+  const discovered = state.query ? preferLocal(Object.values(allRecords()).map(r => r.anime).filter(a => a.names && matches(a)), state.anime).filter(a => a.external) : [];
+  state.filtered = [...library, ...discovered];
   renderGrid();
   cancelRemoteSearch();
-  if (state.filtered.length || state.query.length < 3) return;
+  if (state.query.length < 3) return;
+  if (!state.filtered.length) return searchRemote(600);
+  const more = document.createElement('button');
+  more.className = 'secondary-btn search-more';
+  more.textContent = 'ابحث في AniList أيضاً';
+  more.onclick = () => searchRemote(0);
+  $('#anime-grid').appendChild(more);
+});
+function searchRemote(delay) {
   const controller = new AbortController();
   state.searchAbort = controller;
-  $('#anime-grid').innerHTML = '<div class="loading">غير موجود في المكتبة. جارٍ البحث في AniList...</div>';
+  const shown = state.filtered;
+  $('#anime-grid').insertAdjacentHTML('afterbegin', '<div class="loading">جارٍ البحث في AniList...</div>');
+  if (!shown.length) $('#anime-grid').innerHTML = '<div class="loading">غير موجود في المكتبة. جارٍ البحث في AniList...</div>';
   state.searchTimer = setTimeout(async () => {
     try {
-      const results = await searchAniList(state.query, { signal: controller.signal });
+      const results = preferLocal(await searchAniList(state.query, { signal: controller.signal }), state.anime);
       if (controller.signal.aborted) return;
-      for (const anime of results) state.external.set(anime.id, anime);
-      state.filtered = results;
+      for (const anime of results) if (anime.external) state.external.set(anime.id, anime);
+      const ids = new Set(shown.map(a => a.id));
+      state.filtered = [...shown, ...results.filter(a => !ids.has(a.id))];
       renderGrid();
     } catch {
-      if (!controller.signal.aborted) $('#anime-grid').innerHTML = '<div class="empty">تعذر البحث في AniList. تحقق من الاتصال.</div>';
+      if (controller.signal.aborted) return;
+      renderGrid();
+      toast('تعذر البحث في AniList. تحقق من الاتصال.');
     }
-  }, 600);
-});
+  }, delay);
+}
 function cancelRemoteSearch() {
   clearTimeout(state.searchTimer);
   state.searchAbort?.abort();
@@ -500,7 +558,7 @@ function cancelRemoteSearch() {
 document.querySelectorAll('.nav-item').forEach(btn => btn.addEventListener('click', () => {
   cancelRemoteSearch();
   document.querySelectorAll('.nav-item').forEach(x=>x.classList.remove('active')); btn.classList.add('active');
-  if (btn.dataset.tab === 'saved') { state.filtered=state.anime.filter(a=>state.saved.has(a.id)); $('#search-panel').classList.add('hidden'); }
+  if (btn.dataset.tab === 'saved') { state.filtered=[...state.anime, ...[...state.external.values()].filter(a => !state.anime.some(x => x.id === a.id))].filter(a=>state.saved.has(a.id)); $('#search-panel').classList.add('hidden'); }
   else if (btn.dataset.tab === 'search') { $('#search-panel').classList.remove('hidden'); $('#search-input').focus(); }
   else { state.filtered=state.anime; state.query=''; $('#search-input').value=''; $('#search-panel').classList.add('hidden'); }
   renderGrid();
