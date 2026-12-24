@@ -47,8 +47,10 @@ The server names are case-sensitive for routing/support checks. Sorting may uppe
 AnimeHub integration:
 
 - `src/failover.js` now applies the same relative priority when a source exposes one of these exact server labels.
-- The user's preferred source and the existing library source keep their current precedence.
-- For sources without these labels, AnimeHub's existing fallback ordering remains intact.
+- An explicitly selected preferred provider remains first.
+- Otherwise the exact server labels are ordered PD, MF/MF2, GF, then Anime3rb in both automatic failover and the visible source selector.
+- The library URL follows those named servers; other AnimeHub sources remain available as fallbacks.
+- This ordering only applies when the upstream watch response actually supplies the exact `server` label. It does not create missing server sources.
 
 ### Subtitle model and player findings
 
@@ -83,10 +85,11 @@ Integration rule: do not invent an Anime3rb or GoFile extractor based only on UR
 - [x] Isolated MediaFire resolver added.
 - [x] MediaFire and MF2 links recognized during Anivexa watch parsing.
 - [x] MediaFire resolution connected to the existing player path.
-- [x] Exact Anime Witcher server priority added to source failover.
+- [x] Exact Anime Witcher server priority added to automatic source failover.
+- [x] Visible source selector is re-rendered in the same priority order as sources arrive.
 - [x] Tests added for MediaFire URL recognition, HTML link extraction, redirects, external redirect rejection, MF/MF2 parsing, and server ordering.
-- [ ] Verify live MediaFire resolution and playback on an Android device.
-- [ ] Continue APK analysis for the actual Anime3rb/GoFile extraction path.
+- [ ] Verify live MediaFire resolution and playback on an Android device; automated resolver tests do not prove a particular provider's live page is extractable.
+- [ ] Anime3rb/GoFile extraction is not implemented: the analyzed Anime Witcher methods only construct external AW Player intents. The actual AW Player extraction implementation is still required.
 - [ ] Inspect any newly discovered subtitle population path before adding further subtitle adapters.
 
 ## Files changed for the first integration slice
