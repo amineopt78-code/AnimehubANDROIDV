@@ -139,3 +139,29 @@ test('مفتاح غير صالح يعطي رسالة واضحة دون إرسا�
   globalThis.fetch = () => assert.fail('no request');
   await assert.rejects(translateSubtitle('WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHi\n', { apiKey: 'مفتاحك' }), { code: 'auth' });
 });
+
+test('الدفعات تُرسل 3 بالتوازي، وتبقى الأسطر في أماكنها، ويُحفظ المكتمل عند الفشل', async () => {
+  const srt = Array.from({ length: 400 }, (_, i) => `${i + 1}\n00:00:01,000 --> 00:00:02,000\nline ${i}\n`).join('\n');
+  let active = 0;
+  let peak = 0;
+  let calls = 0;
+  let failOn = 0;
+  globalThis.fetch = async (_, o) => {
+    const call = ++calls;
+    peak = Math.max(peak, ++active);
+    await new Promise(r => setTimeout(r, call === 1 ? 30 : 5));
+    active--;
+    if (call === failOn) return reply({}, 401);
+    const text = JSON.parse(o.body).contents[0].parts[0].text;
+    const lines = JSON.parse(text.slice(text.indexOf('\n') + 1));
+    return reply({ candidates: [{ content: { parts: [{ text: JSON.stringify(lines.map(l => 'ع ' + l)) }] } }] });
+  };
+  const out = await translateSubtitle(srt, { apiKey: 'k' });
+  assert.equal(calls, 5);
+  assert.equal(peak, 3);
+  assert.ok(out.content.indexOf('ع line 0') < out.content.indexOf('ع line 399'));
+  calls = 0; failOn = 2;
+  let saved = {};
+  await assert.rejects(translateSubtitle(srt, { apiKey: 'k', onBatch: d => { saved = d; } }), { code: 'auth' });
+  assert.equal(Object.keys(saved).length, 160);
+});

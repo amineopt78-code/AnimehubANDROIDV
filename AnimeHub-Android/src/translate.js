@@ -5,6 +5,7 @@ import { detectFormat } from './subtitle-format.js';
 const MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'];
 const ATTEMPTS = 9;
 const BATCH = 80;
+const PARALLEL = 3;
 const KEY_NAME = 'animehub:gemini-key';
 
 export const getApiKey = () => { try { return localStorage.getItem(KEY_NAME) || ''; } catch { return ''; } };
@@ -109,13 +110,27 @@ export async function translateSubtitle(content, { apiKey, title = '', signal, o
   if (!parsed.cues.length) throw new Error('لا يوجد نص للترجمة في هذا الملف');
   const unique = [...new Set(parsed.cues.map(cue => cue.text))];
   const done = new Map(Object.entries(partial));
-  for (let start = 0; start < unique.length; start += BATCH) {
-    onProgress(Math.round(start / unique.length * 100));
-    const lines = unique.slice(start, start + BATCH).filter(line => !done.has(line));
-    if (!lines.length) continue;
-    const result = await translateBatch(lines, { apiKey, title, signal, retryMs });
-    lines.forEach((line, i) => done.set(line, result[i]));
-    await onBatch(Object.fromEntries(done));
+  const missing = unique.filter(line => !done.has(line));
+  const batches = [];
+  for (let start = 0; start < missing.length; start += BATCH) batches.push(missing.slice(start, start + BATCH));
+  const report = () => onProgress(Math.round((unique.length - missing.filter(line => !done.has(line)).length) / unique.length * 100));
+  report();
+  let failure = null;
+  async function worker() {
+    while (batches.length && !failure) {
+      const lines = batches.shift();
+      try {
+        const result = await translateBatch(lines, { apiKey, title, signal, retryMs });
+        lines.forEach((line, i) => done.set(line, result[i]));
+        await onBatch(Object.fromEntries(done));
+        report();
+      } catch (error) {
+        failure ||= error;
+      }
+    }
   }
+  // ننتظر كل الدفعات الجارية حتى يُحفظ ما اكتمل منها قبل الإبلاغ عن الخطأ.
+  await Promise.all(Array.from({ length: PARALLEL }, worker));
+  if (failure) throw failure;
   return { format: parsed.format, content: parsed.build(parsed.cues.map(cue => done.get(cue.text))) };
 }

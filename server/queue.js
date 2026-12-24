@@ -13,7 +13,7 @@ export async function downloadTrack(track) {
 export const jobKey = (anilistId, episode) => `${anilistId}:${episode}`;
 
 export function createQueue(store, {
-  apiKey, concurrency = 1, delayMs = 5000,
+  apiKey, concurrency = 1, delayMs = 5000, graceMs = 20000,
   discover = discoverSources, download = downloadTrack, translate = translateSubtitle
 } = {}) {
   const { data } = store;
@@ -36,7 +36,22 @@ export function createQueue(store, {
 
   async function process(key, job, signal) {
     if (store.hasTranslation(key)) return set(job, { status: 'completed', note: 'موجودة مسبقاً', error: '' });
-    const { results } = await discover({ id: 'anilist-' + job.anilistId, title: job.title }, job.episode, { signal });
+    // لا ننتظر المزودات البطيئة: مهلة قصيرة بعد وصول أول ترجمة ثم نكمل.
+    const search = new AbortController();
+    const stopSearch = () => search.abort();
+    signal.addEventListener('abort', stopSearch, { once: true });
+    let grace = null;
+    let results;
+    try {
+      ({ results } = await discover({ id: 'anilist-' + job.anilistId, title: job.title }, job.episode, {
+        signal: search.signal,
+        onUpdate: result => { if (!grace && result.state === 'done' && result.tracks.length) grace = setTimeout(stopSearch, graceMs); }
+      }));
+    } finally {
+      clearTimeout(grace);
+      signal.removeEventListener('abort', stopSearch);
+    }
+    if (signal.aborted) return;
     const tracks = results.flatMap(r => r.tracks);
     const arabic = await findUsable(tracks.filter(isArabicTrack), download);
     if (arabic.track) {
