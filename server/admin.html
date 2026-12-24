@@ -71,7 +71,7 @@ select{max-width:100%}
   <div id="test-results" class="muted"></div>
 </section>
 <section>
-  <h2>Translation Requests</h2>
+  <h2>طلبات الترجمة</h2>
   <button id="all">تحديد المعلّقة</button><button id="approve">قبول المحدد</button><button id="reject">رفض المحدد</button>
   <div id="requests"></div>
 </section>
@@ -84,13 +84,13 @@ select{max-width:100%}
   <div class="muted">كل موسم في AniList أنمي مستقل: اختر الموسم المطلوب.</div>
 </section>
 <section>
-  <h2>Translation Queue</h2>
+  <h2>قائمة انتظار الترجمة</h2>
   <button id="pause">إيقاف</button><button id="resume">استكمال</button><button id="retry">إعادة الفاشلة</button>
   <div id="queue-state"></div><div id="jobs"></div>
 </section>
 <script>
 const $ = id => document.getElementById(id);
-const labels = { none: '', pending: 'Pending', approved: 'Approved', processing: 'Processing', completed: 'Completed', failed: 'Failed', no_subtitle: 'No Subtitle', rejected: 'Rejected' };
+const labels = { none: '', pending: 'في الانتظار', approved: 'مقبول', processing: 'قيد الترجمة', completed: 'مكتمل', failed: 'فشل', no_subtitle: 'لا توجد ترجمة مصدرية', rejected: 'مرفوض' };
 const selected = new Set();
 let data = { requests: [], jobs: [] };
 // البيانات القادمة من المستخدمين تعرض كنص فقط.
