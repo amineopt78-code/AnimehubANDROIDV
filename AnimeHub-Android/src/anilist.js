@@ -110,12 +110,20 @@ export function toAnime(m) {
 }
 
 async function graphql(query, variables, signal) {
-  const result = await fetchJson(ANILIST_URL, {
+  const options = {
     method: 'POST', signal, timeoutMs: 9000,
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ query, variables })
-  });
-  return result?.data;
+  };
+  try {
+    return (await fetchJson(ANILIST_URL, options))?.data;
+  } catch (error) {
+    // عند حد الطلبات ننتظر المدة التي يطلبها AniList (إن كانت قصيرة) ثم نعيد مرة واحدة.
+    if (error.status !== 429 || error.retryAfter > 5) throw error;
+    await new Promise(resolve => setTimeout(resolve, (error.retryAfter || 2) * 1000));
+    if (signal?.aborted) throw error;
+    return (await fetchJson(ANILIST_URL, options))?.data;
+  }
 }
 
 const searches = new Map();

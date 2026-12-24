@@ -19,7 +19,7 @@ export function createCatalog(store, { anime = fetchAnime, episodes = listEpisod
     }
     if (Date.now() - record.providersAt > PROVIDERS_MS) {
       const providers = {};
-      await episodes(anilistId, { onProvider: (name, result) => { if (result.list.length) providers[name] = result.list; } }).catch(() => {});
+      await episodes(anilistId, { concurrency: 5, onProvider: (name, result) => { if (result.list.length) providers[name] = result.list; } }).catch(() => {});
       // فشل مؤقت لمزود لا يمسح ما حُفظ عنه سابقاً.
       if (Object.keys(providers).length) Object.assign(record, { providers: { ...record.providers, ...providers }, providersAt: Date.now() });
     }

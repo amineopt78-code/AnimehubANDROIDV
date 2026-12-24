@@ -7,7 +7,7 @@
 body{font-family:sans-serif;background:#0e0c16;color:#eee;margin:0;padding:12px;font-size:14px}
 section{background:#181423;border-radius:12px;padding:12px;margin-bottom:12px}
 h2{font-size:17px;margin:0 0 10px}h3{font-size:14px;margin:0}
-input,select,button{background:#231d33;color:#fff;border:1px solid #453a5e;border-radius:8px;padding:8px;margin:3px}
+textarea{width:100%;box-sizing:border-box}textarea,input,select,button{background:#231d33;color:#fff;border:1px solid #453a5e;border-radius:8px;padding:8px;margin:3px}
 button{cursor:pointer}.anime{display:flex;gap:10px;margin-top:12px;border-top:1px solid #2c2540;padding-top:10px}
 .anime img{width:60px;height:86px;object-fit:cover;border-radius:6px}
 label.row,div.row{display:block;padding:4px 0}.muted{color:#9c95ad}.bad{color:#ffb4b4}
@@ -17,6 +17,20 @@ label.row,div.row{display:block;padding:4px 0}.muted{color:#9c95ad}.bad{color:#f
 <section>
   <input id="token" type="password" placeholder="رمز الإدارة ADMIN_TOKEN">
   <button id="login">دخول</button> <span id="message" role="status"></span>
+</section>
+<section>
+  <h2>مراقبة الخوادم</h2>
+  <div id="monitor" class="muted">أدخل رمز الإدارة</div>
+  <div><button data-anivexa="start">تشغيل Anivexa</button><button data-anivexa="stop">إيقاف</button><button data-anivexa="restart">إعادة تشغيل</button><button data-anivexa="health">فحص الصحة</button></div>
+</section>
+<section>
+  <h2>محركات الترجمة</h2>
+  <div id="engines"></div>
+  <select id="mode"><option value="failover">أساسي واحتياطي</option><option value="balance">توزيع المقاطع على المحركات</option></select>
+  <select id="primary"><option value="gemini">الأساسي: Gemini</option><option value="deepl">الأساسي: DeepL</option><option value="qwen">الأساسي: Qwen-MT</option></select>
+  <textarea id="terms" rows="3" placeholder="مصطلحات موحدة، سطر لكل واحد: Saiyan=سايان"></textarea>
+  <button id="save-settings">حفظ الإعدادات</button><button id="test-engines">فحص المحركات</button>
+  <div id="test-results" class="muted"></div>
 </section>
 <section>
   <h2>Translation Requests</h2>
@@ -94,13 +108,74 @@ function render() {
   }
 }
 
+const states = { running: 'يعمل', stopped: 'متوقف', starting: 'يبدأ', restarting: 'يعاد تشغيله', failed: 'فشل (يلزم تشغيل يدوي)', error: 'خطأ', external: 'يعمل خارج الإدارة', unconfigured: 'غير مضبوط (ANIVEXA_DIR)' };
+const show = v => v === null || v === undefined || v === '' ? '—' : v;
+let settingsLoaded = false;
+
+function renderMonitor(m) {
+  const a = m.anivexa;
+  const s = m.server;
+  const lines = [
+    `Anivexa: ${states[a.state] || a.state} ${a.message || ''}`,
+    `ذاكرة ${show(a.memoryMb)}MB · معالج ${show(a.cpuPercent)}% · استجابة ${show(a.latencyMs)}ms (متوسط ${show(a.averageLatencyMs)})`,
+    `مرات إعادة التشغيل ${show(a.restartCount)} · آخرها ${a.lastRestartAt ? new Date(a.lastRestartAt).toLocaleString('ar') : '—'} · السبب: ${show(a.lastRestartReason)}`,
+    `الخادم: ذاكرة ${s.memoryMb}MB · المتاح في الهاتف ${show(s.availableMb)}MB · معالج ${s.cpuPercent}%`,
+    `طلبات نشطة ${s.activeRequests} · متوسط ${show(s.averageMs)}ms · أخطاء ${s.errorCount}`,
+    `الانتظار: ${m.queue.pending || 0} منتظرة · ${m.queue.running || 0} قيد التنفيذ · ${m.queue.failed || 0} فاشلة`
+  ];
+  $('monitor').replaceChildren(...lines.map(t => el('div', t, 'row')), ...s.errors.slice(0, 5).map(e => el('div', `${e.source}: ${e.message}`, 'bad')));
+  $('engines').replaceChildren(...m.engines.map(e => {
+    const row = el('label', null, 'row');
+    const check = el('input');
+    check.type = 'checkbox';
+    check.checked = e.enabled;
+    check.dataset.engine = e.name;
+    const state = !e.configured ? 'المفتاح غير مضبوط' : !e.enabled ? 'معطل' : e.available ? 'جاهز' : 'متوقف مؤقتاً';
+    row.append(check, `${e.label}: ${state} · طلبات ${e.calls} · فشل ${e.failures} · متوسط ${show(e.averageMs)}ms · أحرف ${e.characters}`);
+    if (e.lastError) row.append(el('div', e.lastError, 'bad'));
+    return row;
+  }));
+  if (!settingsLoaded && m.settings) {
+    settingsLoaded = true;
+    $('mode').value = m.settings.mode;
+    $('primary').value = m.settings.order[0];
+    $('terms').value = m.settings.terms.map(t => t.source + '=' + t.target).join('\n');
+  }
+}
+
+let editingEngines = false;
 async function refresh() {
   if (!sessionStorage.getItem('token')) return;
-  try { data = await api('state'); render(); } catch (error) { say(error.message); }
+  try {
+    data = await api('state');
+    render();
+    const monitor = await api('monitor');
+    if (!editingEngines) renderMonitor(monitor);
+  } catch (error) { say(error.message); }
 }
 const action = fn => async () => { try { say(await fn() || 'تم'); await refresh(); } catch (error) { say(error.message); } };
 const summary = r => `أضيفت ${r.added}، وتُخطيت ${r.skipped}`;
 
+$('engines').onchange = () => { editingEngines = true; };
+for (const button of document.querySelectorAll('[data-anivexa]')) button.onclick = action(async () => {
+  say('جارٍ التنفيذ...');
+  const r = await api('anivexa/' + button.dataset.anivexa, {});
+  return `Anivexa: ${states[r.state] || r.state}${r.latencyMs != null ? ' · ' + r.latencyMs + 'ms' : ''} ${r.message || ''}`;
+});
+$('save-settings').onclick = action(async () => {
+  const order = [$('primary').value, ...['gemini', 'deepl', 'qwen'].filter(n => n !== $('primary').value)];
+  const disabled = [...$('engines').querySelectorAll('input')].filter(i => !i.checked).map(i => i.dataset.engine);
+  const terms = $('terms').value.split('\n').map(l => l.split('=')).filter(p => p.length === 2).map(([source, target]) => ({ source: source.trim(), target: target.trim() }));
+  await api('settings', { mode: $('mode').value, order, disabled, terms });
+  editingEngines = false;
+  settingsLoaded = false;
+  return 'حُفظت الإعدادات';
+});
+$('test-engines').onclick = action(async () => {
+  say('جارٍ فحص المحركات...');
+  const { results } = await api('engines', {});
+  $('test-results').replaceChildren(...results.map(r => el('div', `${r.name}: ${r.ok ? 'يعمل (' + r.ms + 'ms) ' + r.message + (r.usage ? ' · الحصة ' + r.usage.used + '/' + r.usage.limit : '') : 'لا يعمل: ' + r.message}`)));
+});
 $('login').onclick = () => { sessionStorage.setItem('token', $('token').value); $('token').value = ''; say(''); refresh(); };
 $('all').onclick = () => { data.requests.filter(r => r.status === 'pending').forEach(r => selected.add(r.key)); render(); };
 for (const kind of ['approve', 'reject']) $(kind).onclick = action(async () => {

@@ -7,6 +7,10 @@ import { listEpisodes } from '../AnimeHub-Android/src/anivexa.js';
 import { createStore } from './store.js';
 import { createQueue, jobKey } from './queue.js';
 import { createCatalog } from './catalog.js';
+import { geminiEngine, deeplEngine, qwenEngine } from './engines.js';
+import { createOrchestrator } from './orchestrator.js';
+import { createSupervisor } from './supervisor.js';
+import { createMonitor, redact } from './monitor.js';
 
 const MAX_REQUESTS = 3000;
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -22,7 +26,7 @@ async function readBody(req) {
   try { return JSON.parse(body || '{}') || {}; } catch { throw fail(400, 'JSON غير صالح'); }
 }
 
-export function createApp({ store, queue, adminToken = '', episodesOf = listEpisodes, catalog = createCatalog(store) }) {
+export function createApp({ store, queue, adminToken = '', episodesOf = listEpisodes, catalog = createCatalog(store), orchestrator = null, supervisor = null, monitor = createMonitor(), maxActive = 64 }) {
   const { data } = store;
   const page = readFileSync(fileURLToPath(new URL('./admin.html', import.meta.url)));
 
@@ -53,7 +57,11 @@ export function createApp({ store, queue, adminToken = '', episodesOf = listEpis
       if (!found) throw fail(404, 'لا توجد ترجمة');
       return found;
     }
-    if (req.method === 'GET' && resource === 'requests') return info(jobKey(positive(a), episodeNumber(b)), url.searchParams.get('client'));
+    if (req.method === 'GET' && resource === 'requests') {
+      const key = jobKey(positive(a), episodeNumber(b));
+      queue.prioritize?.(key); // فتح الحلقة في التطبيق يقدمها في الانتظار.
+      return info(key, url.searchParams.get('client'));
+    }
 
     if (req.method === 'POST' && resource === 'requests') {
       const body = await readBody(req);
@@ -88,8 +96,26 @@ export function createApp({ store, queue, adminToken = '', episodesOf = listEpis
         jobs: Object.entries(data.jobs).map(([key, { partial, ...job }]) => ({ key, ...job }))
       };
     }
+    if (req.method === 'GET' && a === 'monitor') {
+      return {
+        server: monitor.snapshot(), anivexa: supervisor?.status() || { state: 'unconfigured' },
+        engines: orchestrator?.status() || [], settings: orchestrator?.settings() || null,
+        queue: { paused: data.paused, pausedReason: data.pausedReason, ...queue.counts?.() }
+      };
+    }
     if (req.method !== 'POST') throw fail(404, 'غير موجود');
     const body = await readBody(req);
+    if (a === 'settings' || a === 'engines') {
+      if (!orchestrator) throw fail(503, 'المحركات غير متاحة');
+      return a === 'settings' ? orchestrator.update(body) : { results: await orchestrator.test() };
+    }
+    if (a === 'anivexa') {
+      if (!supervisor?.status().configured) throw fail(503, 'اضبط ANIVEXA_DIR على مجلد Anivexa أولاً');
+      // قائمة أوامر مغلقة: لا يُنفذ أي نص قادم من الواجهة.
+      const actions = { start: () => supervisor.start(), stop: () => supervisor.stop(), restart: () => supervisor.restart(), health: () => supervisor.check() };
+      if (!Object.hasOwn(actions, b)) throw fail(404, 'غير موجود');
+      try { return await actions[b](); } catch (error) { throw fail(409, redact(error.message)); }
+    }
     if (a === 'decide') {
       if (!['approve', 'reject'].includes(body.action) || !Array.isArray(body.keys)) throw fail(400, 'طلب غير صالح');
       let added = 0;
@@ -112,7 +138,7 @@ export function createApp({ store, queue, adminToken = '', episodesOf = listEpis
       const title = String(body.title || 'AniList ' + anilistId).slice(0, 200);
       let episodes;
       const wanted = String(body.episodes || '').trim();
-      if (!wanted || wanted === 'all') episodes = await episodesOf(anilistId);
+      if (!wanted || wanted === 'all') episodes = await episodesOf(anilistId, { concurrency: 5 });
       else {
         const set = new Set();
         for (const part of wanted.split(/[,،]/)) {
@@ -134,6 +160,7 @@ export function createApp({ store, queue, adminToken = '', episodesOf = listEpis
     throw fail(404, 'غير موجود');
   }
 
+  let activeRequests = 0;
   return http.createServer(async (req, res) => {
     const headers = {
       'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
@@ -141,34 +168,69 @@ export function createApp({ store, queue, adminToken = '', episodesOf = listEpis
       'X-Content-Type-Options': 'nosniff'
     };
     const send = (status, body, type = 'application/json; charset=utf-8') => { res.writeHead(status, { ...headers, 'Content-Type': type }); res.end(body); };
+    const started = Date.now();
+    activeRequests += 1;
+    monitor.active(activeRequests);
+    res.on('close', () => { activeRequests -= 1; monitor.active(activeRequests); monitor.request(Date.now() - started); });
     try {
       if (req.method === 'OPTIONS') return send(204, '');
+      if (activeRequests > maxActive) throw fail(503, 'الخادم مشغول، حاول بعد قليل');
       const url = new URL(req.url, 'http://localhost');
       if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/admin')) return send(200, page, 'text/html; charset=utf-8');
       send(200, JSON.stringify(await route(req, url)));
     } catch (error) {
-      if (!error.status) console.error(error);
-      send(error.status || 500, JSON.stringify({ error: error.status ? error.message : error.message || 'خطأ في الخادم' }));
+      // الأخطاء غير المتوقعة تُسجل على الخادم فقط ولا تكشف تفاصيلها للعميل.
+      if (!error.status) monitor.log('server', error.stack || error.message);
+      send(error.status || 500, JSON.stringify({ error: error.status ? error.message : 'خطأ في الخادم' }));
     }
   });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const env = process.env;
-  const store = createStore(env.DATA_DIR || fileURLToPath(new URL('./data', import.meta.url)));
-  const queue = createQueue(store, {
-    apiKey: env.GEMINI_API_KEY || '',
+  const dataDir = env.DATA_DIR || fileURLToPath(new URL('./data', import.meta.url));
+  const store = createStore(dataDir);
+  const monitor = createMonitor();
+  const orchestrator = createOrchestrator([
+    geminiEngine({ apiKey: env.GEMINI_API_KEY, fast: env.TRANSLATE_MODE === 'fast' }),
+    deeplEngine({ apiKey: env.DEEPL_API_KEY }),
+    qwenEngine({ apiKey: env.DASHSCOPE_API_KEY, baseUrl: env.QWEN_BASE_URL || undefined, model: env.QWEN_MODEL || undefined })
+  ], {
+    settings: store.data.settings, log: monitor.log,
+    onSettings: settings => { store.data.settings = settings; store.save(); }
+  });
+  let queue = null;
+  const supervisor = createSupervisor({
+    dir: env.ANIVEXA_DIR || '', command: env.ANIVEXA_CMD || 'node server.js', port: Number(env.ANIVEXA_PORT) || 4000,
+    pidFile: dataDir + '/anivexa.pid', log: monitor.log,
+    maxRssMb: Number(env.ANIVEXA_MAX_RSS_MB) || 700,
+    preventiveMs: (Number(env.ANIVEXA_PREVENTIVE_HOURS) || 0) * 3600000,
+    canRestartNow: () => !queue?.discovering()
+  });
+  queue = createQueue(store, {
     concurrency: Math.min(3, Math.max(1, Number(env.QUEUE_CONCURRENCY) || 1)),
     delayMs: Number(env.QUEUE_DELAY_MS) || 5000,
-    fast: env.TRANSLATE_MODE === 'fast'
+    translate: orchestrator.translate,
+    ready: orchestrator.ready,
+    canRun: () => !monitor.underPressure() && !['starting', 'restarting'].includes(supervisor.status().state)
   });
   const port = Number(env.PORT) || 4002;
   const host = env.HOST || '127.0.0.1';
-  createApp({ store, queue, adminToken: env.ADMIN_TOKEN || '' }).listen(port, host, () => {
+  createApp({ store, queue, orchestrator, supervisor, monitor, adminToken: env.ADMIN_TOKEN || '' }).listen(port, host, async () => {
     console.log(`AnimeHub translation server: http://${host}:${port}/admin`);
     if (!env.ADMIN_TOKEN) console.log('تنبيه: ADMIN_TOKEN غير مضبوط، لوحة الإدارة معطلة');
-    if (!env.GEMINI_API_KEY) console.log('تنبيه: GEMINI_API_KEY غير مضبوط، الترجمة الآلية معطلة');
-    console.log('وضع الترجمة: ' + (env.TRANSLATE_MODE === 'fast' ? 'سريع' : 'دقيق'));
+    for (const engine of orchestrator.status()) console.log(`${engine.label}: ${engine.configured ? 'مضبوط' : 'غير مضبوط'}`);
+    console.log('وضع Gemini: ' + (env.TRANSLATE_MODE === 'fast' ? 'سريع' : 'دقيق'));
+    await supervisor.boot(env.ANIVEXA_AUTOSTART !== 'false');
+    console.log('Anivexa: ' + supervisor.status().state + ' ' + supervisor.status().message);
     queue.start();
   });
+  let closing = false;
+  for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(name, async () => {
+    if (closing) return;
+    closing = true;
+    await supervisor.shutdown();
+    process.exit(0);
+  });
+  process.on('unhandledRejection', error => monitor.log('server', error?.stack || String(error)));
 }

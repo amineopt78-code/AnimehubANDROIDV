@@ -21,3 +21,28 @@ GEMINI_API_KEY='...' ADMIN_TOKEN='رمز طويل من اختيارك' node serv
 ## سجل الأنميات
 
 `GET/POST /api/anime/<AniList ID>`: الخادم يجلب البيانات من AniList وقوائم الحلقات من Anivexa بنفسه، ويحفظها في `data/anime/`. لا تُحفظ روابط الفيديو أو الترجمة.
+
+## محركات الترجمة (كلها اختيارية، واحد يكفي)
+
+| المتغير | المحرك |
+|---|---|
+| `GEMINI_API_KEY` | Google Gemini (الأساسي). `TRANSLATE_MODE=fast` يبدأ بـ flash-lite |
+| `DEEPL_API_KEY` | DeepL API (المفاتيح المنتهية بـ `:fx` للخطة المجانية) |
+| `DASHSCOPE_API_KEY` | Alibaba Qwen-MT. اختياري: `QWEN_BASE_URL` و`QWEN_MODEL` (الافتراضي `qwen-mt-flash`، منطقة سنغافورة) |
+
+الأساسي والاحتياطي والتوزيع والمصطلحات تُضبط من `/admin`. زر «فحص المحركات» يرسل سطراً حقيقياً لكل محرك.
+أسطر الكاريوكي والرسومات في ASS تبقى كما هي.
+
+## إدارة Anivexa
+
+أوقف Anivexa الذي شغلته يدوياً، ثم:
+
+```
+ANIVEXA_DIR=$HOME/old/anivexa-original node server.js
+```
+
+- يشغّل الخادم Anivexa بالأمر `node server.js` (غيّره بـ `ANIVEXA_CMD`) على `ANIVEXA_PORT=4000`.
+- Ctrl+C يوقف الاثنين. التشغيل والإيقاف وإعادة التشغيل والفحص من `/admin`.
+- يعاد التشغيل تلقائياً عند التوقف أو التعليق أو تجاوز `ANIVEXA_MAX_RSS_MB=700`، بحد 3 مرات في 10 دقائق.
+- `ANIVEXA_PREVENTIVE_HOURS` إعادة تشغيل وقائية (معطلة افتراضياً)، و`ANIVEXA_AUTOSTART=false` يمنع التشغيل التلقائي.
+- Anivexa الذي لم يشغّله الخادم لا يُقتل أبداً.

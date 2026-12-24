@@ -74,6 +74,14 @@ export function parseWatch(data, provider) {
   return { tracks, streams };
 }
 
+/** ينفذ المهام بحد أقصى للتوازي (الخادم يحدده حتى لا يضغط الهاتف). */
+async function pool(items, limit, task) {
+  const queue = [...items];
+  await Promise.all(Array.from({ length: Math.min(limit, queue.length) }, async () => {
+    while (queue.length) await task(queue.shift());
+  }));
+}
+
 const describe = error => error.name === 'TimeoutError' ? 'انتهت المهلة'
   : error.status ? 'HTTP ' + error.status
   : error.fromProvider ? 'غير متوفر لدى المزود' : 'تعذر الاتصال';
@@ -86,12 +94,13 @@ async function getList(provider, anilistId, signal) {
   const entry = data[provider] ?? data.providers?.[provider];
   if (entry?.error) throw Object.assign(new Error(String(entry.error)), { fromProvider: true });
   const list = episodeList(entry);
+  if (listCache.size > 500) listCache.clear(); // الخادم يعمل لأيام: لا ندع الذاكرة تكبر.
   if (list.length) listCache.set(key, { at: Date.now(), list });
   return list;
 }
 
 /** يفحص كل المزودات بالتوازي ويبلغ onUpdate فور وصول كل نتيجة. */
-export async function discoverSources(anime, episode, { signal, onStatus = () => {}, onUpdate = () => {} } = {}) {
+export async function discoverSources(anime, episode, { signal, concurrency = Infinity, onStatus = () => {}, onUpdate = () => {} } = {}) {
   onStatus('جارٍ تحديد الأنمي...');
   const anilistId = await resolveAniListId(anime, { signal });
   onStatus('جارٍ فحص المزودات...');
@@ -129,7 +138,7 @@ export async function discoverSources(anime, episode, { signal, onStatus = () =>
     }
   }
 
-  await Promise.all(PROVIDERS.map(provider => check(provider)));
+  await pool(PROVIDERS, concurrency, provider => signal?.aborted ? null : check(provider));
   // مزودات أضيفت في الخادم القديم وليست في القائمة.
   if (legacy) {
     const all = await legacy.catch(() => ({}));
@@ -144,10 +153,10 @@ export async function discoverSources(anime, episode, { signal, onStatus = () =>
 }
 
 /** أرقام الحلقات المتاحة لدى المزودات (لأنمي ليست له روابط في المكتبة). */
-export async function listEpisodes(anilistId, { signal, onUpdate = () => {}, onProvider = () => {} } = {}) {
+export async function listEpisodes(anilistId, { signal, concurrency = Infinity, onUpdate = () => {}, onProvider = () => {} } = {}) {
   const numbers = new Set();
   let reached = 0;
-  await Promise.all(PROVIDERS.map(async provider => {
+  await pool(PROVIDERS, concurrency, async provider => {
     try {
       const list = await getList(provider, anilistId, signal);
       reached += 1;
@@ -161,7 +170,7 @@ export async function listEpisodes(anilistId, { signal, onUpdate = () => {}, onP
       if (error.status || error.fromProvider) reached += 1;
       onProvider(provider, { state: 'error', list: [], message: describe(error) });
     }
-  }));
+  });
   if (!reached && !signal?.aborted) throw new Error('تعذر الاتصال بـ Anivexa. تأكد من تشغيله على المنفذ 4000');
   return [...numbers].sort((a, b) => a - b);
 }

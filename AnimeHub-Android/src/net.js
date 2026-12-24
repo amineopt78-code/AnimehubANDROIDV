@@ -22,6 +22,8 @@ export async function fetchJson(url, { signal, timeoutMs = 15000, ...options } =
     if (!response.ok || !data || typeof data !== 'object') {
       const error = new Error(response.ok ? 'رد غير متوقع من الخادم' : 'HTTP ' + response.status);
       error.status = response.status;
+      error.retryAfter = Number(response.headers?.get?.('retry-after')) || 0;
+      error.body = body.slice(0, 300);
       throw error;
     }
     return data;
