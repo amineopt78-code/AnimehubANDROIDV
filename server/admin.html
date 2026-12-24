@@ -139,7 +139,8 @@ function renderMonitor(m) {
     check.checked = e.enabled;
     check.dataset.engine = e.name;
     const state = !e.configured ? 'المفتاح غير مضبوط' : !e.enabled ? 'معطل' : e.available ? 'جاهز' : 'متوقف مؤقتاً';
-    row.append(check, `${e.label}: ${state} · طلبات ${e.calls} · فشل ${e.failures} · متوسط ${show(e.averageMs)}ms · أحرف ${e.characters}`);
+    const retry = e.retryInMs > 0 ? ' · إعادة المحاولة بعد ' + Math.ceil(e.retryInMs / 1000) + 'ث' : '';
+    row.append(check, `${e.label}: ${state}${retry} · طلبات ${e.calls} · فشل ${e.failures} · متوسط ${show(e.averageMs)}ms · أحرف ${e.characters}`);
     if (e.lastError) row.append(el('div', e.lastError, 'bad'));
     return row;
   }));
