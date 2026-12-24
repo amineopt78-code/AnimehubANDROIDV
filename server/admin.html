@@ -11,6 +11,31 @@ textarea{width:100%;box-sizing:border-box}textarea,input,select,button{backgroun
 button{cursor:pointer}.anime{display:flex;gap:10px;margin-top:12px;border-top:1px solid #2c2540;padding-top:10px}
 .anime img{width:60px;height:86px;object-fit:cover;border-radius:6px}
 label.row,div.row{display:block;padding:4px 0}.muted{color:#9c95ad}.bad{color:#ffb4b4}
+ 
+/* Admin dashboard visual polish */
+:root{color-scheme:dark;--panel:#181423;--line:#ffffff16;--accent:#c084fc}
+body{max-width:980px;margin:0 auto;padding:18px 14px 40px;background:radial-gradient(ellipse at 85% -10%,#392052 0,transparent 38%),#0b0911;line-height:1.65}
+section{background:linear-gradient(145deg,#1b1727,#15121e);border:1px solid var(--line);border-radius:17px;padding:16px;margin-bottom:14px;box-shadow:0 10px 28px #0003}
+h2{font-size:17px;font-weight:800;color:#eadcff;display:flex;align-items:center;gap:8px}
+h2:before{content:"";width:4px;height:18px;border-radius:8px;background:linear-gradient(#d8b4fe,#7c3aed)}
+textarea,input,select,button{font:inherit;border:1px solid #ffffff20;background:#211c2e;color:#fff;border-radius:10px;padding:9px 11px}
+input:focus,textarea:focus,select:focus{outline:2px solid #c084fc88;outline-offset:1px}
+button{background:linear-gradient(135deg,#8244c6,#5b2d91);border-color:#c084fc44;font-weight:700;transition:filter .15s ease,transform .15s ease}
+button:hover{filter:brightness(1.15)}
+button:active{transform:scale(.98)}
+button:disabled{opacity:.45;cursor:not-allowed}
+textarea{min-height:76px}
+.anime{align-items:flex-start;border-top-color:#ffffff16;padding:13px 0}
+.anime img{width:64px;height:90px;border:1px solid #ffffff20;box-shadow:0 6px 18px #0005}
+.row{line-height:1.8}
+.muted{color:#aaa1b8}
+.bad{color:#ffb4b4;background:#ff555510;border-radius:8px;padding:4px 8px}
+#monitor .row{padding:6px 9px;border-bottom:1px solid #ffffff0a}
+#engines label{padding:10px;border:1px solid #ffffff12;border-radius:10px;margin:7px 0;background:#ffffff05}
+#engines input[type=checkbox],input[type=checkbox]{accent-color:#a855f7}
+#message{color:#d8b4fe;font-weight:700}
+#keys-state,#test-results{margin-top:8px;line-height:1.9}
+@media(min-width:700px){body{padding:24px}section{padding:19px}}
 </style>
 </head>
 <body>
