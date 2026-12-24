@@ -207,3 +207,24 @@ test('تحديث مفاتيح المحركات أثناء التشغيل دون 
   orchestrator.setCredentials({ gemini: null, qwen: null });
   assert.equal(orchestrator.ready(), false);
 });
+
+
+test('واجهة الإدارة تغيّر المفاتيح دون إرجاعها في الاستجابة', async () => {
+  const store = createStore(dir());
+  const engine = geminiEngine({ apiKey: 'initial-secret', call: async lines => lines });
+  const orchestrator = createOrchestrator([engine]);
+  const app = createApp({ store, queue: createQueue(store), orchestrator, adminToken: 'admin-test' });
+  await new Promise(resolve => app.listen(0, '127.0.0.1', resolve));
+  const base = 'http://127.0.0.1:' + app.address().port + '/api/admin/';
+  const headers = { Authorization: 'Bearer admin-test', 'Content-Type': 'application/json' };
+  try {
+    assert.equal((await fetch(base + 'credentials', { method: 'POST', headers, body: JSON.stringify({ gemini: 'replacement-secret' }) })).status, 200);
+    const response = await fetch(base + 'monitor', { headers });
+    const body = await response.text();
+    assert.ok(body.includes('"configured":true'));
+    assert.ok(!body.includes('replacement-secret'));
+    const cleared = await fetch(base + 'credentials', { method: 'POST', headers, body: JSON.stringify({ gemini: null }) });
+    assert.deepEqual((await cleared.json()).engines, [{ name: 'gemini', configured: false }]);
+    assert.equal((await fetch(base + 'credentials', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ gemini: 'blocked' }) })).status, 401);
+  } finally { app.close(); }
+});
