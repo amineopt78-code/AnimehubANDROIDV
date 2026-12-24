@@ -67,12 +67,14 @@ test('مسار المشاهدة يطابق خادم Anivexa (الخطأ الأس
   assert.deepEqual(episodeList({ meta: {}, episodes: { sub: [item], dub: [] } }), [item]);
 });
 
-test('استخراج الترجمة والبث من رد المشاهدة', () => {
+test('استخراج الترجمة والبث من رد المشاهدة مع إبقاء رابط MediaFire كمرشح قابل للحل', () => {
   const r = parseWatch({ streams: [
     { url: 'https://a/x.m3u8', type: 'hls', subtitles: [{ url: 'https://a/ar.ass', label: 'Arabic', srclang: 'ar' }, { url: 'https://a/t.vtt', kind: 'thumbnails' }] },
+    { url: 'https://www.mediafire.com/file/id/video', type: 'embed', server: 'MF' },
     { url: 'https://a/embed', type: 'embed' }] }, 'anizone');
   assert.equal(r.tracks.length, 1);
-  assert.equal(r.streams.length, 1);
+  assert.equal(r.streams.length, 2);
+  assert.equal(r.streams.find(x => x.type === 'mediafire')?.server, 'MF');
   assert.ok(isArabicTrack(r.tracks[0]));
   assert.ok(!isArabicTrack({ language: 'en', label: 'English' }));
 });
