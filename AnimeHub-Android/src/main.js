@@ -276,7 +276,7 @@ function playEpisode(a, number) {
 
   const candidates = () => [
     ...(url ? [{ key: 'library', url, referer: DEFAULT_REFERER, provider: 'library', type: url.includes('.m3u8') ? 'hls' : 'mp4' }] : []),
-    ...streams.map(x => ({ key: x.provider, url: x.url, referer: x.referer || DEFAULT_REFERERS[x.provider] || '', provider: x.provider, type: x.type }))
+    ...streams.map(x => ({ key: x.provider, url: x.url, referer: x.referer || DEFAULT_REFERERS[x.provider] || '', provider: x.provider, server: x.server, type: x.type }))
   ];
 
   async function requestMediaFirePage(pageUrl, { timeoutMs }) {
