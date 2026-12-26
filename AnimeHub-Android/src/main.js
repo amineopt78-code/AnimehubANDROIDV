@@ -230,6 +230,7 @@ function playEpisode(a, number) {
       </details>
       <div class="subtitle-controls">
         <select id="source-select">${url ? '<option value="">رابط المكتبة</option>' : '<option value="">اختيار تلقائي</option>'}</select>
+        <select id="quality-select" aria-label="الجودة" disabled><option value="-1">الجودة: ثابتة</option></select>
         <button id="discover-retry" class="secondary-btn hidden">إعادة البحث</button>
       </div>
       <ul id="provider-status" class="provider-status"></ul>
@@ -420,11 +421,35 @@ function playEpisode(a, number) {
 
   let currentReferer = DEFAULT_REFERER;
 
+  // الجودات المتاحة في البث. نحفظ الارتفاع المختار ونطبقه على أقرب جودة في كل حلقة.
+  const qualitySelect = $('#quality-select');
+  function showQualities(levels) {
+    qualitySelect.length = 1;
+    const usable = levels.map((level, index) => ({ index, height: level.height || 0, bitrate: level.bitrate || 0 })).sort((x, y) => y.height - x.height || y.bitrate - x.bitrate);
+    qualitySelect.disabled = usable.length < 2;
+    qualitySelect.options[0].textContent = usable.length < 2 ? 'الجودة: ثابتة' : 'الجودة: تلقائي';
+    if (usable.length < 2) return;
+    for (const level of usable) qualitySelect.add(new Option(level.height ? level.height + 'p' : Math.round(level.bitrate / 1000) + ' kbps', String(level.index)));
+    let wanted = 0;
+    try { wanted = Number(localStorage.getItem('animehub:quality')) || 0; } catch {}
+    if (!wanted) return;
+    const best = usable.reduce((a, b) => Math.abs(b.height - wanted) < Math.abs(a.height - wanted) ? b : a);
+    qualitySelect.value = String(best.index);
+    state.hls.currentLevel = best.index;
+  }
+  qualitySelect.addEventListener('change', () => {
+    if (!state.hls) return;
+    const index = Number(qualitySelect.value);
+    state.hls.currentLevel = index;
+    try { localStorage.setItem('animehub:quality', String(index < 0 ? 0 : state.hls.levels[index].height)); } catch {}
+  });
+
   function playSource(source, resumeAt = 0, referer = currentReferer) {
     currentUrl = source;
     currentReferer = referer;
     errorBox.classList.add('hidden');
     if (state.hls) { state.hls.destroy(); state.hls = null; }
+    showQualities([]);
     if (resumeAt > 0) video.addEventListener('loadedmetadata', () => { video.currentTime = resumeAt; }, { once: true });
     if (source.includes('.m3u8') && Hls.isSupported()) {
       const hls = new Hls(Capacitor.isNativePlatform() ? { loader: createNativeLoader(CapacitorHttp, referer) } : {});
@@ -446,6 +471,7 @@ function playEpisode(a, number) {
         select.value = '';
         status.textContent = 'الترجمة: العربية المضمنة في الفيديو';
       });
+      hls.on(Hls.Events.MANIFEST_PARSED, () => showQualities(hls.levels));
       hls.loadSource(source);
       hls.attachMedia(video);
       state.hls = hls;
