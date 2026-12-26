@@ -12,7 +12,8 @@ import { getServerUrl, setServerUrl, centralTranslation, searchSubDL, requestInf
 import { createSubtitleSession, fetchSubtitle } from './subtitles.js';
 import { applySubDL, subdlQuery, waitForProviders } from './subdl-player.js';
 import { getApiKey, setApiKey, translateSubtitle } from './translate.js';
-import { readSubtitle, saveSubtitle } from './cache.js';
+import { readSubtitle, saveSubtitle, deleteSubtitle } from './cache.js';
+import { resolveStored, centralTrack, isEmbeddedArabic } from './central-subtitle.js';
 import { fetchLibrary } from './library.js';
 
 // روابط المكتبة من شبكة AniZone، وخوادمها قد تشترط هذا الـReferer.
@@ -220,6 +221,7 @@ function playEpisode(a, number) {
   let arabicLoaded = false;
   let arabicAttempt = null;
   let subdlMessage = '';
+  let embedded = false;
 
   const alive = () => $('#video') === video;
   const cacheKey = `${a.id}:${number}`;
@@ -374,6 +376,16 @@ function playEpisode(a, number) {
         else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !mediaRecovered) { mediaRecovered = true; hls.recoverMediaError(); }
         else fail(`تعذر تشغيل هذا المصدر (${data.details}${data.response?.code ? ' · HTTP ' + data.response.code : ''}). اختر مصدراً آخر.`);
       });
+      hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, (_, data) => {
+        const found = data.subtitleTracks.findIndex(isEmbeddedArabic);
+        if (found < 0 || userPicked || !alive()) return;
+        embedded = arabicLoaded = true;
+        session.dispose();
+        hls.subtitleTrack = found;
+        hls.subtitleDisplay = enabled.checked;
+        select.value = '';
+        status.textContent = 'الترجمة: العربية المضمنة في الفيديو';
+      });
       hls.loadSource(source);
       hls.attachMedia(video);
       state.hls = hls;
@@ -396,7 +408,10 @@ function playEpisode(a, number) {
     if (document.fullscreenElement) document.exitFullscreen();
     else stage.requestFullscreen?.().catch(() => toast('تعذر ملء الشاشة'));
   });
-  enabled.addEventListener('change', () => session.setEnabled(enabled.checked));
+  enabled.addEventListener('change', () => {
+    session.setEnabled(enabled.checked);
+    if (embedded && state.hls) state.hls.subtitleDisplay = enabled.checked;
+  });
 
   // ضبط التوقيت يُحفظ لكل حلقة على الهاتف.
   const offsetKey = 'animehub:sub-offset:' + cacheKey;
@@ -414,6 +429,7 @@ function playEpisode(a, number) {
 
   async function useTrack(track) {
     status.textContent = 'جارٍ تحميل ' + track.label + '...';
+    if (embedded && state.hls) { embedded = false; state.hls.subtitleTrack = -1; }
     if (!await session.load(track)) return false;
     session.setEnabled(enabled.checked);
     status.textContent = `الترجمة: ${track.label} · ${track.provider} (قد يختلف التوقيت بين المصادر)`;
@@ -495,6 +511,7 @@ function playEpisode(a, number) {
     arabicLoaded = false;
     arabicAttempt = null;
     subdlMessage = '';
+    embedded = false;
     session.dispose();
     select.innerHTML = '<option value="">جارٍ البحث...</option>';
     select.disabled = true;
@@ -503,27 +520,35 @@ function playEpisode(a, number) {
     translateButton.disabled = true;
     $('#request-box').classList.add('hidden');
     try {
-      const cached = await readSubtitle(cacheKey);
+      try { anilistId = await resolveAniListId(a, { signal: controller.signal }); } catch {}
       if (!alive() || controller.signal.aborted) return;
-      if (cached) {
+      // الكاش ثم المكتبة المركزية. أي فشل هنا لا يمنع المزودات ثم SubDL ثم Gemini.
+      const stored = await resolveStored({
+        readCache: () => readSubtitle(cacheKey),
+        writeCache: track => saveSubtitle(cacheKey, track),
+        dropCache: () => deleteSubtitle(cacheKey),
+        lookup: async have => {
+          if (!anilistId) return { status: 'offline' };
+          const result = await centralTranslation(anilistId, number, controller.signal, have);
+          return result.status === 'found' ? { status: 'found', track: centralTrack(result.data) } : result;
+        }
+      });
+      if (!alive() || controller.signal.aborted) return;
+      if (stored.track && !embedded && !userPicked) {
         select.innerHTML = '<option value="">بدون ترجمة</option>';
         arabicLoaded = true;
-        select.value = String(addTrack(cached, '★ ' + cached.label + ' · محفوظة'));
-        await useTrack(cached);
-      }
-      try { anilistId = await resolveAniListId(a, { signal: controller.signal }); } catch {}
-      if (anilistId && !tracks.some(isArabicTrack)) {
-        const central = await centralTranslation(anilistId, number, controller.signal);
-        if (!alive() || controller.signal.aborted) return;
-        if (central?.content) {
-          const track = { content: central.content, format: central.format, label: central.origin === 'provider' ? 'العربية' : 'العربية (ترجمة آلية)', language: 'ar', provider: 'الخادم', machine: true };
-          select.options[0].textContent = 'بدون ترجمة';
-          arabicLoaded = true;
-          select.value = String(addTrack(track, '★ ' + track.label + ' · من الخادم'));
-          await useTrack(track);
-          await saveSubtitle(cacheKey, track).catch(() => {});
+        select.value = String(addTrack(stored.track, '★ ' + stored.track.label + (stored.from === 'cache' ? ' · محفوظة' : ' · من المكتبة')));
+        try { await useTrack(stored.track); }
+        catch (error) {
+          arabicLoaded = false;
+          tracks.length = 0;
+          select.length = 1;
+          select.value = '';
+          await deleteSubtitle(cacheKey).catch(() => {});
+          status.textContent = error.message || 'تعذر تشغيل الترجمة المحفوظة';
         }
       }
+      if (!alive() || controller.signal.aborted) return;
       // المزودات أولاً. فشلها لا يمنع SubDL، وبطؤها لا يؤخره أكثر من ثماني ثوان.
       const providers = discoverSources(a, number, {
         signal: controller.signal,
@@ -553,10 +578,10 @@ function playEpisode(a, number) {
       const discoveryError = await providers;
       await arabicAttempt;
       if (!alive() || controller.signal.aborted) return;
-      if (discoveryError && !tracks.some(isArabicTrack)) {
+      if (discoveryError && !embedded && !tracks.some(isArabicTrack)) {
         throw new Error([discoveryError.message, subdlMessage && 'SubDL: ' + subdlMessage].filter(Boolean).join(' · '));
       }
-      if (!tracks.some(isArabicTrack)) {
+      if (!embedded && !tracks.some(isArabicTrack)) {
         select.options[0].textContent = tracks.length ? 'بدون ترجمة' : 'لا توجد ترجمة';
         status.textContent = (subdlMessage ? 'SubDL: ' + subdlMessage + '. ' : '')
           + (tracks.length ? 'يمكنك اختيار ترجمة أخرى.' : 'لم نعثر على ملفات ترجمة لهذه الحلقة.');

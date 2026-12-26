@@ -2,7 +2,9 @@
 import { fetchJson } from './net.js';
 
 const URL_KEY = 'animehub:server-url';
-export const DEFAULT_SERVER = 'http://127.0.0.1:4002';
+// عنوان الخادم العام يُثبّت وقت البناء (VITE_SERVER_URL) حتى يعمل لكل المستخدمين دون إعداد.
+const env = import.meta.env || {};
+export const DEFAULT_SERVER = String(env.VITE_SERVER_URL || 'http://127.0.0.1:4002').replace(/\/+$/, '');
 const read = key => { try { return localStorage.getItem(key); } catch { return null; } };
 const write = (key, value) => { try { value ? localStorage.setItem(key, value) : localStorage.removeItem(key); } catch {} };
 
@@ -18,9 +20,13 @@ export function clientId() {
   return id;
 }
 
-export async function centralTranslation(anilistId, episode, signal) {
-  try { return await fetchJson(`${getServerUrl()}/api/translations/${anilistId}/${encodeURIComponent(episode)}`, { signal, timeoutMs: 4000 }); }
-  catch { return null; }
+/** status: found | unchanged | missing (الخادم أجاب: لا توجد) | offline */
+export async function centralTranslation(anilistId, episode, signal, have = '') {
+  try {
+    const data = await fetchJson(`${getServerUrl()}/api/translations/${anilistId}/${encodeURIComponent(episode)}${have ? '?have=' + encodeURIComponent(have) : ''}`, { signal, timeoutMs: 6000 });
+    if (data.unchanged) return { status: 'unchanged' };
+    return data.content ? { status: 'found', data } : { status: 'offline' };
+  } catch (error) { return { status: error.status === 404 ? 'missing' : 'offline' }; }
 }
 
 export async function requestInfo(anilistId, episode, signal) {

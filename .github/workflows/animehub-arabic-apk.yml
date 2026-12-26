@@ -86,6 +86,8 @@ jobs:
 
       - name: Build web application
         working-directory: AnimeHub-Android
+        env:
+          VITE_SERVER_URL: ${{ vars.ANIMEHUB_SERVER_URL }}
         run: npm run build
 
       - name: Generate native Android project

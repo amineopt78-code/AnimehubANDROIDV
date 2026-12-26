@@ -12,15 +12,17 @@ import { createOrchestrator } from './orchestrator.js';
 import { createSupervisor } from './supervisor.js';
 import { createMonitor, redact } from './monitor.js';
 import { fetchSubDLSubtitle } from './subdl.js';
-import { decodeSubtitle } from '../AnimeHub-Android/src/subtitle-format.js';
-import { parseCues } from '../AnimeHub-Android/src/translate.js';
+import { fetchAnime } from '../AnimeHub-Android/src/anilist.js';
+import { createLibrary, contentHash } from './library.js';
+import { SOURCES } from './sources/index.js';
+import { LIMITS } from './zip.js';
 
 const MAX_REQUESTS = 3000;
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const positive = value => { const n = Number(value); if (!Number.isInteger(n) || n <= 0 || n > 1e8) throw fail(400, 'anilistId غير صالح'); return n; };
 const episodeNumber = value => { const n = Number(value); if (value === null || value === '' || !Number.isFinite(n) || n < 0 || n > 5000) throw fail(400, 'رقم حلقة غير صالح'); return n; };
 
-async function readBody(req, maxBytes = 65536) {
+async function readRaw(req, maxBytes) {
   const chunks = [];
   let size = 0;
   // نجمع البايتات ثم نفك الترميز مرة واحدة حتى لا ينقسم الحرف العربي بين حزمتين.
@@ -29,10 +31,16 @@ async function readBody(req, maxBytes = 65536) {
     if (size > maxBytes) throw fail(413, 'طلب كبير');
     chunks.push(chunk);
   }
-  try { return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') || {}; } catch { throw fail(400, 'JSON غير صالح'); }
+  return Buffer.concat(chunks);
 }
 
-export function createApp({ store, queue, adminToken = '', subdlApiKey = '', episodesOf = listEpisodes, catalog = createCatalog(store), orchestrator = null, supervisor = null, monitor = createMonitor(), maxActive = 64 }) {
+async function readBody(req, maxBytes = 65536) {
+  const raw = await readRaw(req, maxBytes);
+  try { return JSON.parse(raw.toString('utf8') || '{}') || {}; } catch { throw fail(400, 'JSON غير صالح'); }
+}
+
+export function createApp({ store, queue, adminToken = '', subdlApiKey = '', episodesOf = listEpisodes, catalog = createCatalog(store), orchestrator = null, supervisor = null, monitor = createMonitor(), maxActive = 64, animeInfo = fetchAnime, sources = SOURCES }) {
+  const library = createLibrary(store, { animeInfo });
   const { data } = store;
   const subdlCache = new Map();
   const page = readFileSync(fileURLToPath(new URL('./admin.html', import.meta.url)));
@@ -62,7 +70,10 @@ export function createApp({ store, queue, adminToken = '', subdlApiKey = '', epi
     if (req.method === 'GET' && resource === 'translations') {
       const found = store.getTranslation(jobKey(positive(a), episodeNumber(b)));
       if (!found) throw fail(404, 'لا توجد ترجمة');
-      return found;
+      // التطبيق يرسل نسخة الكاش؛ إن لم تتغير لا نعيد إرسال المحتوى.
+      const version = found.sha256 || contentHash(found.content);
+      if (url.searchParams.get('have') === version) return { unchanged: true, version, origin: found.origin };
+      return { ...found, version };
     }
     // بحث مباشر عن ترجمة عربية جاهزة، مع إبقاء مفتاح SubDL على الخادم.
     if (req.method === 'POST' && resource === 'subdl') {
@@ -129,34 +140,54 @@ export function createApp({ store, queue, adminToken = '', subdlApiKey = '', epi
         queue: { paused: data.paused, pausedReason: data.pausedReason, ...queue.counts?.() }
       };
     }
+    if (req.method === 'GET' && a === 'sources') return { sources: sources.map(({ fetchRange, ...info }) => info) };
+    if (req.method === 'GET' && a === 'library') {
+      if (b === undefined) return library.overview();
+      const anilistId = positive(b);
+      if (path[4] === undefined) return { anilistId, episodes: store.listTranslations().filter(item => item.anilistId === anilistId).sort((x, y) => x.episode - y.episode) };
+      const found = store.getTranslation(jobKey(anilistId, episodeNumber(path[4])));
+      if (!found) throw fail(404, 'لا توجد ترجمة');
+      const { content, ...meta } = found;
+      return { ...meta, preview: content.slice(0, 4000) };
+    }
     if (req.method !== 'POST') throw fail(404, 'غير موجود');
-    const body = await readBody(req, a === 'import' ? 12 * 1024 * 1024 : 65536);
+    // رفع ثنائي (ZIP أو ملف واحد) بلا base64. المصادقة تمت قبل قراءة الجسم.
+    if (a === 'library' && b === 'stage') {
+      const anilistId = positive(url.searchParams.get('anilistId'));
+      return library.stage({ anilistId, fileName: url.searchParams.get('name'), bytes: await readRaw(req, LIMITS.zipBytes) });
+    }
+    const body = await readBody(req, a === 'import' ? 12 * 1024 * 1024 : a === 'library' ? 512 * 1024 : 65536);
     if (a === 'import') {
       const anilistId = positive(body.anilistId);
       const episode = episodeNumber(body.episode);
-      if (episode < 1) throw fail(400, 'رقم الحلقة يجب أن يكون أكبر من صفر');
       const fileName = String(body.fileName || '').slice(0, 240);
       if (!/\.(ass|ssa|srt|vtt)$/i.test(fileName)) throw fail(400, 'الصيغ المدعومة: ASS وSSA وSRT وVTT');
       const encoded = String(body.contentBase64 || '');
       if (!encoded || encoded.length > 11 * 1024 * 1024 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) throw fail(400, 'محتوى الملف غير صالح أو كبير جداً');
-      const bytes = Buffer.from(encoded, 'base64');
-      if (!bytes.length || bytes.length > 8 * 1024 * 1024) throw fail(413, 'الحد الأقصى للملف 8 ميغابايت');
-      let content;
-      try { content = decodeSubtitle(bytes); } catch { throw fail(400, 'تعذر قراءة ترميز ملف الترجمة'); }
-      let parsed;
-      try { parsed = parseCues(content); } catch (error) { throw fail(400, error.message); }
-      if (!parsed.cues.length) throw fail(400, 'ملف الترجمة لا يحتوي على أسطر قابلة للقراءة');
-      const arabicCues = parsed.cues.filter(cue => /[\u0600-\u06ff]/.test(cue.text)).length;
-      const arabicChars = (parsed.cues.map(cue => cue.text).join(' ').match(/[\u0600-\u06ff]/g) || []).length;
-      if (arabicChars < 5 || arabicCues < Math.max(1, Math.ceil(parsed.cues.length * 0.1))) throw fail(400, 'لم يتم التأكد من أن الملف يحتوي على ترجمة عربية');
-      const key = jobKey(anilistId, episode);
-      if (store.hasTranslation(key) && body.replace !== true) return { added: false, skipped: true, reason: 'توجد ترجمة محفوظة لهذه الحلقة', episode };
-      const provider = String(body.provider || 'Archive').trim().slice(0, 80) || 'Archive';
-      store.putTranslation(key, { format: parsed.format, content, origin: 'archive', provider, sourceFile: fileName, importedAt: new Date().toISOString() });
-      const job = data.jobs[key];
-      if (job) Object.assign(job, { status: 'completed', progress: 100, note: 'استيراد من ' + provider, error: '' });
-      store.save();
-      return { added: true, skipped: false, episode, format: parsed.format, cues: parsed.cues.length };
+      return library.importOne({ anilistId, episode, bytes: Buffer.from(encoded, 'base64'), sourceFile: fileName, replace: body.replace === true, provider: body.provider, translator: body.translator, release: body.release, title: body.title });
+    }
+    if (a === 'library') {
+      if (b === 'commit') return library.commit(body);
+      if (b === 'delete') return library.remove(positive(body.anilistId), episodeNumber(body.episode));
+      if (b === 'move') {
+        const place = v => ({ anilistId: positive(v?.anilistId), episode: episodeNumber(v?.episode) });
+        return library.move(place(body.from), place(body.to), body.replace === true);
+      }
+      if (b === 'source') {
+        const source = sources.find(item => item.id === body.id && item.mode === 'remote');
+        if (!source) throw fail(400, 'هذا المصدر يدوي: ارفع ملفاته');
+        if (body.rightsConfirmed !== true) throw fail(400, 'أكد أولاً أن لك حق إعادة توزيع هذه الملفات');
+        const files = await source.fetchRange({ folder: body.folder, from: Number(body.from), to: Number(body.to) });
+        const results = [];
+        for (const file of files) {
+          const preview = await library.stage({ anilistId: source.anilistId, fileName: file.name, bytes: file.bytes });
+          for (const item of preview.items) results.push(item.status === 'ready'
+            ? library.commit({ token: preview.token, provider: source.label, items: [{ id: item.id, episode: item.episode }] }).results[0]
+            : { name: item.name, added: false, reason: item.reasons.join('، ') });
+        }
+        return { added: results.filter(r => r.added).length, results };
+      }
+      throw fail(404, 'غير موجود');
     }
     if (a === 'credentials') {
       if (!orchestrator?.setCredentials) throw fail(503, 'إدارة مفاتيح المحركات غير متاحة');

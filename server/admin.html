@@ -72,14 +72,28 @@ select{max-width:100%}
 </section>
 <section>
   <h2>استيراد ترجمات جاهزة</h2>
-  <p class="muted">ارفع ملفات ASS/SRT/VTT بعد فك ضغط حزمة المصدر. يستخرج رقم الحلقة من اسم الملف، ويمكن تحديد رقم بداية احتياطي.</p>
-  <div class="row">AniList ID <input id="import-id" inputmode="numeric" placeholder="مثال: 813"></div>
-  <div class="row">اسم المصدر <input id="import-provider" value="Mirai Anime" maxlength="80"></div>
-  <div class="row">رقم الحلقة الاحتياطي <input id="import-start" type="number" min="1" value="1"></div>
-  <div class="row"><label>ملفات الترجمة <input id="import-files" type="file" accept=".ass,.ssa,.srt,.vtt" multiple></label></div>
-  <label><input id="import-replace" type="checkbox"> استبدال الترجمة الموجودة لهذه الحلقة</label>
-  <button id="import-submit">استيراد الملفات</button>
+  <p class="muted">١) ابحث واختر الأنمي (كل موسم مدخل مستقل). ٢) ارفع ZIP أو ملفات. ٣) راجع الأرقام ثم أكد.</p>
+  <input id="lib-term" placeholder="اسم الأنمي"><button id="lib-search">بحث</button>
+  <select id="lib-anime"></select>
+  <div class="row">أو AniList ID <input id="import-id" inputmode="numeric" placeholder="مثال: 813"></div>
+  <div class="row">المصدر <select id="import-provider"></select> المترجم <input id="import-translator" maxlength="80" placeholder="يُقرأ من الاسم إن تُرك"> الإصدار <input id="import-release" maxlength="80" placeholder="BD / WEB"></div>
+  <div id="source-note" class="muted"></div>
+  <div class="row"><input id="import-files" type="file" accept=".zip,.ass,.ssa,.srt,.vtt" multiple><button id="import-preview">معاينة</button></div>
+  <div id="remote-box" class="row" hidden><select id="remote-folder"></select> من <input id="remote-from" type="number" min="1" value="1"> إلى <input id="remote-to" type="number" min="1" value="12">
+    <label><input id="remote-rights" type="checkbox"> لدي حق إعادة توزيع هذه الملفات</label><button id="remote-import">استيراد من المصدر</button></div>
+  <div id="preview"></div>
+  <label><input id="import-replace" type="checkbox"> استبدال الترجمات الموجودة</label>
+  <button id="import-submit" disabled>تأكيد الاستيراد</button>
   <div id="import-results" class="muted" aria-live="polite"></div>
+</section>
+<section>
+  <h2>مكتبة الترجمات</h2>
+  <button id="lib-refresh">تحديث</button><input id="lib-filter" placeholder="ابحث بالاسم أو AniList ID">
+  <div id="lib-stats" class="muted"></div>
+  <div id="lib-list"></div>
+  <div id="lib-episodes"></div>
+  <pre id="lib-preview" style="white-space:pre-wrap;max-height:260px;overflow:auto" dir="auto"></pre>
+  <input id="replace-file" type="file" accept=".ass,.ssa,.srt,.vtt" hidden>
 </section>
 <section>
   <h2>طلبات الترجمة</h2>
@@ -208,46 +222,185 @@ async function refresh() {
 const action = fn => async () => { try { say(await fn() || 'تم'); await refresh(); } catch (error) { say(error.message); } };
 const summary = r => `أضيفت ${r.added}، وتُخطيت ${r.skipped}`;
 
-function episodeFromFilename(name) {
-  const stem = name.replace(/\.[^.]+$/, '');
-  const match = stem.match(/(?:^|[^a-z0-9])(?:episode|ep|e)[ ._-]*0*(\d{1,4})(?!\d)/i);
-  if (match) return Number(match[1]);
-  return /^\d{1,4}$/.test(stem) ? Number(stem) : null;
-}
 function bytesToBase64(buffer) {
   const bytes = new Uint8Array(buffer);
   let binary = '';
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(binary);
 }
-$('import-submit').onclick = action(async () => {
-  const id = Number($('import-id').value);
-  const files = [...$('import-files').files];
-  const start = Number($('import-start').value) || 1;
-  if (!Number.isInteger(id) || id <= 0) throw new Error('أدخل AniList ID صحيحاً');
-  if (!files.length) throw new Error('اختر ملفات الترجمة أولاً');
-  let added = 0, skipped = 0;
-  const messages = [];
-  for (let i = 0; i < files.length; i++) {
-    const file = files[i];
-    if (file.size > 8 * 1024 * 1024) { skipped++; messages.push(file.name + ': أكبر من 8MB'); continue; }
-    const episode = episodeFromFilename(file.name) || (start + i);
-    try {
-      const result = await api('import', {
-        anilistId: id, episode, fileName: file.name,
-        provider: $('import-provider').value.trim() || 'Archive',
-        replace: $('import-replace').checked,
-        contentBase64: bytesToBase64(await file.arrayBuffer())
-      });
-      if (result.added) { added++; messages.push(file.name + ': الحلقة ' + episode + ' ✓'); }
-      else { skipped++; messages.push(file.name + ': تخطّي — ' + result.reason); }
-    } catch (error) { skipped++; messages.push(file.name + ': ' + error.message); }
-    $('import-results').textContent = `التقدم ${i + 1}/${files.length} · أضيفت ${added} · تخطيت ${skipped}`;
-  }
-  $('import-results').replaceChildren(...messages.map(message => el('div', message, 'row')));
-  $('import-files').value = '';
-  return `اكتمل الاستيراد: أضيفت ${added}، وتُخطيت ${skipped}`;
+const button = (label, fn) => { const b = el('button', label); b.onclick = action(fn); return b; };
+const input = (value, type = 'text') => { const i = el('input'); i.type = type; i.value = value ?? ''; return i; };
+const option = (value, label) => { const o = el('option', label); o.value = value; return o; };
+const animeId = () => {
+  const id = Number($('import-id').value || $('lib-anime').value);
+  if (!Number.isInteger(id) || id <= 0) throw new Error('اختر الأنمي أو أدخل AniList ID');
+  return id;
+};
+$('lib-search').onclick = action(async () => {
+  const response = await fetch('https://graphql.anilist.co', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query: 'query($s:String){Page(perPage:15){media(search:$s,type:ANIME,isAdult:false){id seasonYear format episodes title{romaji english}}}}', variables: { s: $('lib-term').value } })
+  });
+  const list = (await response.json().catch(() => null))?.data?.Page?.media;
+  if (!list) throw new Error('تعذر البحث في AniList');
+  $('lib-anime').replaceChildren(...list.map(m => option(m.id, `${m.title.romaji || m.title.english} · ${m.format || '?'} · ${m.seasonYear || '?'} · ${m.episodes || '?'} حلقة`)));
+  $('import-id').value = '';
+  return list.length + ' نتيجة';
 });
+
+let sources = [];
+async function loadSources() {
+  if (sources.length) return;
+  ({ sources } = await api('sources'));
+  $('import-provider').replaceChildren(option('', 'يدوي / آخر'), ...sources.map(s => option(s.id, s.label)));
+  showSource();
+}
+const source = () => sources.find(s => s.id === $('import-provider').value);
+function showSource() {
+  const s = source();
+  $('source-note').textContent = s ? s.note : '';
+  $('remote-box').hidden = s?.mode !== 'remote';
+  if (s?.folders) $('remote-folder').replaceChildren(...s.folders.map(f => option(f, f)));
+}
+$('import-provider').onchange = showSource;
+$('remote-import').onclick = action(async () => {
+  say('جارٍ التنزيل من المصدر...');
+  const result = await api('library/source', { id: source().id, folder: $('remote-folder').value, from: Number($('remote-from').value), to: Number($('remote-to').value), rightsConfirmed: $('remote-rights').checked });
+  $('import-results').replaceChildren(...result.results.map(r => el('div', `${r.name}: ${r.added ? 'الحلقة ' + r.episode + ' ✓' : r.reason}`, 'row')));
+  await loadLibrary();
+  return 'أضيفت ' + result.added;
+});
+
+const statusNames = { ready: 'جاهز', review: 'يحتاج مراجعة', rejected: 'مرفوض', duplicate: 'مكرر' };
+let staged = [];
+$('import-preview').onclick = action(async () => {
+  const id = animeId();
+  const files = [...$('import-files').files];
+  if (!files.length) throw new Error('اختر ملفاً');
+  staged = [];
+  const failures = [];
+  let ignored = 0;
+  // الخادم يحتفظ بآخر ثلاث دفعات: الملفات المفردة تُعاين وتُستورد معاً عند التأكيد.
+  for (const file of files) {
+    try {
+      const response = await fetch(`/api/admin/library/stage?anilistId=${id}&name=${encodeURIComponent(file.name)}`, {
+        method: 'POST', headers: { Authorization: 'Bearer ' + (sessionStorage.getItem('token') || ''), 'Content-Type': 'application/octet-stream' }, body: file
+      });
+      const preview = await response.json();
+      if (!response.ok) throw new Error(preview.error);
+      ignored += preview.ignored;
+      const single = !/\.zip$/i.test(file.name);
+      for (const item of preview.items) staged.push({ ...item, file: single ? file : null, token: preview.token, anime: preview.title, verified: preview.verified });
+      failures.push(...preview.rejectedEntries.map(r => r.name + ': ' + r.reason));
+    } catch (error) { failures.push(file.name + ': ' + error.message); }
+  }
+  const counts = staged.reduce((all, i) => ({ ...all, [i.status]: (all[i.status] || 0) + 1 }), {});
+  const head = el('div', `${staged[0]?.anime || 'AniList ' + id}${staged[0] && !staged[0].verified ? ' (تعذر التحقق من AniList)' : ''} · ` + Object.entries(counts).map(([k, v]) => statusNames[k] + ': ' + v).join(' · ') + ` · تجاهلنا ${ignored}`, 'row');
+  $('preview').replaceChildren(head, ...failures.map(f => el('div', f, 'bad')), ...staged.map(item => {
+    const row = el('div', null, 'row');
+    item.check = input('', 'checkbox');
+    item.check.checked = item.status === 'ready' && !item.exists;
+    item.check.disabled = item.status === 'rejected';
+    item.number = input(item.episode, 'number');
+    item.number.style.width = '80px';
+    item.number.oninput = () => { item.check.checked = item.number.value !== ''; };
+    row.append(item.check, 'الحلقة ', item.number, ` ${statusNames[item.status]} · ${item.name}${item.exists ? ' · موجودة، فعّل الاستبدال' : ''}`);
+    if (item.reasons.length) row.append(el('div', item.reasons.join(' · '), 'bad'));
+    if (item.sample) row.append(el('div', item.sample.join(' / '), 'muted'));
+    return row;
+  }));
+  $('import-submit').disabled = !staged.length;
+  return 'راجع المعاينة ثم أكد';
+});
+$('import-submit').onclick = action(async () => {
+  const chosen = staged.filter(i => i.check.checked);
+  if (!chosen.length) throw new Error('لم تحدد أي ملف');
+  const numbers = chosen.map(i => i.number.value);
+  if (new Set(numbers).size !== numbers.length) throw new Error('ملفان محددان لنفس الحلقة');
+  const id = animeId();
+  const provider = source()?.label || 'يدوي';
+  const meta = { provider, translator: $('import-translator').value.trim(), release: $('import-release').value.trim(), replace: $('import-replace').checked };
+  const results = [];
+  const tokens = [...new Set(chosen.map(i => i.token))];
+  for (const token of tokens) {
+    const group = chosen.filter(i => i.token === token);
+    try {
+      // عند رفع أكثر من ثلاثة ملفات مفردة قد تُطرد الدفعات الأقدم: نعيد رفعها.
+      let use = token;
+      if (group[0].file) {
+        const file = group[0].file;
+        const response = await fetch(`/api/admin/library/stage?anilistId=${id}&name=${encodeURIComponent(file.name)}`, { method: 'POST', headers: { Authorization: 'Bearer ' + (sessionStorage.getItem('token') || '') }, body: file });
+        use = (await response.json()).token;
+      }
+      const result = await api('library/commit', { ...meta, token: use, items: group.map(i => ({ id: i.id, episode: i.number.value, confirmed: true })) });
+      results.push(...result.results);
+    } catch (error) { results.push(...group.map(i => ({ name: i.name, added: false, reason: error.message }))); }
+  }
+  const added = results.filter(r => r.added).length;
+  const duplicates = results.filter(r => r.duplicate).length;
+  $('import-results').replaceChildren(el('div', `ناجحة ${added} · متكررة ${duplicates} · مرفوضة ${results.length - added - duplicates}`, 'row'),
+    ...results.map(r => el('div', `${r.name}: ${r.added ? 'الحلقة ' + r.episode + ' ✓' : r.reason}`, 'row')));
+  $('preview').replaceChildren();
+  $('import-submit').disabled = true;
+  $('import-files').value = '';
+  await loadLibrary();
+  return 'اكتمل الاستيراد: ' + added;
+});
+
+let library = { stats: {}, anime: [], missing: [], duplicates: [] };
+let openAnimeId = 0;
+async function loadLibrary() {
+  library = await api('library');
+  const s = library.stats;
+  $('lib-stats').textContent = `أنميات ${s.anime} · ترجمات ${s.translations} · بلا ترجمة ${s.missing} · مجموعات مكررة ${s.duplicates}` + (library.duplicates.length ? ' · ' + library.duplicates.map(k => k.join(' = ')).join(' | ') : '');
+  renderLibrary();
+  if (openAnimeId) await showEpisodes(openAnimeId);
+}
+function renderLibrary() {
+  const term = $('lib-filter').value.trim().toLowerCase();
+  const match = a => !term || (a.title + ' ' + a.anilistId).toLowerCase().includes(term);
+  $('lib-list').replaceChildren(
+    ...library.anime.filter(match).map(a => { const row = el('div', null, 'row'); row.append(button(`${a.title || 'AniList ' + a.anilistId} (${a.anilistId}) · ${a.count} حلقة`, () => showEpisodes(a.anilistId))); return row; }),
+    ...library.missing.filter(match).map(a => el('div', `بلا ترجمة: ${a.title || '—'} (${a.anilistId})`, 'muted')));
+}
+let replacing = null;
+async function showEpisodes(anilistId) {
+  openAnimeId = anilistId;
+  const { episodes } = await api('library/' + anilistId);
+  $('lib-episodes').replaceChildren(...episodes.map(item => {
+    const row = el('div', null, 'row');
+    const to = input(item.episode, 'number');
+    to.style.width = '80px';
+    const toAnime = input(anilistId, 'number');
+    toAnime.style.width = '100px';
+    row.append(el('div', `الحلقة ${item.episode} · ${item.provider || item.origin} · ${item.translator || ''} ${item.release || ''} · ${item.sourceFile || ''} · ${item.importedAt ? new Date(item.importedAt).toLocaleDateString('ar') : ''}`),
+      button('معاينة', async () => { $('lib-preview').textContent = (await api(`library/${anilistId}/${item.episode}`)).preview; }),
+      button('استبدال', async () => { replacing = { anilistId, episode: item.episode, provider: item.provider }; $('replace-file').click(); }),
+      button('حذف', async () => {
+        if (!confirm('حذف ترجمة الحلقة ' + item.episode + '؟')) return 'ألغي';
+        await api('library/delete', { anilistId, episode: item.episode });
+        await loadLibrary();
+      }),
+      ' أعد الربط إلى AniList ', toAnime, ' حلقة ', to,
+      button('نقل', async () => {
+        await api('library/move', { from: { anilistId, episode: item.episode }, to: { anilistId: Number(toAnime.value), episode: Number(to.value) }, replace: $('import-replace').checked });
+        await loadLibrary();
+      }));
+    return row;
+  }));
+}
+$('replace-file').onchange = action(async () => {
+  const file = $('replace-file').files[0];
+  if (!file) return;
+  const result = await api('import', { ...replacing, fileName: file.name, replace: true, contentBase64: bytesToBase64(await file.arrayBuffer()) });
+  $('replace-file').value = '';
+  await loadLibrary();
+  return result.added ? 'استُبدلت' : result.reason;
+});
+$('lib-filter').oninput = renderLibrary;
+$('lib-refresh').onclick = action(async () => { await loadSources(); await loadLibrary(); });
+$('login').addEventListener('click', () => { setTimeout(() => loadSources().then(loadLibrary).catch(error => say(error.message)), 0); });
+if (sessionStorage.getItem('token')) setTimeout(() => loadSources().then(loadLibrary).catch(() => {}), 0);
 
 $('save-keys').onclick = action(async () => {
   const credentials = {};

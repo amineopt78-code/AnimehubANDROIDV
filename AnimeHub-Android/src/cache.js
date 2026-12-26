@@ -19,4 +19,5 @@ async function run(mode, action) {
 }
 
 export const readSubtitle = key => run('readonly', store => store.get(key)).catch(() => null);
+export const deleteSubtitle = key => run('readwrite', store => store.delete(key));
 export const saveSubtitle = (key, value) => run('readwrite', store => store.put(value, key));

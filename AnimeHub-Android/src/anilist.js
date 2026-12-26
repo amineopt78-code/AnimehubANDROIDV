@@ -102,6 +102,7 @@ export function toAnime(m) {
     names: [m.title?.english, m.title?.romaji, m.title?.native, ...(m.synonyms || [])].filter(Boolean).slice(0, 20),
     poster: m.coverImage?.large || '',
     story: String(m.description || '').replace(/<[^>]*>/g, '').slice(0, 3000),
+    episodes: m.episodes || 0,
     year: m.seasonYear || '', status: STATUS[m.status] || '',
     genres: (m.genres || []).join('، '),
     info: [m.format, m.episodes ? m.episodes + ' حلقة' : '', m.averageScore ? '★ ' + m.averageScore + '%' : ''].filter(Boolean).join(' · '),
