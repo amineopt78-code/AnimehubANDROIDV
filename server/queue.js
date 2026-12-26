@@ -15,8 +15,8 @@ export async function downloadTrack(track, signal) {
 export const jobKey = (anilistId, episode) => `${anilistId}:${episode}`;
 
 export function createQueue(store, {
-  apiKey, concurrency = 1, delayMs = 5000, graceMs = 20000, fast = false,
-  discover = discoverSources, download = downloadTrack, translate = translateSubtitle,
+  apiKey, subdlApiKey, concurrency = 1, delayMs = 5000, graceMs = 20000, fast = false,
+  discover = discoverSources, findSubDL = discoverSubDLTrack, download = downloadTrack, translate = translateSubtitle,
   ready = () => Boolean(apiKey), canRun = () => true,
   jobTimeoutMs = 20 * 60000, maxAttempts = 3, retryBaseMs = 60000, resumeMs = { busy: 5 * 60000, quota: 60 * 60000 }
 } = {}) {
