@@ -11,6 +11,36 @@ textarea{width:100%;box-sizing:border-box}textarea,input,select,button{backgroun
 button{cursor:pointer}.anime{display:flex;gap:10px;margin-top:12px;border-top:1px solid #2c2540;padding-top:10px}
 .anime img{width:60px;height:86px;object-fit:cover;border-radius:6px}
 label.row,div.row{display:block;padding:4px 0}.muted{color:#9c95ad}.bad{color:#ffb4b4}
+ 
+/* Admin dashboard visual polish */
+:root{color-scheme:dark;--panel:#181423;--line:#ffffff16;--accent:#c084fc}
+body{max-width:980px;margin:0 auto;padding:18px 14px 40px;background:radial-gradient(ellipse at 85% -10%,#392052 0,transparent 38%),#0b0911;line-height:1.65}
+section{background:linear-gradient(145deg,#1b1727,#15121e);border:1px solid var(--line);border-radius:17px;padding:16px;margin-bottom:14px;box-shadow:0 10px 28px #0003}
+h2{font-size:17px;font-weight:800;color:#eadcff;display:flex;align-items:center;gap:8px}
+h2:before{content:"";width:4px;height:18px;border-radius:8px;background:linear-gradient(#d8b4fe,#7c3aed)}
+textarea,input,select,button{font:inherit;border:1px solid #ffffff20;background:#211c2e;color:#fff;border-radius:10px;padding:9px 11px}
+input:focus,textarea:focus,select:focus{outline:2px solid #c084fc88;outline-offset:1px}
+button{background:linear-gradient(135deg,#8244c6,#5b2d91);border-color:#c084fc44;font-weight:700;transition:filter .15s ease,transform .15s ease}
+button:hover{filter:brightness(1.15)}
+button:active{transform:scale(.98)}
+button:disabled{opacity:.45;cursor:not-allowed}
+textarea{min-height:76px}
+.anime{align-items:flex-start;border-top-color:#ffffff16;padding:13px 0}
+.anime img{width:64px;height:90px;border:1px solid #ffffff20;box-shadow:0 6px 18px #0005}
+.row{line-height:1.8}
+.muted{color:#aaa1b8}
+.bad{color:#ffb4b4;background:#ff555510;border-radius:8px;padding:4px 8px}
+#monitor .row{padding:6px 9px;border-bottom:1px solid #ffffff0a}
+#engines label{padding:10px;border:1px solid #ffffff12;border-radius:10px;margin:7px 0;background:#ffffff05}
+#engines input[type=checkbox],input[type=checkbox]{accent-color:#a855f7}
+#message{color:#d8b4fe;font-weight:700}
+#keys-state,#test-results{margin-top:8px;line-height:1.9}
+body{overflow-wrap:anywhere}
+select{max-width:100%}
+.anime>div{min-width:0;flex:1}
+.anime img{flex:none}
+#message:not(:empty){position:fixed;inset-inline:12px;bottom:12px;z-index:9;background:#2b2140;border:1px solid #c084fc55;border-radius:12px;padding:10px 14px;box-shadow:0 8px 24px #000a;pointer-events:none}
+@media(min-width:700px){body{padding:24px}section{padding:19px}}
 </style>
 </head>
 <body>
@@ -41,7 +71,7 @@ label.row,div.row{display:block;padding:4px 0}.muted{color:#9c95ad}.bad{color:#f
   <div id="test-results" class="muted"></div>
 </section>
 <section>
-  <h2>Translation Requests</h2>
+  <h2>طلبات الترجمة</h2>
   <button id="all">تحديد المعلّقة</button><button id="approve">قبول المحدد</button><button id="reject">رفض المحدد</button>
   <div id="requests"></div>
 </section>
@@ -54,18 +84,19 @@ label.row,div.row{display:block;padding:4px 0}.muted{color:#9c95ad}.bad{color:#f
   <div class="muted">كل موسم في AniList أنمي مستقل: اختر الموسم المطلوب.</div>
 </section>
 <section>
-  <h2>Translation Queue</h2>
+  <h2>قائمة انتظار الترجمة</h2>
   <button id="pause">إيقاف</button><button id="resume">استكمال</button><button id="retry">إعادة الفاشلة</button>
   <div id="queue-state"></div><div id="jobs"></div>
 </section>
 <script>
 const $ = id => document.getElementById(id);
-const labels = { none: '', pending: 'Pending', approved: 'Approved', processing: 'Processing', completed: 'Completed', failed: 'Failed', no_subtitle: 'No Subtitle', rejected: 'Rejected' };
+const labels = { none: '', pending: 'في الانتظار', approved: 'مقبول', processing: 'قيد الترجمة', completed: 'مكتمل', failed: 'فشل', no_subtitle: 'لا توجد ترجمة مصدرية', rejected: 'مرفوض' };
 const selected = new Set();
 let data = { requests: [], jobs: [] };
 // البيانات القادمة من المستخدمين تعرض كنص فقط.
 const el = (tag, text, className) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (className) n.className = className; return n; };
-const say = text => { $('message').textContent = text; };
+let sayTimer;
+const say = text => { $('message').textContent = text; clearTimeout(sayTimer); sayTimer = setTimeout(() => { $('message').textContent = ''; }, 5000); };
 
 async function api(path, body) {
   const response = await fetch('/api/admin/' + path, {
@@ -132,14 +163,16 @@ function renderMonitor(m) {
     `الانتظار: ${m.queue.pending || 0} منتظرة · ${m.queue.running || 0} قيد التنفيذ · ${m.queue.failed || 0} فاشلة`
   ];
   $('monitor').replaceChildren(...lines.map(t => el('div', t, 'row')), ...s.errors.slice(0, 5).map(e => el('div', `${e.source}: ${e.message}`, 'bad')));
-  $('engines').replaceChildren(...m.engines.map(e => {
+  // لا نعيد رسم المحركات أثناء تعديلها، وتبقى بقية المراقبة تتحدث.
+  if (!editingEngines) $('engines').replaceChildren(...m.engines.map(e => {
     const row = el('label', null, 'row');
     const check = el('input');
     check.type = 'checkbox';
     check.checked = e.enabled;
     check.dataset.engine = e.name;
     const state = !e.configured ? 'المفتاح غير مضبوط' : !e.enabled ? 'معطل' : e.available ? 'جاهز' : 'متوقف مؤقتاً';
-    row.append(check, `${e.label}: ${state} · طلبات ${e.calls} · فشل ${e.failures} · متوسط ${show(e.averageMs)}ms · أحرف ${e.characters}`);
+    const retry = e.retryInMs > 0 ? ' · إعادة المحاولة بعد ' + Math.ceil(e.retryInMs / 1000) + 'ث' : '';
+    row.append(check, `${e.label}: ${state}${retry} · طلبات ${e.calls} · فشل ${e.failures} · متوسط ${show(e.averageMs)}ms · أحرف ${e.characters}`);
     if (e.lastError) row.append(el('div', e.lastError, 'bad'));
     return row;
   }));
@@ -158,7 +191,7 @@ async function refresh() {
     data = await api('state');
     render();
     const monitor = await api('monitor');
-    if (!editingEngines) renderMonitor(monitor);
+    renderMonitor(monitor);
   } catch (error) { say(error.message); }
 }
 const action = fn => async () => { try { say(await fn() || 'تم'); await refresh(); } catch (error) { say(error.message); } };
@@ -202,6 +235,7 @@ $('test-engines').onclick = action(async () => {
   $('test-results').replaceChildren(...results.map(r => el('div', `${r.name}: ${r.ok ? 'يعمل (' + r.ms + 'ms) ' + r.message + (r.usage ? ' · الحصة ' + r.usage.used + '/' + r.usage.limit : '') : 'لا يعمل: ' + r.message}`)));
 });
 $('login').onclick = () => { sessionStorage.setItem('token', $('token').value); $('token').value = ''; say(''); refresh(); };
+for (const [input, button] of [['token', 'login'], ['term', 'search']]) $(input).onkeydown = e => { if (e.key === 'Enter') $(button).click(); };
 $('all').onclick = () => { data.requests.filter(r => r.status === 'pending').forEach(r => selected.add(r.key)); render(); };
 for (const kind of ['approve', 'reject']) $(kind).onclick = action(async () => {
   const result = await api('decide', { action: kind, keys: [...selected] });
@@ -213,7 +247,8 @@ $('search').onclick = action(async () => {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ query: 'query($s:String){Page(perPage:10){media(search:$s,type:ANIME,isAdult:false){id seasonYear title{romaji english}}}}', variables: { s: $('term').value } })
   });
-  const list = (await response.json()).data.Page.media;
+  const list = (await response.json().catch(() => null))?.data?.Page?.media;
+  if (!list) throw new Error('تعذر البحث في AniList، حاول بعد قليل');
   $('results').replaceChildren(...list.map(m => { const o = el('option', `${m.title.english || m.title.romaji} (${m.seasonYear || '?'})`); o.value = m.id; o.dataset.title = m.title.english || m.title.romaji; return o; }));
   return list.length + ' نتيجة';
 });
