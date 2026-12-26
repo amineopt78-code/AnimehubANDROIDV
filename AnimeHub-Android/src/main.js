@@ -8,7 +8,7 @@ import { allRecords, saveRecord, isFresh, serverRecord, publishRecord } from './
 import { resolveAniListId, searchAniList, preferLocal } from './anilist.js';
 import { rankSources, findUsable } from './source-subtitle.js';
 import { nextCandidate, rankCandidates } from './failover.js';
-import { getServerUrl, setServerUrl, centralTranslation, requestInfo, sendRequest } from './central.js';
+import { getServerUrl, setServerUrl, centralTranslation, searchSubDL, requestInfo, sendRequest } from './central.js';
 import { createSubtitleSession, fetchSubtitle } from './subtitles.js';
 import { getApiKey, setApiKey, translateSubtitle } from './translate.js';
 import { readSubtitle, saveSubtitle } from './cache.js';
@@ -499,6 +499,25 @@ function playEpisode(a, number) {
           await saveSubtitle(cacheKey, track).catch(() => {});
         }
       }
+      let subdlMessage = '';
+      if (!tracks.some(isArabicTrack)) {
+        status.textContent = 'جارٍ البحث عن ترجمة عربية في SubDL...';
+        try {
+          const found = await searchSubDL(a.title, number, controller.signal);
+          if (!alive() || controller.signal.aborted) return;
+          if (found?.content) {
+            const track = { ...found, label: 'العربية', language: 'ar', provider: 'SubDL' };
+            select.options[0].textContent = 'بدون ترجمة';
+            select.value = String(addTrack(track, '★ العربية · SubDL'));
+            arabicLoaded = true;
+            await useTrack(track);
+            await saveSubtitle(cacheKey, track).catch(() => {});
+          }
+        } catch (error) {
+          if (controller.signal.aborted) return;
+          subdlMessage = error.message || 'تعذر البحث في SubDL';
+        }
+      }
       await discoverSources(a, number, {
         signal: controller.signal,
         onStatus: message => { if (alive() && !tracks.some(t => t.machine) && !translating) status.textContent = message; },
@@ -507,7 +526,7 @@ function playEpisode(a, number) {
       if (!alive() || controller.signal.aborted) return;
       if (!tracks.some(isArabicTrack)) {
         select.options[0].textContent = tracks.length ? 'بدون ترجمة' : 'لا توجد ترجمة';
-        status.textContent = tracks.length ? 'لم نجد العربية. يمكنك اختيار ترجمة أخرى.' : 'لم نعثر على ملفات ترجمة لهذه الحلقة.';
+        status.textContent = tracks.length ? 'لم نجد العربية. يمكنك اختيار ترجمة أخرى.' : (subdlMessage ? 'SubDL: ' + subdlMessage : 'لم نعثر على ملفات ترجمة لهذه الحلقة.');
         retry.classList.remove('hidden');
         showRequest(controller.signal);
         if (tracks.length) await translate();
