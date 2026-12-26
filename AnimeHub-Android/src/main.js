@@ -5,7 +5,7 @@ import { createNativeLoader } from './native-hls.js';
 import { discoverSources, isArabicTrack, listEpisodes, seedEpisodeLists } from './anivexa.js';
 import { resolveMediaFireUrl } from './mediafire-resolver.js';
 import { allRecords, saveRecord, isFresh, serverRecord, publishRecord } from './records.js';
-import { resolveAniListId, searchAniList, preferLocal } from './anilist.js';
+import { resolveAniListId, searchAniList, preferLocal, browseAniList, fetchAnime } from './anilist.js';
 import { rankSources, findUsable } from './source-subtitle.js';
 import { nextCandidate, rankCandidates } from './failover.js';
 import { getServerUrl, setServerUrl, centralTranslation, searchSubDL, requestInfo, sendRequest } from './central.js';
@@ -38,6 +38,7 @@ async function loadLibrary() {
     renderGrid();
     renderGenres();
     renderHome();
+    loadRows();
     const featured = data.find(a => a.poster) || data[0];
     if (featured?.poster) $('#hero').style.setProperty('--hero-art', `url("${encodeURI(posterOf(featured))}")`);
     if (featured) {
@@ -80,6 +81,34 @@ function renderGenres() {
     renderGrid();
   }));
 }
+// ملصق مفقود: نجرب غلاف AniList، وإلا نعرض البديل بدل أيقونة الصورة المكسورة.
+async function replacePoster(img, a) {
+  const placeholder = () => img.replaceWith(Object.assign(document.createElement('div'), { className: 'poster-placeholder', textContent: 'ANIME' }));
+  try {
+    const cover = (await fetchAnime(await resolveAniListId(a)))?.poster;
+    if (!cover) return placeholder();
+    a.poster = cover;
+    img.addEventListener('error', placeholder, { once: true });
+    img.src = cover;
+  } catch { placeholder(); }
+}
+async function loadRows() {
+  for (const [sort, id] of [['POPULARITY_DESC', 'popular'], ['SCORE_DESC', 'top']]) {
+    try {
+      const list = preferLocal(await browseAniList(sort), state.anime);
+      for (const a of list) if (a.external) state.external.set(a.id, a);
+      $(`#${id}-list`).innerHTML = list.map(a => `
+        <button class="row-card" data-id="${escapeHtml(a.id)}">
+          ${posterOf(a) ? `<img src="${escapeHtml(posterOf(a))}" loading="lazy" alt="">` : '<div class="poster-placeholder">ANIME</div>'}
+          <span dir="auto">${escapeHtml(a.title || '')}</span><small>${escapeHtml(String(a.info || a.year || '').split(' · ').find(part => part.startsWith('★')) || a.year || '')}</small>
+        </button>`).join('');
+      document.querySelectorAll(`#${id}-list .row-card`).forEach(card => card.addEventListener('click', () => openAnime(card.dataset.id)));
+      $(`#${id}`).classList.toggle('hidden', !list.length);
+    } catch {}
+  }
+}
+// صفوف الرئيسية تختفي أثناء البحث وفي "مكتبتي".
+const showHomeRows = show => $('#home-rows').classList.toggle('hidden', !show);
 function renderGrid() {
   const list = state.filtered;
   $('#count').textContent = `${list.length} أنمي`;
@@ -93,8 +122,7 @@ function renderGrid() {
       <span class="card-title" dir="auto">${escapeHtml(a.title || 'بدون عنوان')}</span>
       <span class="card-meta">${escapeHtml(a.status || a.genres || '')}</span>
     </button>`).join('');
-  // ملصق لا يتحمل: نعرض البديل بدل أيقونة الصورة المكسورة.
-  document.querySelectorAll('.anime-card img').forEach(img => img.addEventListener('error', () => img.replaceWith(Object.assign(document.createElement('div'), { className: 'poster-placeholder', textContent: 'ANIME' }))));
+  document.querySelectorAll('.anime-card').forEach(card => { const img = card.querySelector('img'); img?.addEventListener('error', () => replacePoster(img, findAnime(card.dataset.id)), { once: true }); });
   document.querySelectorAll('.anime-card').forEach(card => card.addEventListener('click', () => openAnime(card.dataset.id)));
 }
 
@@ -204,21 +232,30 @@ function playEpisode(a, number) {
         <button id="stage-full" class="stage-full" aria-label="ملء الشاشة">⛶</button>
       </div>
       <div id="video-error" class="video-error hidden" role="alert"><span></span><button id="video-retry" class="secondary-btn">إعادة المحاولة</button></div>
+      <div class="player-bar" dir="ltr">
+        <button id="seek-back" aria-label="رجوع 10 ثوان">−10</button>
+        <button id="seek-forward" aria-label="تقديم 10 ثوان">+10</button>
+        <button id="skip-intro">تخطي المقدمة</button>
+        <select id="speed-select" aria-label="سرعة التشغيل">${[0.75, 1, 1.25, 1.5, 2].map(v => `<option value="${v}"${v === 1 ? ' selected' : ''}>${v}×</option>`).join('')}</select>
+      </div>
       <div class="subtitle-controls">
         <label class="subtitle-toggle"><input id="subtitle-enabled" type="checkbox" checked> الترجمة</label>
         <select id="subtitle-select" disabled><option value="">جارٍ البحث عن ترجمة عربية...</option></select>
         <span id="subtitle-status" role="status">يتم البحث عن الترجمات المتاحة...</span>
       </div>
-      <div class="subtitle-controls">
-        <button id="sub-earlier" class="secondary-btn">تقديم الترجمة</button>
-        <span id="sub-offset"></span>
-        <button id="sub-later" class="secondary-btn">تأخير الترجمة</button>
-      </div>
+      <details class="ai-settings">
+        <summary>ضبط توقيت الترجمة</summary>
+        <div class="subtitle-controls">
+          <button id="sub-earlier" class="secondary-btn">تقديم الترجمة</button>
+          <span id="sub-offset"></span>
+          <button id="sub-later" class="secondary-btn">تأخير الترجمة</button>
+        </div>
+      </details>
       <div id="request-box" class="subtitle-controls hidden">
         <button id="request-btn" class="secondary-btn">طلب ترجمة</button>
         <span id="request-status"></span>
       </div>
-      <details class="ai-settings">
+      <details class="ai-settings" id="ai-panel">
         <summary>الترجمة الآلية (Gemini)</summary>
         <div class="subtitle-controls">
           <input id="api-key" type="password" autocomplete="off" placeholder="${getApiKey() ? 'المفتاح محفوظ ✓' : 'الصق مفتاح Gemini API'}">
@@ -240,6 +277,12 @@ function playEpisode(a, number) {
   const video = $('#video');
   const stage = video.parentElement;
   const numbers = state.numbers || [];
+  const seek = seconds => { video.currentTime = Math.max(0, Math.min(video.duration || Infinity, video.currentTime + seconds)); };
+  $('#seek-back').onclick = () => seek(-10);
+  $('#seek-forward').onclick = () => seek(10);
+  $('#skip-intro').onclick = () => seek(85);
+  const speed = $('#speed-select');
+  speed.onchange = () => { video.playbackRate = video.defaultPlaybackRate = Number(speed.value); };
   const at = numbers.indexOf(String(number));
   for (const [id, step] of [['#prev-episode', -1], ['#next-episode', 1]]) {
     const target = at < 0 ? undefined : numbers[at + step];
@@ -301,7 +344,7 @@ function playEpisode(a, number) {
     if (translating || !sources.length) return;
     if (!getApiKey()) {
       status.textContent = (subdlMessage ? 'SubDL: ' + subdlMessage + '. ' : '') + 'لا توجد ترجمة عربية. اطلبها، أو أضف مفتاح Gemini لترجمتها آلياً.';
-      $('.ai-settings').open = true;
+      $('#ai-panel').open = true;
       return;
     }
     translating = true;
@@ -759,6 +802,7 @@ $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') $('#mo
 $('#search-toggle').onclick = () => { $('#search-panel').classList.toggle('hidden'); $('#search-input').focus(); };
 $('#search-input').addEventListener('input', e => {
   state.query = e.target.value.trim().toLowerCase();
+  showHomeRows(!state.query);
   const matches = a => `${a.title||''} ${a.titleJa||''} ${(a.names||[]).join(' ')} ${a.keywords||''} ${a.genres||''}`.toLowerCase().includes(state.query);
   const library = state.anime.filter(matches);
   // الأنميات المكتشفة سابقاً تظهر من السجل المحفوظ دون تكرار.
@@ -801,6 +845,7 @@ function cancelRemoteSearch() {
 }
 document.querySelectorAll('.nav-item').forEach(btn => btn.addEventListener('click', () => {
   cancelRemoteSearch();
+  showHomeRows(btn.dataset.tab === 'home');
   document.querySelectorAll('.nav-item').forEach(x=>x.classList.remove('active')); btn.classList.add('active');
   if (btn.dataset.tab === 'saved') { state.filtered=[...state.anime, ...[...state.external.values()].filter(a => !state.anime.some(x => x.id === a.id))].filter(a=>state.saved.has(a.id)); $('#search-panel').classList.add('hidden'); }
   else if (btn.dataset.tab === 'search') { $('#search-panel').classList.remove('hidden'); $('#search-input').focus(); }

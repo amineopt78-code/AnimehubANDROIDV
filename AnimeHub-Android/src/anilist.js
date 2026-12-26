@@ -145,6 +145,24 @@ export async function fetchAnime(anilistId, { signal } = {}) {
   return data?.Media ? toAnime(data.Media) : null;
 }
 
+/** قوائم الرئيسية (الأكثر شهرة أو الأعلى تقييماً). تُحفظ 12 ساعة، وعند الانقطاع نعرض آخر نسخة. */
+export async function browseAniList(sort, { signal } = {}) {
+  if (!['POPULARITY_DESC', 'SCORE_DESC'].includes(sort)) throw new Error('ترتيب غير معروف');
+  const key = 'animehub:browse:' + sort;
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(key)); } catch {}
+  if (saved?.list?.length && Date.now() - saved.at < 12 * 3600000) return saved.list;
+  try {
+    const data = await graphql(`query ($sort: [MediaSort]) { Page(perPage: 15) { media(sort: $sort, type: ANIME, isAdult: false) { ${FIELDS} } } }`, { sort: [sort] }, signal);
+    const list = (data?.Page?.media || []).map(toAnime);
+    if (list.length) try { localStorage.setItem(key, JSON.stringify({ at: Date.now(), list })); } catch {}
+    return list;
+  } catch (error) {
+    if (saved?.list?.length) return saved.list;
+    throw error;
+  }
+}
+
 /** يستبدل نتيجة AniList بالأنمي المحلي المطابق حتى لا يتكرر. */
 export function preferLocal(results, library) {
   const index = library.map(local => ({

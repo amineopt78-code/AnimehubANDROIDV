@@ -108,3 +108,15 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 
 /* الأزرار توسّط محتواها عمودياً: نثبّت كل البطاقات من الأعلى. */
 .anime-card{display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;align-self:start}
+
+/* صفوف الرئيسية */
+.poster-row{margin-bottom:22px}.poster-row h2{font-size:18px;margin:0 0 10px}
+.row-list{display:flex;gap:11px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:5px}
+.row-card{flex:0 0 112px;display:flex;flex-direction:column;justify-content:flex-start;gap:3px;border:0;padding:0;background:none;color:inherit;text-align:right;scroll-snap-align:start}
+.row-card img,.row-card .poster-placeholder{width:112px;height:158px;object-fit:cover;border-radius:13px;background:var(--ah-surface)}
+.row-card span{font-size:11px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.row-card small{font-size:10px;color:#f5c542}
+/* شريط المشغل */
+.player-bar{display:flex;gap:8px;margin-top:10px}
+.player-bar button,.player-bar select{flex:1;min-height:42px;border:1px solid var(--ah-line);border-radius:12px;background:var(--ah-surface);color:#fff;font:inherit;font-size:13px;font-weight:700;text-align:center}
+.player-bar #skip-intro{flex:2;background:var(--ah-accent-2);border-color:transparent}
+.video-stage{box-shadow:0 12px 32px #0009}
