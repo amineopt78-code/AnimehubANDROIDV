@@ -9,6 +9,14 @@ export function headersFor(referer) {
   try { return { Referer: referer, Origin: new URL(referer).origin }; } catch { return {}; }
 }
 
+// حلقة مباشرة: أسرع بكثير من Uint8Array.from مع دالة، ومقاطع الفيديو بالميغابايتات.
+export function decodeBase64(text) {
+  const binary = atob(String(text).replace(/\s/g, ''));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes.buffer;
+}
+
 export function createNativeLoader(http, referer) {
   return class NativeLoader {
     constructor() { this.stats = newStats(); this.context = null; this.cancelled = false; }
@@ -38,7 +46,7 @@ export function createNativeLoader(http, referer) {
           return;
         }
         let data = response.data;
-        if (binary) data = Uint8Array.from(atob(String(data).replace(/\s/g, '')), c => c.charCodeAt(0)).buffer;
+        if (binary) data = decodeBase64(data);
         else if (typeof data !== 'string') data = JSON.stringify(data);
         stats.loaded = stats.total = binary ? data.byteLength : data.length;
         stats.loading.end = performance.now();

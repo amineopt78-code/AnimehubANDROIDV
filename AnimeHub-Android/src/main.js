@@ -435,12 +435,12 @@ function playEpisode(a, number) {
     if (!wanted) return;
     const best = usable.reduce((a, b) => Math.abs(b.height - wanted) < Math.abs(a.height - wanted) ? b : a);
     qualitySelect.value = String(best.index);
-    state.hls.currentLevel = best.index;
+    state.hls.nextLevel = best.index;
   }
   qualitySelect.addEventListener('change', () => {
     if (!state.hls) return;
     const index = Number(qualitySelect.value);
-    state.hls.currentLevel = index;
+    state.hls.nextLevel = index;
     try { localStorage.setItem('animehub:quality', String(index < 0 ? 0 : state.hls.levels[index].height)); } catch {}
   });
 
@@ -452,7 +452,8 @@ function playEpisode(a, number) {
     showQualities([]);
     if (resumeAt > 0) video.addEventListener('loadedmetadata', () => { video.currentTime = resumeAt; }, { once: true });
     if (source.includes('.m3u8') && Hls.isSupported()) {
-      const hls = new Hls(Capacitor.isNativePlatform() ? { loader: createNativeLoader(CapacitorHttp, referer) } : {});
+      // مخزن مسبق أكبر حتى لا يتقطع العرض على الشبكات المتذبذبة.
+      const hls = new Hls({ maxBufferLength: 60, ...(Capacitor.isNativePlatform() ? { loader: createNativeLoader(CapacitorHttp, referer) } : {}) });
       let networkRetries = 0;
       let mediaRecovered = false;
       hls.on(Hls.Events.ERROR, (_, data) => {

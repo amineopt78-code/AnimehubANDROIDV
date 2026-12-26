@@ -39,6 +39,9 @@ async function readBody(req, maxBytes = 65536) {
   try { return JSON.parse(raw.toString('utf8') || '{}') || {}; } catch { throw fail(400, 'JSON غير صالح'); }
 }
 
+// مسافات أو علامات تنصيص ملصقة مع المفتاح تسبب HTTP 401.
+const cleanKey = value => String(value || '').trim().replace(/^["']+|["']+$/g, '');
+
 export function createApp({ store, queue, adminToken = '', subdlApiKey = '', episodesOf = listEpisodes, catalog = createCatalog(store), orchestrator = null, supervisor = null, monitor = createMonitor(), maxActive = 64, animeInfo = fetchAnime, sources = SOURCES }) {
   const library = createLibrary(store, { animeInfo });
   const { data } = store;
@@ -297,7 +300,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     canRestartNow: () => !queue?.discovering()
   });
   queue = createQueue(store, {
-    subdlApiKey: env.SUBDL_API_KEY,
+    subdlApiKey: cleanKey(env.SUBDL_API_KEY),
     concurrency: Math.min(3, Math.max(1, Number(env.QUEUE_CONCURRENCY) || 1)),
     delayMs: Number(env.QUEUE_DELAY_MS) || 5000,
     translate: orchestrator.translate,
@@ -306,7 +309,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   });
   const port = Number(env.PORT) || 4002;
   const host = env.HOST || '127.0.0.1';
-  createApp({ store, queue, orchestrator, supervisor, monitor, adminToken: env.ADMIN_TOKEN || '', subdlApiKey: env.SUBDL_API_KEY || '' }).listen(port, host, async () => {
+  createApp({ store, queue, orchestrator, supervisor, monitor, adminToken: env.ADMIN_TOKEN || '', subdlApiKey: cleanKey(env.SUBDL_API_KEY) }).listen(port, host, async () => {
     console.log(`AnimeHub translation server: http://${host}:${port}/admin`);
     if (!env.ADMIN_TOKEN) console.log('تنبيه: ADMIN_TOKEN غير مضبوط، لوحة الإدارة معطلة');
     for (const engine of orchestrator.status()) console.log(`${engine.label}: ${engine.configured ? 'مضبوط' : 'غير مضبوط'}`);
