@@ -136,7 +136,7 @@ export function createApp({ store, queue, adminToken = '', subdlApiKey = '', epi
       const episode = episodeNumber(body.episode);
       if (episode < 1) throw fail(400, 'رقم الحلقة يجب أن يكون أكبر من صفر');
       const fileName = String(body.fileName || '').slice(0, 240);
-      if (!/\\.(ass|ssa|srt|vtt)$/i.test(fileName)) throw fail(400, 'الصيغ المدعومة: ASS وSSA وSRT وVTT');
+      if (!/\.(ass|ssa|srt|vtt)$/i.test(fileName)) throw fail(400, 'الصيغ المدعومة: ASS وSSA وSRT وVTT');
       const encoded = String(body.contentBase64 || '');
       if (!encoded || encoded.length > 11 * 1024 * 1024 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) throw fail(400, 'محتوى الملف غير صالح أو كبير جداً');
       const bytes = Buffer.from(encoded, 'base64');
@@ -146,8 +146,8 @@ export function createApp({ store, queue, adminToken = '', subdlApiKey = '', epi
       let parsed;
       try { parsed = parseCues(content); } catch (error) { throw fail(400, error.message); }
       if (!parsed.cues.length) throw fail(400, 'ملف الترجمة لا يحتوي على أسطر قابلة للقراءة');
-      const arabicCues = parsed.cues.filter(cue => /[\\u0600-\\u06ff]/.test(cue.text)).length;
-      const arabicChars = (parsed.cues.map(cue => cue.text).join(' ').match(/[\\u0600-\\u06ff]/g) || []).length;
+      const arabicCues = parsed.cues.filter(cue => /[\u0600-\u06ff]/.test(cue.text)).length;
+      const arabicChars = (parsed.cues.map(cue => cue.text).join(' ').match(/[\u0600-\u06ff]/g) || []).length;
       if (arabicChars < 5 || arabicCues < Math.max(1, Math.ceil(parsed.cues.length * 0.1))) throw fail(400, 'لم يتم التأكد من أن الملف يحتوي على ترجمة عربية');
       const key = jobKey(anilistId, episode);
       if (store.hasTranslation(key) && body.replace !== true) return { added: false, skipped: true, reason: 'توجد ترجمة محفوظة لهذه الحلقة', episode };
