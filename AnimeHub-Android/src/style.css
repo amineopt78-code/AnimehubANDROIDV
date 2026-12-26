@@ -88,3 +88,20 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 @media(hover:none){.anime-card:hover .poster-wrap{transform:none}}
 @media(min-width:600px){#app{padding-bottom:100px}.anime-grid{gap:22px 16px}.hero{margin-top:20px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{transition:none!important;animation:none!important}}
+
+/* واجهة المشاهدة */
+.hero{min-height:270px}
+.hero:before{inset:0;width:auto;height:auto;border:0;border-radius:0;box-shadow:none;background:linear-gradient(0deg,#0d0a16 4%,#0d0a1666 55%,#0d0a1622),var(--hero-art,none) center 20%/cover}
+.hero:after{content:none}
+.continue{margin-bottom:24px}.continue h2{font-size:18px;margin:0 0 10px}
+.continue-list{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:4px}
+.continue-card{position:relative;flex:0 0 210px;display:flex;gap:10px;align-items:center;padding:8px;overflow:hidden;scroll-snap-align:start;border:1px solid var(--ah-line);border-radius:12px;background:var(--ah-surface);color:inherit;text-align:right}
+.continue-card img{width:46px;height:62px;object-fit:cover;border-radius:7px}
+.continue-card span{min-width:0;font-size:12px;font-weight:800}.continue-card small{display:block;color:#a9a1b7;font-weight:500}
+.continue-card i{position:absolute;bottom:0;right:0;height:3px;background:var(--ah-accent)}
+.genres{display:flex;gap:7px;overflow-x:auto;margin-bottom:14px;padding-bottom:3px}
+.chip{flex:none;border:1px solid var(--ah-line);border-radius:99px;background:var(--ah-surface);color:#cfc8dd;padding:5px 13px;font-size:11px}
+.chip.active{background:var(--ah-accent-2);color:#fff;border-color:transparent}
+.episode-btn.watched{opacity:.6}.episode-btn.last{border-color:var(--ah-accent);opacity:1}
+.episode-nav{display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-size:13px}
+#player-area{scroll-margin-top:10px}

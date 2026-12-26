@@ -15,6 +15,7 @@ import { getApiKey, setApiKey, translateSubtitle } from './translate.js';
 import { readSubtitle, saveSubtitle, deleteSubtitle } from './cache.js';
 import { resolveStored, centralTrack, isEmbeddedArabic } from './central-subtitle.js';
 import { fetchLibrary } from './library.js';
+import { saveProgress, episodeState, readHistory, recentlyWatched } from './watch.js';
 
 // روابط المكتبة من شبكة AniZone، وخوادمها قد تشترط هذا الـReferer.
 const DEFAULT_REFERER = 'https://anizone.to/';
@@ -35,7 +36,10 @@ async function loadLibrary() {
     state.anime = data;
     state.filtered = data;
     renderGrid();
+    renderGenres();
+    renderHome();
     const featured = data.find(a => a.poster) || data[0];
+    if (featured?.poster) $('#hero').style.setProperty('--hero-art', `url("${encodeURI(posterOf(featured))}")`);
     if (featured) {
       $('#hero-title').textContent = featured.title || 'اكتشف أنميك القادم';
       $('#hero-desc').textContent = featured.story || 'اكتشف عالم الأنمي.';
@@ -47,6 +51,35 @@ async function loadLibrary() {
   }
 }
 
+const findAnime = id => state.anime.find(x => String(x.id) === String(id)) || state.external.get(String(id));
+const genresOf = a => String(a.genres || '').split(/[،,|]/).map(v => v.trim()).filter(Boolean);
+function renderHome() {
+  const recent = recentlyWatched().map(item => ({ ...item, anime: findAnime(item.id) })).filter(item => item.anime);
+  $('#continue').classList.toggle('hidden', !recent.length);
+  $('#continue-list').innerHTML = recent.map(item => `
+    <button class="continue-card" data-id="${escapeHtml(item.id)}" data-episode="${escapeHtml(item.episode)}">
+      ${posterOf(item.anime) ? `<img src="${escapeHtml(posterOf(item.anime))}" loading="lazy" alt="">` : ''}
+      <span>${escapeHtml(item.anime.title || '')}<small>الحلقة ${escapeHtml(item.episode)}</small></span>
+      <i style="width:${Math.round((item.done ? 1 : item.ratio || 0) * 100)}%"></i>
+    </button>`).join('');
+  document.querySelectorAll('.continue-card').forEach(card => card.addEventListener('click', () => {
+    openAnime(card.dataset.id);
+    const a = findAnime(card.dataset.id);
+    if (a) playEpisode(a, card.dataset.episode);
+  }));
+}
+function renderGenres() {
+  const counts = new Map();
+  for (const a of state.anime) for (const g of genresOf(a)) counts.set(g, (counts.get(g) || 0) + 1);
+  const top = [...counts].sort((x, y) => y[1] - x[1]).slice(0, 12).map(([g]) => g);
+  $('#genres').innerHTML = top.length ? ['الكل', ...top].map((g, i) => `<button class="chip${i ? '' : ' active'}" data-genre="${i ? escapeHtml(g) : ''}">${escapeHtml(g)}</button>`).join('') : '';
+  document.querySelectorAll('.chip').forEach(chip => chip.addEventListener('click', () => {
+    cancelRemoteSearch();
+    document.querySelectorAll('.chip').forEach(x => x.classList.toggle('active', x === chip));
+    state.filtered = chip.dataset.genre ? state.anime.filter(a => genresOf(a).includes(chip.dataset.genre)) : state.anime;
+    renderGrid();
+  }));
+}
 function renderGrid() {
   const list = state.filtered;
   $('#count').textContent = `${list.length} أنمي`;
@@ -80,20 +113,26 @@ function openAnime(id) {
       <div class="detail-meta">${escapeHtml(a.genres || '')}</div>
       ${a.external ? '<div class="muted">من AniList</div>' : ''}<button id="save-toggle" class="secondary-btn">${state.saved.has(a.id) ? 'إزالة من مكتبتي' : 'أضف إلى مكتبتي'}</button></div>
     </div>
+    <div id="player-area"></div>
     <h3 class="episode-heading">الحلقات <small id="episode-count"></small></h3>
     <p id="episode-note" class="muted"></p>
     <ul id="anime-providers" class="provider-status"></ul>
-    <div class="episode-list"></div>
-    <div id="player-area"></div>`;
+    <div class="episode-list"></div>`;
   if (a.external) saveRecord(a);
   $('#save-toggle').onclick = () => toggleSaved(a.id);
+  if ($('#modal').classList.contains('hidden')) history.pushState({ modal: true }, '');
   $('#modal').classList.remove('hidden');
   if (local.length) renderEpisodes(a, local);
   else loadProviderEpisodes(a);
 }
 function renderEpisodes(a, numbers) {
   $('#episode-count').textContent = numbers.length;
-  $('.episode-list').innerHTML = numbers.map(n => `<button class="episode-btn" data-episode="${escapeHtml(n)}">الحلقة ${escapeHtml(n)} <span>▶</span></button>`).join('');
+  state.numbers = numbers.map(String);
+  const last = readHistory()[a.id]?.episode;
+  $('.episode-list').innerHTML = numbers.map(n => {
+    const seen = episodeState(a.id, n);
+    return `<button class="episode-btn${seen?.done ? ' watched' : ''}${String(n) === last ? ' last' : ''}" data-episode="${escapeHtml(n)}">الحلقة ${escapeHtml(n)} <span>${seen?.done ? '✓' : '▶'}</span></button>`;
+  }).join('');
   document.querySelectorAll('.episode-btn').forEach(btn => btn.addEventListener('click', () => playEpisode(a, btn.dataset.episode)));
 }
 async function loadProviderEpisodes(a) {
@@ -149,6 +188,7 @@ async function loadProviderEpisodes(a) {
 function toggleSaved(id) {
   state.saved.has(id) ? state.saved.delete(id) : state.saved.add(id);
   localStorage.setItem('animehub:saved', JSON.stringify([...state.saved]));
+  if ($('.nav-item[data-tab="saved"]').classList.contains('active') && !state.saved.has(id)) state.filtered = state.filtered.filter(a => a.id !== id);
   renderGrid();
   if (state.activeAnime?.id === id) $('#save-toggle').textContent = state.saved.has(id) ? 'إزالة من مكتبتي' : 'أضف إلى مكتبتي';
   toast(state.saved.has(id) ? 'أضيف إلى مكتبتك' : 'أزيل من مكتبتك');
@@ -193,10 +233,28 @@ function playEpisode(a, number) {
         <button id="discover-retry" class="secondary-btn hidden">إعادة البحث</button>
       </div>
       <ul id="provider-status" class="provider-status"></ul>
-      <p class="muted">الحلقة ${escapeHtml(number)}</p>
+      <div class="episode-nav"><button id="prev-episode" class="secondary-btn">الحلقة السابقة</button><strong>الحلقة ${escapeHtml(number)}</strong><button id="next-episode" class="secondary-btn">الحلقة التالية</button></div>
     </div>`;
   const video = $('#video');
   const stage = video.parentElement;
+  const numbers = state.numbers || [];
+  const at = numbers.indexOf(String(number));
+  for (const [id, step] of [['#prev-episode', -1], ['#next-episode', 1]]) {
+    const target = at < 0 ? undefined : numbers[at + step];
+    $(id).disabled = target === undefined;
+    $(id).onclick = () => playEpisode(a, target);
+  }
+  const resume = episodeState(a.id, number)?.time || 0;
+  saveProgress(a.id, number, resume);
+  document.querySelectorAll('.episode-btn').forEach(btn => btn.classList.toggle('last', btn.dataset.episode === String(number)));
+  video.addEventListener('loadedmetadata', () => { if (resume > 10 && video.currentTime < 1) video.currentTime = resume; }, { once: true });
+  let savedAt = 0;
+  const remember = () => { if (video.currentTime > 0) saveProgress(a.id, number, video.currentTime, video.duration || 0); };
+  video.addEventListener('timeupdate', () => { if (Date.now() - savedAt > 5000) { savedAt = Date.now(); remember(); } });
+  video.addEventListener('pause', remember);
+  video.addEventListener('ended', () => { remember(); if ($('#video') === video && at >= 0 && numbers[at + 1] !== undefined) playEpisode(a, numbers[at + 1]); });
+  state.remember = remember;
+  $('#player-area').scrollIntoView({ block: 'start' });
   const select = $('#subtitle-select');
   const sourceSelect = $('#source-select');
   const enabled = $('#subtitle-enabled');
@@ -222,6 +280,7 @@ function playEpisode(a, number) {
   let arabicAttempt = null;
   let subdlMessage = '';
   let embedded = false;
+  let searched = false;
 
   const alive = () => $('#video') === video;
   const cacheKey = `${a.id}:${number}`;
@@ -354,6 +413,7 @@ function playEpisode(a, number) {
       return;
     }
     currentUrl = '';
+    if (!searched) { discover(true); return; }
     errorBox.querySelector('span').textContent = message;
     errorBox.classList.remove('hidden');
   }
@@ -466,7 +526,12 @@ function playEpisode(a, number) {
     for (let index = 0; index < tracks.length && !userPicked && alive(); index += 1) {
       if (!isArabicTrack(tracks[index])) continue;
       select.value = String(index);
-      try { await useTrack(tracks[index]); return; }
+      try {
+        await useTrack(tracks[index]);
+        const track = tracks[index];
+        fetchSubtitle(track).then(content => saveSubtitle(cacheKey, { ...track, url: undefined, content, label: 'العربية', language: 'ar' })).catch(() => {});
+        return;
+      }
       catch (error) { status.textContent = error.message; }
     }
     arabicLoaded = false;
@@ -500,7 +565,7 @@ function playEpisode(a, number) {
     }
   }
 
-  async function discover() {
+  async function discover(forceSearch = false) {
     state.discovery?.abort();
     const controller = new AbortController();
     state.discovery = controller;
@@ -529,6 +594,12 @@ function playEpisode(a, number) {
         dropCache: () => deleteSubtitle(cacheKey),
         lookup: async have => {
           if (!anilistId) return { status: 'offline' };
+          // ترجمة محفوظة من SubDL أو Gemini: نسأل المكتبة مرة في اليوم على الأكثر.
+          if (!have && await readSubtitle(cacheKey)) {
+            const checkKey = 'animehub:checked:' + cacheKey;
+            if (Date.now() - Number(localStorage.getItem(checkKey) || 0) < 86400000) return { status: 'offline' };
+            localStorage.setItem(checkKey, String(Date.now()));
+          }
           const result = await centralTranslation(anilistId, number, controller.signal, have);
           return result.status === 'found' ? { status: 'found', track: centralTrack(result.data) } : result;
         }
@@ -549,6 +620,13 @@ function playEpisode(a, number) {
         }
       }
       if (!alive() || controller.signal.aborted) return;
+      // الترجمة موجودة والفيديو من المكتبة: لا حاجة لأي بحث. زر السيرفرات يبحث عند الطلب.
+      if (arabicLoaded && url && !forceSearch) {
+        retry.textContent = 'بحث عن سيرفرات أخرى';
+        retry.classList.remove('hidden');
+        return;
+      }
+      searched = true;
       // المزودات أولاً. فشلها لا يمنع SubDL، وبطؤها لا يؤخره أكثر من ثماني ثوان.
       const providers = discoverSources(a, number, {
         signal: controller.signal,
@@ -596,7 +674,7 @@ function playEpisode(a, number) {
       retry.classList.remove('hidden');
     }
   }
-  retry.addEventListener('click', discover);
+  retry.addEventListener('click', () => discover(true));
 
   async function showRequest(signal) {
     if (!anilistId) return;
@@ -629,6 +707,8 @@ function playEpisode(a, number) {
   discover();
 }
 function destroyPlayer() {
+  state.remember?.();
+  state.remember = null;
   state.stopPlayer?.();
   state.discovery?.abort();
   state.discovery = null;
@@ -639,7 +719,14 @@ function destroyPlayer() {
 let toastTimer = 0;
 function toast(msg) { const el=$('#toast'); el.textContent=msg; el.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.classList.add('hidden'),2200); }
 
-$('#modal-close').onclick = () => { destroyPlayer(); state.listing?.abort(); $('#modal').classList.add('hidden'); $('#modal-body').innerHTML=''; };
+function closeModal() {
+  if ($('#modal').classList.contains('hidden')) return;
+  destroyPlayer(); state.listing?.abort(); $('#modal').classList.add('hidden'); $('#modal-body').innerHTML = '';
+  renderHome();
+}
+// زر الرجوع في Android يغلق صفحة الأنمي بدلاً من التطبيق.
+window.addEventListener('popstate', closeModal);
+$('#modal-close').onclick = () => { if (history.state?.modal) history.back(); else closeModal(); };
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') $('#modal-close').click(); });
 $('#search-toggle').onclick = () => { $('#search-panel').classList.toggle('hidden'); $('#search-input').focus(); };
 $('#search-input').addEventListener('input', e => {
