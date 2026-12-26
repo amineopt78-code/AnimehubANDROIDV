@@ -724,7 +724,8 @@ function playEpisode(a, number) {
       if (!arabicLoaded && !userPicked) {
         status.textContent = 'جارٍ البحث عن ترجمة عربية في SubDL...';
         const outcome = await applySubDL({
-          query: subdlQuery(a, number),
+          // معرف AniList يتيح للخادم البحث في الكاش المركزي وحفظ النتيجة للجميع.
+          query: { ...subdlQuery(a, number), ...(anilistId ? { anilistId } : {}) },
           search: query => searchSubDL(query, controller.signal),
           cancelled: () => !alive() || controller.signal.aborted,
           canSelect: () => !arabicLoaded && !userPicked,

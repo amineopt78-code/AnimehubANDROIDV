@@ -1,1 +1,1 @@
-{ "name": "animehub-translation-server", "private": true, "type": "module", "scripts": { "start": "node server.js" } }
+{ "name": "animehub-translation-server", "private": true, "type": "module", "scripts": { "start": "node server.js" }, "optionalDependencies": { "firebase-admin": "^13.10.0" }, "overrides": { "@firebase/util": "1.15.3" } }

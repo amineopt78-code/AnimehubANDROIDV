@@ -13,9 +13,10 @@ import { createSupervisor } from './supervisor.js';
 import { createMonitor, redact } from './monitor.js';
 import { fetchSubDLSubtitle } from './subdl.js';
 import { fetchAnime } from '../AnimeHub-Android/src/anilist.js';
-import { createLibrary, contentHash } from './library.js';
+import { createLibrary, contentHash, inspectSubtitle } from './library.js';
 import { SOURCES } from './sources/index.js';
 import { LIMITS } from './zip.js';
+import { connectFirebase, withCloud } from './cloud.js';
 
 const MAX_REQUESTS = 3000;
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -42,10 +43,43 @@ async function readBody(req, maxBytes = 65536) {
 // مسافات أو علامات تنصيص ملصقة مع المفتاح تسبب HTTP 401.
 const cleanKey = value => String(value || '').trim().replace(/^["']+|["']+$/g, '');
 
-export function createApp({ store, queue, adminToken = '', subdlApiKey = '', episodesOf = listEpisodes, catalog = createCatalog(store), orchestrator = null, supervisor = null, monitor = createMonitor(), maxActive = 64, animeInfo = fetchAnime, sources = SOURCES }) {
+export function createApp({ store, queue, adminToken = '', subdlApiKey = '', episodesOf = listEpisodes, catalog = createCatalog(store), orchestrator = null, supervisor = null, monitor = createMonitor(), maxActive = 64, animeInfo = fetchAnime, sources = SOURCES, subdlPerMinute = 60 }) {
   const library = createLibrary(store, { animeInfo });
   const { data } = store;
   const subdlCache = new Map();
+  const subdlRunning = new Map();
+  const hits = new Map();
+
+  function throttle(client) {
+    const minute = Math.floor(Date.now() / 60000);
+    const entry = hits.get(client);
+    if (entry?.minute !== minute) {
+      if (hits.size >= 5000) hits.clear();
+      hits.set(client, { minute, count: 1 });
+    } else if (++entry.count > subdlPerMinute) throw fail(429, 'طلبات كثيرة، حاول بعد دقيقة');
+  }
+
+  // الأسماء تأتي من AniList لا من العميل، حتى لا يحقن أحد ترجمة أنمي آخر في الكاش المشترك.
+  async function searchSubDL({ anilistId, title, titles, year, episode }) {
+    const signal = AbortSignal.timeout(50000);
+    const info = anilistId ? await animeInfo(anilistId).catch(() => null) : null;
+    if (info) {
+      try {
+        const found = await fetchSubDLSubtitle(info.title, episode, { apiKey: subdlApiKey, titles: info.names || [], year: Number(info.year) || 0, signal });
+        const total = Number(info.episodes) || 0;
+        if (Number.isInteger(episode) && (!total || episode <= total)) {
+          try {
+            inspectSubtitle(Buffer.from(found.content));
+            const key = jobKey(anilistId, episode);
+            if (!store.hasTranslation(key)) store.putTranslation(key, { ...found, origin: 'provider', provider: 'SubDL', title: info.title });
+          } catch (error) { monitor.log('server', 'لم تُحفظ ترجمة SubDL: ' + error.message); }
+        }
+        return found;
+      } catch (error) { if (error.status !== 404) throw error; }
+    }
+    // أسماء التطبيق احتياطاً: تُعرض للمستخدم ولا تُنشر في الكاش المشترك.
+    return fetchSubDLSubtitle(title, episode, { apiKey: subdlApiKey, titles, year, signal });
+  }
   const page = readFileSync(fileURLToPath(new URL('./admin.html', import.meta.url)));
 
   function authorize(req) {
@@ -71,27 +105,49 @@ export function createApp({ store, queue, adminToken = '', subdlApiKey = '', epi
       return record;
     }
     if (req.method === 'GET' && resource === 'translations') {
-      const found = store.getTranslation(jobKey(positive(a), episodeNumber(b)));
+      const key = jobKey(positive(a), episodeNumber(b));
+      const have = url.searchParams.get('have') || '';
+      const remote = await store.pull?.(key, have);
+      if (remote?.unchanged) return { unchanged: true, version: remote.checksum, origin: remote.origin };
+      const found = store.getTranslation(key);
+      // 503 لا 404 عند تعطل السحابة، حتى لا يحذف التطبيق نسخته المحفوظة.
+      if (!found && remote?.unavailable) throw fail(503, 'الكاش السحابي غير متاح مؤقتاً');
       if (!found) throw fail(404, 'لا توجد ترجمة');
       // التطبيق يرسل نسخة الكاش؛ إن لم تتغير لا نعيد إرسال المحتوى.
       const version = found.sha256 || contentHash(found.content);
-      if (url.searchParams.get('have') === version) return { unchanged: true, version, origin: found.origin };
+      if (have === version) return { unchanged: true, version, origin: found.origin };
       return { ...found, version };
     }
     // بحث مباشر عن ترجمة عربية جاهزة، مع إبقاء مفتاح SubDL على الخادم.
     if (req.method === 'POST' && resource === 'subdl') {
-      if (!subdlApiKey) throw fail(503, 'مفتاح SubDL غير مضبوط على الخادم');
       const body = await readBody(req);
       const title = String(body.title || '').trim().slice(0, 160);
       if (!title) throw fail(400, 'اسم الأنمي مطلوب');
       const episode = episodeNumber(body.episode);
       const titles = (Array.isArray(body.titles) ? body.titles : []).slice(0, 20).map(v => String(v).slice(0, 160));
       const year = Number(String(body.year || '').match(/\d{4}/)?.[0]) || 0;
+      const anilistId = body.anilistId === undefined ? 0 : positive(body.anilistId);
+      // الكاش المركزي أولاً: لا نتصل بـ SubDL لحلقة محفوظة.
+      if (anilistId) {
+        const id = jobKey(anilistId, episode);
+        await store.pull?.(id);
+        const stored = store.getTranslation(id);
+        if (stored) return { content: stored.content, format: stored.format, origin: stored.origin, provider: stored.provider || 'SubDL' };
+      }
+      if (!subdlApiKey) throw fail(503, 'مفتاح SubDL غير مضبوط على الخادم');
       // الكاش يحفظ حصة SubDL اليومية، ولا نحفظ فيه إلا الملفات التي نجحت.
-      const key = JSON.stringify([title, titles, episode, year]);
+      const key = JSON.stringify([anilistId, title, titles, episode, year]);
       let found = subdlCache.get(key);
       if (!found) {
-        found = await fetchSubDLSubtitle(title, episode, { apiKey: subdlApiKey, titles, year, signal: AbortSignal.timeout(50000) });
+        let running = subdlRunning.get(key);
+        if (!running) {
+          throttle(req.socket.remoteAddress);
+          running = searchSubDL({ anilistId, title, titles, year, episode }).finally(() => subdlRunning.delete(key));
+          subdlRunning.set(key, running);
+        }
+        found = await running;
+        // مع معرف AniList يكفي المخزن، ولا نبقي نسخة قد يحذفها المدير في الذاكرة.
+        if (anilistId && store.hasTranslation(jobKey(anilistId, episode))) return { ...found, origin: 'provider', provider: 'SubDL' };
         if (subdlCache.size >= 100) subdlCache.delete(subdlCache.keys().next().value);
         subdlCache.set(key, found);
       }
@@ -142,6 +198,37 @@ export function createApp({ store, queue, adminToken = '', subdlApiKey = '', epi
         engines: orchestrator?.status() || [], settings: orchestrator?.settings() || null,
         queue: { paused: data.paused, pausedReason: data.pausedReason, ...queue.counts?.() }
       };
+    }
+    if (a === 'cloud') {
+      const cloud = store.cloud;
+      const pending = Object.keys(data.cloudPending || {}).length;
+      if (req.method === 'GET') {
+        if (!cloud) return { enabled: false, pending, items: [] };
+        try {
+          if (b === 'stats') return { enabled: true, pending, ...await cloud.stats() };
+          const id = url.searchParams.get('anilistId');
+          const episode = url.searchParams.get('episode');
+          return { enabled: true, pending, items: await cloud.list({ anilistId: id ? positive(id) : 0, episode: episode ? episodeNumber(episode) : undefined }) };
+        } catch (error) {
+          if (error.status === 400) throw error;
+          monitor.log('cloud', error.message);
+          throw fail(502, 'تعذر الاتصال بـ Firebase');
+        }
+      }
+      if (!cloud) throw fail(503, 'Firebase غير مضبوط على الخادم');
+      if (b === 'sync') { store.syncAll(); store.retryPending(); return { queued: Object.keys(data.cloudPending).length }; }
+      if (b === 'delete') {
+        const body = await readBody(req);
+        const anilistId = positive(body.anilistId);
+        const episode = episodeNumber(body.episode);
+        const key = jobKey(anilistId, episode);
+        if (store.hasTranslation(key)) library.remove(anilistId, episode);
+        else store.deleteTranslation(key);
+        subdlCache.clear();
+        await store.idle(key);
+        return { ok: true, pending: Boolean(data.cloudPending[key]) };
+      }
+      throw fail(404, 'غير موجود');
     }
     if (req.method === 'GET' && a === 'sources') return { sources: sources.map(({ fetchRange, ...info }) => info) };
     if (req.method === 'GET' && a === 'library') {
@@ -281,8 +368,18 @@ export function createApp({ store, queue, adminToken = '', subdlApiKey = '', epi
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const env = process.env;
   const dataDir = env.DATA_DIR || fileURLToPath(new URL('./data', import.meta.url));
-  const store = createStore(dataDir);
+  let store = createStore(dataDir);
   const monitor = createMonitor();
+  let cloudState = 'غير مضبوط (الترجمات على هذا الجهاز فقط)';
+  try {
+    const cloud = await connectFirebase(env, { log: monitor.log });
+    if (cloud) {
+      store = withCloud(store, cloud, { log: monitor.log });
+      cloudState = 'مضبوط (لم يُختبر الاتصال بعد)';
+      store.retryPending();
+      setInterval(() => store.retryPending(), 60000).unref();
+    }
+  } catch (error) { cloudState = 'تعذرت التهيئة: ' + error.message; }
   const orchestrator = createOrchestrator([
     geminiEngine({ apiKey: env.GEMINI_API_KEY, fast: env.TRANSLATE_MODE === 'fast' }),
     deeplEngine({ apiKey: env.DEEPL_API_KEY }),
@@ -309,11 +406,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   });
   const port = Number(env.PORT) || 4002;
   const host = env.HOST || '127.0.0.1';
-  createApp({ store, queue, orchestrator, supervisor, monitor, adminToken: env.ADMIN_TOKEN || '', subdlApiKey: cleanKey(env.SUBDL_API_KEY) }).listen(port, host, async () => {
+  createApp({ store, queue, orchestrator, supervisor, monitor, adminToken: env.ADMIN_TOKEN || '', subdlApiKey: cleanKey(env.SUBDL_API_KEY), subdlPerMinute: Number(env.SUBDL_PER_MINUTE) || 60 }).listen(port, host, async () => {
     console.log(`AnimeHub translation server: http://${host}:${port}/admin`);
     if (!env.ADMIN_TOKEN) console.log('تنبيه: ADMIN_TOKEN غير مضبوط، لوحة الإدارة معطلة');
     for (const engine of orchestrator.status()) console.log(`${engine.label}: ${engine.configured ? 'مضبوط' : 'غير مضبوط'}`);
     console.log('SubDL: ' + (env.SUBDL_API_KEY ? 'مضبوط' : 'غير مضبوط (اضبط SUBDL_API_KEY)'));
+    console.log('Firebase: ' + cloudState);
     console.log('وضع Gemini: ' + (env.TRANSLATE_MODE === 'fast' ? 'سريع' : 'دقيق'));
     await supervisor.boot(env.ANIVEXA_AUTOSTART !== 'false');
     console.log('Anivexa: ' + supervisor.status().state + ' ' + supervisor.status().message);

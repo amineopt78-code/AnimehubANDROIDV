@@ -70,3 +70,27 @@ ANIVEXA_DIR=$HOME/old/anivexa-original node server.js
 **لكي تصل الترجمات إلى كل المستخدمين:** شغّل الخادم على عنوان HTTPS عام، وعرّف في GitHub متغير المستودع `ANIMEHUB_SERVER_URL` بهذا العنوان ثم أعد بناء APK. من دونه يبقى العنوان الافتراضي `127.0.0.1:4002` (هاتف Termux نفسه فقط).
 
 المصادر في `server/sources/` (ملف لكل مصدر). Mirai وAnime-Arab-Sub يدويان، وConan-Arabic آلي بعد تأكيد حق إعادة التوزيع.
+
+## الكاش السحابي (Firebase)
+
+التطبيق ← الخادم ← (المخزن المحلي ثم Firebase ثم المصادر). بدون الإعداد يعمل الخادم كما كان.
+
+- الفهرس: Firestore، مجموعة `subtitles`، مستند لكل حلقة `{anilistId}_{episode}_ar`.
+- الملفات: Storage في `subtitles/{anilistId}/{episode}/ar/{sha256}.ass|srt`.
+- ما رفعه المدير لا تستبدله ترجمة آلية أو مجلوبة من مزود.
+
+الإعداد:
+
+1. أنشئ مشروع Firebase، وفعّل Firestore وStorage. Storage يتطلب خطة Blaze (اضبط تنبيه ميزانية). الحصة المجانية للـ bucket الجديد في US-CENTRAL1 وUS-EAST1 وUS-WEST1 فقط.
+2. Project settings ← Service accounts ← Generate new private key. احفظ الملف خارج مجلد المشروع.
+3. من مجلد `server`: `npm install` (مكتبة Firebase تتطلب Node 22 أو أحدث؛ تأكد بـ `npm ls firebase-admin` أنها ثُبتت)
+4. انشر القواعد من جذر المستودع: `npx firebase-tools deploy --only firestore:rules,storage --project PROJECT_ID`
+5. شغّل:
+
+```
+GOOGLE_APPLICATION_CREDENTIALS=$HOME/keys/animehub.json FIREBASE_STORAGE_BUCKET=PROJECT_ID.firebasestorage.app node server.js
+```
+
+`SUBDL_PER_MINUTE` (الافتراضي 60): حد عمليات البحث الجديدة لكل عنوان IP. خلف نفق HTTPS يشترك الجميع في عنوان واحد، فارفعه عند الحاجة.
+
+من لوحة الإدارة «الكاش السحابي»: عرض وبحث وحذف وإعادة رفع وإحصائيات، و«رفع المكتبة المحلية» لنقل الترجمات المحفوظة سابقاً.

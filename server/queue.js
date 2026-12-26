@@ -50,6 +50,7 @@ export function createQueue(store, {
   }
 
   async function process(key, job, signal) {
+    await store.pull?.(key); // الكاش المركزي قبل أي مصدر خارجي.
     if (store.hasTranslation(key)) return set(job, { status: 'completed', note: 'موجودة مسبقاً', error: '' });
     // لا ننتظر المزودات البطيئة: مهلة قصيرة بعد وصول أول ترجمة ثم نكمل.
     const search = new AbortController();

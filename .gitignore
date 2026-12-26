@@ -1,2 +1,6 @@
 public/libass/
 server/data/
+node_modules/
+serviceAccount*.json
+*-firebase-adminsdk-*.json
+.env

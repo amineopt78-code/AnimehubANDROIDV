@@ -96,6 +96,14 @@ select{max-width:100%}
   <input id="replace-file" type="file" accept=".ass,.ssa,.srt,.vtt" hidden>
 </section>
 <section>
+  <h2>الكاش السحابي</h2>
+  <input id="cloud-id" inputmode="numeric" placeholder="AniList ID"><input id="cloud-episode" inputmode="numeric" placeholder="الحلقة">
+  <button id="cloud-load">عرض</button><button id="cloud-stats">إحصائيات</button><button id="cloud-sync">رفع المكتبة المحلية</button>
+  <div id="cloud-state" class="muted" aria-live="polite"></div>
+  <div id="cloud-list"></div>
+  <input id="cloud-file" type="file" accept=".ass,.ssa,.srt" hidden>
+</section>
+<section>
   <h2>طلبات الترجمة</h2>
   <button id="all">تحديد المعلّقة</button><button id="approve">قبول المحدد</button><button id="reject">رفض المحدد</button>
   <div id="requests"></div>
@@ -401,6 +409,46 @@ $('lib-filter').oninput = renderLibrary;
 $('lib-refresh').onclick = action(async () => { await loadSources(); await loadLibrary(); });
 $('login').addEventListener('click', () => { setTimeout(() => loadSources().then(loadLibrary).catch(error => say(error.message)), 0); });
 if (sessionStorage.getItem('token')) setTimeout(() => loadSources().then(loadLibrary).catch(() => {}), 0);
+
+const cloudNote = r => r.enabled ? (r.pending ? 'بانتظار الرفع: ' + r.pending : '') : 'Firebase غير مضبوط على الخادم';
+async function loadCloud() {
+  const query = new URLSearchParams();
+  const id = $('cloud-id').value.trim();
+  const episode = $('cloud-episode').value.trim();
+  if (episode && !id) throw new Error('أدخل AniList ID مع رقم الحلقة');
+  if (id) query.set('anilistId', id);
+  if (episode) query.set('episode', episode);
+  const result = await api('cloud?' + query);
+  $('cloud-state').textContent = cloudNote(result);
+  $('cloud-list').replaceChildren(...result.items.map(item => {
+    const row = el('div', null, 'row');
+    row.append(el('div', `${item.title || 'AniList ' + item.animeId} (${item.animeId}) · الحلقة ${item.episodeNumber} · ${item.format.toUpperCase()} · ${item.source} · ${Math.ceil(item.size / 1024)}KB · ${new Date(item.updatedAt).toLocaleDateString('ar')}`),
+      button('إعادة رفع', async () => { cloudTarget = item; $('cloud-file').value = ''; $('cloud-file').click(); }),
+      button('حذف', async () => {
+        if (!confirm('حذف ترجمة الحلقة ' + item.episodeNumber + ' من السحابة والخادم؟')) return 'ألغي';
+        const done = await api('cloud/delete', { anilistId: item.animeId, episode: item.episodeNumber });
+        await loadCloud();
+        return done.pending ? 'سيُحذف عند عودة الاتصال' : 'حُذفت';
+      }));
+    return row;
+  }));
+  return result.items.length + ' ملف';
+}
+let cloudTarget = null;
+$('cloud-load').onclick = action(loadCloud);
+$('cloud-stats').onclick = action(async () => {
+  const s = await api('cloud/stats');
+  $('cloud-state').textContent = s.enabled
+    ? `الملفات ${s.files} · ASS ${s.ass} · SRT ${s.srt} · الحجم ${s.bytes == null ? '—' : (s.bytes / 1048576).toFixed(1) + 'MB'} · بانتظار الرفع ${s.pending}`
+    : cloudNote(s);
+});
+$('cloud-sync').onclick = action(async () => 'في طابور الرفع: ' + (await api('cloud/sync', {})).queued);
+$('cloud-file').onchange = action(async () => {
+  const file = $('cloud-file').files[0];
+  if (!file) return;
+  const result = await api('import', { anilistId: cloudTarget.animeId, episode: cloudTarget.episodeNumber, provider: cloudTarget.source, title: cloudTarget.title, fileName: file.name, replace: true, contentBase64: bytesToBase64(await file.arrayBuffer()) });
+  return result.added ? 'رُفعت، حدّث العرض بعد لحظات' : result.reason;
+});
 
 $('save-keys').onclick = action(async () => {
   const credentials = {};
