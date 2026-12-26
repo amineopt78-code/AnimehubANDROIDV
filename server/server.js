@@ -12,19 +12,21 @@ import { createOrchestrator } from './orchestrator.js';
 import { createSupervisor } from './supervisor.js';
 import { createMonitor, redact } from './monitor.js';
 import { fetchSubDLSubtitle } from './subdl.js';
+import { decodeSubtitle } from '../AnimeHub-Android/src/subtitle-format.js';
+import { parseCues } from '../AnimeHub-Android/src/translate.js';
 
 const MAX_REQUESTS = 3000;
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const positive = value => { const n = Number(value); if (!Number.isInteger(n) || n <= 0 || n > 1e8) throw fail(400, 'anilistId غير صالح'); return n; };
 const episodeNumber = value => { const n = Number(value); if (value === null || value === '' || !Number.isFinite(n) || n < 0 || n > 5000) throw fail(400, 'رقم حلقة غير صالح'); return n; };
 
-async function readBody(req) {
+async function readBody(req, maxBytes = 65536) {
   const chunks = [];
   let size = 0;
   // نجمع البايتات ثم نفك الترميز مرة واحدة حتى لا ينقسم الحرف العربي بين حزمتين.
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > 65536) throw fail(413, 'طلب كبير');
+    if (size > maxBytes) throw fail(413, 'طلب كبير');
     chunks.push(chunk);
   }
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') || {}; } catch { throw fail(400, 'JSON غير صالح'); }
@@ -128,7 +130,34 @@ export function createApp({ store, queue, adminToken = '', subdlApiKey = '', epi
       };
     }
     if (req.method !== 'POST') throw fail(404, 'غير موجود');
-    const body = await readBody(req);
+    const body = await readBody(req, a === 'import' ? 12 * 1024 * 1024 : 65536);
+    if (a === 'import') {
+      const anilistId = positive(body.anilistId);
+      const episode = episodeNumber(body.episode);
+      if (episode < 1) throw fail(400, 'رقم الحلقة يجب أن يكون أكبر من صفر');
+      const fileName = String(body.fileName || '').slice(0, 240);
+      if (!/\\.(ass|ssa|srt|vtt)$/i.test(fileName)) throw fail(400, 'الصيغ المدعومة: ASS وSSA وSRT وVTT');
+      const encoded = String(body.contentBase64 || '');
+      if (!encoded || encoded.length > 11 * 1024 * 1024 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) throw fail(400, 'محتوى الملف غير صالح أو كبير جداً');
+      const bytes = Buffer.from(encoded, 'base64');
+      if (!bytes.length || bytes.length > 8 * 1024 * 1024) throw fail(413, 'الحد الأقصى للملف 8 ميغابايت');
+      let content;
+      try { content = decodeSubtitle(bytes); } catch { throw fail(400, 'تعذر قراءة ترميز ملف الترجمة'); }
+      let parsed;
+      try { parsed = parseCues(content); } catch (error) { throw fail(400, error.message); }
+      if (!parsed.cues.length) throw fail(400, 'ملف الترجمة لا يحتوي على أسطر قابلة للقراءة');
+      const arabicCues = parsed.cues.filter(cue => /[\\u0600-\\u06ff]/.test(cue.text)).length;
+      const arabicChars = (parsed.cues.map(cue => cue.text).join(' ').match(/[\\u0600-\\u06ff]/g) || []).length;
+      if (arabicChars < 5 || arabicCues < Math.max(1, Math.ceil(parsed.cues.length * 0.1))) throw fail(400, 'لم يتم التأكد من أن الملف يحتوي على ترجمة عربية');
+      const key = jobKey(anilistId, episode);
+      if (store.hasTranslation(key) && body.replace !== true) return { added: false, skipped: true, reason: 'توجد ترجمة محفوظة لهذه الحلقة', episode };
+      const provider = String(body.provider || 'Archive').trim().slice(0, 80) || 'Archive';
+      store.putTranslation(key, { format: parsed.format, content, origin: 'archive', provider, sourceFile: fileName, importedAt: new Date().toISOString() });
+      const job = data.jobs[key];
+      if (job) Object.assign(job, { status: 'completed', progress: 100, note: 'استيراد من ' + provider, error: '' });
+      store.save();
+      return { added: true, skipped: false, episode, format: parsed.format, cues: parsed.cues.length };
+    }
     if (a === 'credentials') {
       if (!orchestrator?.setCredentials) throw fail(503, 'إدارة مفاتيح المحركات غير متاحة');
       try { return { engines: orchestrator.setCredentials(body) }; }
