@@ -11,6 +11,8 @@ import { geminiEngine, deeplEngine, qwenEngine } from './engines.js';
 import { createOrchestrator } from './orchestrator.js';
 import { createSupervisor } from './supervisor.js';
 import { createMonitor, redact } from './monitor.js';
+import { discoverSubDLTrack } from './subdl.js';
+import { decodeSubtitle, detectFormat } from '../AnimeHub-Android/src/subtitle-format.js';
 
 const MAX_REQUESTS = 3000;
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -29,7 +31,7 @@ async function readBody(req) {
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') || {}; } catch { throw fail(400, 'JSON غير صالح'); }
 }
 
-export function createApp({ store, queue, adminToken = '', episodesOf = listEpisodes, catalog = createCatalog(store), orchestrator = null, supervisor = null, monitor = createMonitor(), maxActive = 64 }) {
+export function createApp({ store, queue, adminToken = '', subdlApiKey = '', episodesOf = listEpisodes, catalog = createCatalog(store), orchestrator = null, supervisor = null, monitor = createMonitor(), maxActive = 64 }) {
   const { data } = store;
   const page = readFileSync(fileURLToPath(new URL('./admin.html', import.meta.url)));
 
@@ -59,6 +61,23 @@ export function createApp({ store, queue, adminToken = '', episodesOf = listEpis
       const found = store.getTranslation(jobKey(positive(a), episodeNumber(b)));
       if (!found) throw fail(404, 'لا توجد ترجمة');
       return found;
+    }
+    // بحث مباشر عن ترجمة عربية جاهزة، مع إبقاء مفتاح SubDL على الخادم.
+    if (req.method === 'POST' && resource === 'subdl') {
+      if (!subdlApiKey) throw fail(503, 'مفتاح SubDL غير مضبوط على الخادم');
+      const body = await readBody(req);
+      const title = String(body.title || '').trim().slice(0, 160);
+      if (!title) throw fail(400, 'اسم الأنمي مطلوب');
+      const episode = episodeNumber(body.episode);
+      const track = await discoverSubDLTrack(title, episode, { apiKey: subdlApiKey });
+      if (!track) throw fail(404, 'لم نعثر على ترجمة عربية مطابقة لهذه الحلقة');
+      const response = await fetch(track.url, { signal: AbortSignal.timeout(20000) });
+      if (!response.ok) throw fail(502, 'تعذر تنزيل ملف الترجمة من SubDL');
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (!bytes.length || bytes.length > 5 * 1024 * 1024) throw fail(502, 'حجم ملف الترجمة غير صالح');
+      const content = decodeSubtitle(bytes);
+      const format = detectFormat(content, track.format);
+      return { content, format, origin: 'provider', provider: 'SubDL' };
     }
     if (req.method === 'GET' && resource === 'requests') {
       const key = jobKey(positive(a), episodeNumber(b));
@@ -225,7 +244,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   });
   const port = Number(env.PORT) || 4002;
   const host = env.HOST || '127.0.0.1';
-  createApp({ store, queue, orchestrator, supervisor, monitor, adminToken: env.ADMIN_TOKEN || '' }).listen(port, host, async () => {
+  createApp({ store, queue, orchestrator, supervisor, monitor, adminToken: env.ADMIN_TOKEN || '', subdlApiKey: env.SUBDL_API_KEY || '' }).listen(port, host, async () => {
     console.log(`AnimeHub translation server: http://${host}:${port}/admin`);
     if (!env.ADMIN_TOKEN) console.log('تنبيه: ADMIN_TOKEN غير مضبوط، لوحة الإدارة معطلة');
     for (const engine of orchestrator.status()) console.log(`${engine.label}: ${engine.configured ? 'مضبوط' : 'غير مضبوط'}`);
