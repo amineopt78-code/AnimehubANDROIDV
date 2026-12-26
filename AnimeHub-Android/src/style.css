@@ -105,3 +105,6 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .episode-btn.watched{opacity:.6}.episode-btn.last{border-color:var(--ah-accent);opacity:1}
 .episode-nav{display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-size:13px}
 #player-area{scroll-margin-top:10px}
+
+/* الأزرار توسّط محتواها عمودياً: نثبّت كل البطاقات من الأعلى. */
+.anime-card{display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;align-self:start}

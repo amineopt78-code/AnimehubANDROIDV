@@ -90,10 +90,11 @@ function renderGrid() {
         <span class="card-tag">${escapeHtml(a.year || 'Anime')}</span>
         <span class="save-mark">${state.saved.has(a.id) ? '♥' : '♡'}</span>
       </div>
-      <span class="card-title">${escapeHtml(a.title || 'بدون عنوان')}</span>
+      <span class="card-title" dir="auto">${escapeHtml(a.title || 'بدون عنوان')}</span>
       <span class="card-meta">${escapeHtml(a.status || a.genres || '')}</span>
-      ${a.external ? `<span class="card-meta">${escapeHtml(a.titleJa || '')}</span><span class="card-meta">${escapeHtml(a.info || '')}</span><span class="card-meta card-story">${escapeHtml(a.story || '')}</span>` : ''}
     </button>`).join('');
+  // ملصق لا يتحمل: نعرض البديل بدل أيقونة الصورة المكسورة.
+  document.querySelectorAll('.anime-card img').forEach(img => img.addEventListener('error', () => img.replaceWith(Object.assign(document.createElement('div'), { className: 'poster-placeholder', textContent: 'ANIME' }))));
   document.querySelectorAll('.anime-card').forEach(card => card.addEventListener('click', () => openAnime(card.dataset.id)));
 }
 

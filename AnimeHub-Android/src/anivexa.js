@@ -141,7 +141,8 @@ export async function discoverSources(anime, episode, { signal, concurrency = In
       const data = await fetchJson(API_BASE + watchPath(provider, anilistId, item), { signal, timeoutMs: WATCH_TIMEOUT });
       Object.assign(result, parseWatch(data, provider));
       const arabic = result.tracks.some(isArabicTrack);
-      update('done', arabic ? 'ترجمة عربية' : result.tracks.length ? 'ترجمة بلغات أخرى' : 'بدون ملف ترجمة');
+      const subtitles = arabic ? 'ترجمة عربية' : result.tracks.length ? 'ترجمة بلغات أخرى' : 'بدون ملف ترجمة';
+      update('done', result.streams.length ? subtitles : subtitles + '، دون فيديو يمكن تشغيله');
     } catch (error) {
       if (!signal?.aborted) update('error', describe(error));
     }
