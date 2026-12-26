@@ -325,6 +325,7 @@ function playEpisode(a, number) {
   let arabicAttempt = null;
   let subdlMessage = '';
   let embedded = false;
+  let notifyArabic = () => {};
   let searched = false;
 
   const alive = () => $('#video') === video;
@@ -575,7 +576,11 @@ function playEpisode(a, number) {
       return;
     }
     try {
-      await useTrack(tracks[Number(select.value)]);
+      const track = tracks[Number(select.value)];
+      // اختيارك اليدوي لترجمة عربية يصبح هو المحفوظ لهذه الحلقة.
+      if (await useTrack(track) && isArabicTrack(track)) fetchSubtitle(track)
+        .then(content => saveSubtitle(cacheKey, { ...track, url: undefined, content }))
+        .catch(() => {});
     } catch (error) {
       status.textContent = error.message || 'تعذر تشغيل الترجمة';
       toast('تعذر تحميل ملف الترجمة');
@@ -633,6 +638,7 @@ function playEpisode(a, number) {
       select.disabled = false;
       // لا ننتظر هنا، لكن نحتفظ بالوعد حتى ينتهي قبل قرار البحث في SubDL.
       if (!arabicLoaded) arabicAttempt = tryArabic();
+      if (result.tracks.some(isArabicTrack)) notifyArabic();
     }
   }
 
@@ -698,13 +704,14 @@ function playEpisode(a, number) {
         return;
       }
       searched = true;
-      // المزودات أولاً. فشلها لا يمنع SubDL، وبطؤها لا يؤخره أكثر من ثماني ثوان.
+      // المزودات أولاً: ننتظر انتهاءها أو وصول ترجمة عربية. السقف 30 ثانية حتى لا يعلق SubDL على مزود بطيء.
+      const arabicArrived = new Promise(resolve => { notifyArabic = resolve; });
       const providers = discoverSources(a, number, {
         signal: controller.signal,
         onStatus: message => { if (alive() && !arabicLoaded && !translating) status.textContent = message; },
         onUpdate: showResult
       }).then(() => null, error => error);
-      await waitForProviders(providers, 8000);
+      await waitForProviders(Promise.race([providers, arabicArrived]), 30000);
       await arabicAttempt;
       if (!alive() || controller.signal.aborted) return;
       if (!arabicLoaded && !userPicked) {
