@@ -3,6 +3,7 @@ import { discoverSources, isArabicTrack } from '../AnimeHub-Android/src/anivexa.
 import { translateSubtitle, parseCues } from '../AnimeHub-Android/src/translate.js';
 import { rankSources, findUsable } from '../AnimeHub-Android/src/source-subtitle.js';
 import { decodeSubtitle } from '../AnimeHub-Android/src/subtitle-format.js';
+import { discoverSubDLTrack } from './subdl.js';
 
 export async function downloadTrack(track, signal) {
   const timeout = AbortSignal.timeout(20000);
