@@ -75,11 +75,33 @@ export function createQueue(store, {
       store.putTranslation(key, { format: parseCues(arabic.content).format, content: arabic.content, origin: 'provider', provider: arabic.track.provider });
       return set(job, { status: 'completed', note: 'ترجمة عربية جاهزة من ' + arabic.track.provider, error: '' });
     }
+    // بعد Anivexa نجرب SubDL، ولا ننتقل إلى الترجمة الآلية إلا إذا لم نجد ملفاً عربياً صالحاً.
+    let subdlError = '';
+    if (subdlApiKey) {
+      try {
+        const track = await findSubDL(job.title, job.episode, { apiKey: subdlApiKey, signal });
+        if (signal.aborted) return;
+        if (track) {
+          const found = await findUsable([track], item => download(item, signal));
+          if (found.track) {
+            store.putTranslation(key, { format: parseCues(found.content).format, content: found.content, origin: 'provider', provider: 'SubDL' });
+            return set(job, { status: 'completed', note: 'ترجمة عربية جاهزة من SubDL', error: '' });
+          }
+          subdlError = found.failures.join(' | ');
+        }
+      } catch (error) {
+        if (signal.aborted) return;
+        subdlError = error.message;
+      }
+    }
     const source = await findUsable(rankSources(tracks), track => download(track, signal));
     if (signal.aborted) return;
     if (!source.track) {
       const failures = [...arabic.failures, ...source.failures];
-      const providerErrors = results.filter(r => r.state === 'error').map(r => `${r.provider}: ${r.message}`);
+      const providerErrors = [
+        ...results.filter(r => r.state === 'error').map(r => `${r.provider}: ${r.message}`),
+        ...(subdlError ? ['SubDL: ' + subdlError] : [])
+      ];
       // فشل التنزيل أو المزودات يختلف عن عدم وجود ترجمة أصلاً.
       return set(job, failures.length
         ? { status: 'failed', error: failures.join(' | ') }
