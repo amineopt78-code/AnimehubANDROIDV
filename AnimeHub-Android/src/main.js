@@ -10,6 +10,7 @@ import { rankSources, findUsable } from './source-subtitle.js';
 import { nextCandidate, rankCandidates } from './failover.js';
 import { getServerUrl, setServerUrl, centralTranslation, searchSubDL, requestInfo, sendRequest } from './central.js';
 import { createSubtitleSession, fetchSubtitle } from './subtitles.js';
+import { applySubDL, subdlQuery, waitForProviders } from './subdl-player.js';
 import { getApiKey, setApiKey, translateSubtitle } from './translate.js';
 import { readSubtitle, saveSubtitle } from './cache.js';
 import { fetchLibrary } from './library.js';
@@ -212,6 +213,8 @@ function playEpisode(a, number) {
   let watchdog = 0;
   let userPicked = false;
   let arabicLoaded = false;
+  let arabicAttempt = null;
+  let subdlMessage = '';
 
   const alive = () => $('#video') === video;
   const cacheKey = `${a.id}:${number}`;
@@ -229,7 +232,7 @@ function playEpisode(a, number) {
     const sources = rankSources(tracks);
     if (translating || !sources.length) return;
     if (!getApiKey()) {
-      status.textContent = 'لا توجد ترجمة عربية. اطلبها، أو أضف مفتاح Gemini لترجمتها آلياً.';
+      status.textContent = (subdlMessage ? 'SubDL: ' + subdlMessage + '. ' : '') + 'لا توجد ترجمة عربية. اطلبها، أو أضف مفتاح Gemini لترجمتها آلياً.';
       $('.ai-settings').open = true;
       return;
     }
@@ -457,7 +460,8 @@ function playEpisode(a, number) {
         select.add(option);
       }
       select.disabled = false;
-      tryArabic();
+      // لا ننتظر هنا، لكن نحتفظ بالوعد حتى ينتهي قبل قرار البحث في SubDL.
+      if (!arabicLoaded) arabicAttempt = tryArabic();
     }
   }
 
@@ -470,6 +474,8 @@ function playEpisode(a, number) {
     streams.length = 0;
     userPicked = false;
     arabicLoaded = false;
+    arabicAttempt = null;
+    subdlMessage = '';
     session.dispose();
     select.innerHTML = '<option value="">جارٍ البحث...</option>';
     select.disabled = true;
@@ -499,34 +505,42 @@ function playEpisode(a, number) {
           await saveSubtitle(cacheKey, track).catch(() => {});
         }
       }
-      let subdlMessage = '';
-      if (!tracks.some(isArabicTrack)) {
-        status.textContent = 'جارٍ البحث عن ترجمة عربية في SubDL...';
-        try {
-          const found = await searchSubDL(a.title, number, controller.signal);
-          if (!alive() || controller.signal.aborted) return;
-          if (found?.content) {
-            const track = { ...found, label: 'العربية', language: 'ar', provider: 'SubDL' };
-            select.options[0].textContent = 'بدون ترجمة';
-            select.value = String(addTrack(track, '★ العربية · SubDL'));
-            arabicLoaded = true;
-            await useTrack(track);
-            await saveSubtitle(cacheKey, track).catch(() => {});
-          }
-        } catch (error) {
-          if (controller.signal.aborted) return;
-          subdlMessage = error.message || 'تعذر البحث في SubDL';
-        }
-      }
-      await discoverSources(a, number, {
+      // المزودات أولاً. فشلها لا يمنع SubDL، وبطؤها لا يؤخره أكثر من ثماني ثوان.
+      const providers = discoverSources(a, number, {
         signal: controller.signal,
-        onStatus: message => { if (alive() && !tracks.some(t => t.machine) && !translating) status.textContent = message; },
+        onStatus: message => { if (alive() && !arabicLoaded && !translating) status.textContent = message; },
         onUpdate: showResult
-      });
+      }).then(() => null, error => error);
+      await waitForProviders(providers, 8000);
+      await arabicAttempt;
       if (!alive() || controller.signal.aborted) return;
+      if (!arabicLoaded && !userPicked) {
+        status.textContent = 'جارٍ البحث عن ترجمة عربية في SubDL...';
+        const outcome = await applySubDL({
+          query: subdlQuery(a, number),
+          search: query => searchSubDL(query, controller.signal),
+          cancelled: () => !alive() || controller.signal.aborted,
+          canSelect: () => !arabicLoaded && !userPicked,
+          add: (track, select_) => {
+            select.options[0].textContent = 'بدون ترجمة';
+            const index = addTrack(track, '★ العربية · SubDL');
+            if (select_) { arabicLoaded = true; select.value = String(index); }
+          },
+          use: useTrack,
+          save: track => saveSubtitle(cacheKey, track)
+        });
+        subdlMessage = outcome.message;
+      }
+      const discoveryError = await providers;
+      await arabicAttempt;
+      if (!alive() || controller.signal.aborted) return;
+      if (discoveryError && !tracks.some(isArabicTrack)) {
+        throw new Error([discoveryError.message, subdlMessage && 'SubDL: ' + subdlMessage].filter(Boolean).join(' · '));
+      }
       if (!tracks.some(isArabicTrack)) {
         select.options[0].textContent = tracks.length ? 'بدون ترجمة' : 'لا توجد ترجمة';
-        status.textContent = tracks.length ? 'لم نجد العربية. يمكنك اختيار ترجمة أخرى.' : (subdlMessage ? 'SubDL: ' + subdlMessage : 'لم نعثر على ملفات ترجمة لهذه الحلقة.');
+        status.textContent = (subdlMessage ? 'SubDL: ' + subdlMessage + '. ' : '')
+          + (tracks.length ? 'يمكنك اختيار ترجمة أخرى.' : 'لم نعثر على ملفات ترجمة لهذه الحلقة.');
         retry.classList.remove('hidden');
         showRequest(controller.signal);
         if (tracks.length) await translate();

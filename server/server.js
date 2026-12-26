@@ -11,8 +11,7 @@ import { geminiEngine, deeplEngine, qwenEngine } from './engines.js';
 import { createOrchestrator } from './orchestrator.js';
 import { createSupervisor } from './supervisor.js';
 import { createMonitor, redact } from './monitor.js';
-import { discoverSubDLTrack } from './subdl.js';
-import { decodeSubtitle, detectFormat } from '../AnimeHub-Android/src/subtitle-format.js';
+import { fetchSubDLSubtitle } from './subdl.js';
 
 const MAX_REQUESTS = 3000;
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -33,6 +32,7 @@ async function readBody(req) {
 
 export function createApp({ store, queue, adminToken = '', subdlApiKey = '', episodesOf = listEpisodes, catalog = createCatalog(store), orchestrator = null, supervisor = null, monitor = createMonitor(), maxActive = 64 }) {
   const { data } = store;
+  const subdlCache = new Map();
   const page = readFileSync(fileURLToPath(new URL('./admin.html', import.meta.url)));
 
   function authorize(req) {
@@ -69,15 +69,17 @@ export function createApp({ store, queue, adminToken = '', subdlApiKey = '', epi
       const title = String(body.title || '').trim().slice(0, 160);
       if (!title) throw fail(400, 'اسم الأنمي مطلوب');
       const episode = episodeNumber(body.episode);
-      const track = await discoverSubDLTrack(title, episode, { apiKey: subdlApiKey });
-      if (!track) throw fail(404, 'لم نعثر على ترجمة عربية مطابقة لهذه الحلقة');
-      const response = await fetch(track.url, { signal: AbortSignal.timeout(20000) });
-      if (!response.ok) throw fail(502, 'تعذر تنزيل ملف الترجمة من SubDL');
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      if (!bytes.length || bytes.length > 5 * 1024 * 1024) throw fail(502, 'حجم ملف الترجمة غير صالح');
-      const content = decodeSubtitle(bytes);
-      const format = detectFormat(content, track.format);
-      return { content, format, origin: 'provider', provider: 'SubDL' };
+      const titles = (Array.isArray(body.titles) ? body.titles : []).slice(0, 20).map(v => String(v).slice(0, 160));
+      const year = Number(String(body.year || '').match(/\d{4}/)?.[0]) || 0;
+      // الكاش يحفظ حصة SubDL اليومية، ولا نحفظ فيه إلا الملفات التي نجحت.
+      const key = JSON.stringify([title, titles, episode, year]);
+      let found = subdlCache.get(key);
+      if (!found) {
+        found = await fetchSubDLSubtitle(title, episode, { apiKey: subdlApiKey, titles, year, signal: AbortSignal.timeout(50000) });
+        if (subdlCache.size >= 100) subdlCache.delete(subdlCache.keys().next().value);
+        subdlCache.set(key, found);
+      }
+      return { ...found, origin: 'provider', provider: 'SubDL' };
     }
     if (req.method === 'GET' && resource === 'requests') {
       const key = jobKey(positive(a), episodeNumber(b));
@@ -248,6 +250,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.log(`AnimeHub translation server: http://${host}:${port}/admin`);
     if (!env.ADMIN_TOKEN) console.log('تنبيه: ADMIN_TOKEN غير مضبوط، لوحة الإدارة معطلة');
     for (const engine of orchestrator.status()) console.log(`${engine.label}: ${engine.configured ? 'مضبوط' : 'غير مضبوط'}`);
+    console.log('SubDL: ' + (env.SUBDL_API_KEY ? 'مضبوط' : 'غير مضبوط (اضبط SUBDL_API_KEY)'));
     console.log('وضع Gemini: ' + (env.TRANSLATE_MODE === 'fast' ? 'سريع' : 'دقيق'));
     await supervisor.boot(env.ANIVEXA_AUTOSTART !== 'false');
     console.log('Anivexa: ' + supervisor.status().state + ' ' + supervisor.status().message);

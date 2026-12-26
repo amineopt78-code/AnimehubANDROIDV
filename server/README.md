@@ -47,3 +47,10 @@ ANIVEXA_DIR=$HOME/old/anivexa-original node server.js
 - يعاد التشغيل تلقائياً عند التوقف أو التعليق أو تجاوز `ANIVEXA_MAX_RSS_MB=700`، بحد 3 مرات في 10 دقائق.
 - `ANIVEXA_PREVENTIVE_HOURS` إعادة تشغيل وقائية (معطلة افتراضياً)، و`ANIVEXA_AUTOSTART=false` يمنع التشغيل التلقائي.
 - Anivexa الذي لم يشغّله الخادم لا يُقتل أبداً.
+
+## SubDL
+
+- المسار: `POST /api/subdl` بالجسم `{"title":"Dragon Ball","titles":[],"year":1986,"episode":101}`.
+- التشغيل: `SUBDL_API_KEY='...' node server.js`، ويظهر عند الإقلاع `SubDL: مضبوط`.
+- الخادم على جهاز آخر: شغّله بـ `HOST=0.0.0.0` أو خلف HTTPS، وضع عنوانه في التطبيق (لا `127.0.0.1`).
+- المسار لا يطلب مصادقة، فكل من يصل إلى الخادم يستهلك حصتك من SubDL.

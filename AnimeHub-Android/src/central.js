@@ -32,13 +32,24 @@ export const sendRequest = body => fetchJson(`${getServerUrl()}/api/requests`, {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, clientId: clientId() }), timeoutMs: 8000
 });
 
-/** Busca y descarga en el servidor una pista árabe exacta de SubDL. */
-export async function searchSubDL(title, episode, signal) {
-  return fetchJson(`${getServerUrl()}/api/subdl`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ title, episode }),
-    signal,
-    timeoutMs: 25000
-  });
+/** يطلب من الخادم البحث عن ترجمة عربية جاهزة في SubDL وتنزيلها. يرمي خطأ برسالة واضحة. */
+export async function searchSubDL(query, signal) {
+  const server = getServerUrl();
+  try {
+    return await fetchJson(`${server}/api/subdl`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(query),
+      signal,
+      timeoutMs: 60000
+    });
+  } catch (error) {
+    let reason = '';
+    try { reason = JSON.parse(error.body).error; } catch {}
+    if (reason === 'غير موجود') reason = 'خادم الترجمة قديم ولا يدعم SubDL، حدّثه وأعد تشغيله';
+    if (!reason) reason = error.name === 'TimeoutError' ? 'انتهت مهلة خادم الترجمة'
+      : error.status ? 'رد غير صالح من خادم الترجمة (HTTP ' + error.status + ')'
+      : 'تعذر الاتصال بخادم الترجمة ' + server;
+    throw new Error(reason);
+  }
 }

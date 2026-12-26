@@ -14,8 +14,10 @@ on:
       - fix/stability-review
       - fix/stability-on-latest
       - integrate/subdl-credentials
+      - fix/subdl-auto-arabic
     paths:
       - 'AnimeHub-Android/**'
+      - 'server/**'
       - '.github/workflows/animehub-arabic-apk.yml'
   workflow_dispatch:
 
