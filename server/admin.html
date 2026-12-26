@@ -209,10 +209,10 @@ const action = fn => async () => { try { say(await fn() || 'تم'); await refres
 const summary = r => `أضيفت ${r.added}، وتُخطيت ${r.skipped}`;
 
 function episodeFromFilename(name) {
-  const stem = name.replace(/\\.[^.]+$/, '');
-  const match = stem.match(/(?:^|[^a-z0-9])(?:episode|ep|e)[ ._-]*0*(\\d{1,4})(?!\\d)/i);
+  const stem = name.replace(/\.[^.]+$/, '');
+  const match = stem.match(/(?:^|[^a-z0-9])(?:episode|ep|e)[ ._-]*0*(\d{1,4})(?!\\d)/i);
   if (match) return Number(match[1]);
-  return /^\\d{1,4}$/.test(stem) ? Number(stem) : null;
+  return /^\d{1,4}$/.test(stem) ? Number(stem) : null;
 }
 function bytesToBase64(buffer) {
   const bytes = new Uint8Array(buffer);
