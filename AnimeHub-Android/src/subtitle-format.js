@@ -28,3 +28,14 @@ export function toVtt(content) {
   }).join('\n');
   return /^WEBVTT/.test(out) ? out : 'WEBVTT\n\n' + out;
 }
+
+/** يزيح توقيت ملف VTT. الموجب يؤخر ظهور الترجمة والسالب يقدمه. */
+export function shiftVtt(vtt, seconds) {
+  if (!seconds) return vtt;
+  return vtt.split('\n').map(line => !line.includes('-->') ? line
+    : line.replace(/(\d{2,}):(\d{2}):(\d{2})\.(\d{3})/g, (_, h, m, s, ms) => {
+      const total = Math.max(0, Math.round((h * 3600 + m * 60 + Number(s) + seconds) * 1000) + Number(ms));
+      const pad = (n, size = 2) => String(n).padStart(size, '0');
+      return `${pad(Math.floor(total / 3600000))}:${pad(Math.floor(total / 60000) % 60)}:${pad(Math.floor(total / 1000) % 60)}.${pad(total % 1000, 3)}`;
+    })).join('\n');
+}

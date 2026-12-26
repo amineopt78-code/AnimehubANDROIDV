@@ -1,6 +1,6 @@
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { linkSignals } from './net.js';
-import { decodeSubtitle, detectFormat, toVtt } from './subtitle-format.js';
+import { decodeSubtitle, detectFormat, toVtt, shiftVtt } from './subtitle-format.js';
 
 const asset = path => new URL('./' + path, document.baseURI).href;
 let octopusScript = null;
@@ -49,13 +49,21 @@ export function createSubtitleSession(video) {
   let blobUrl = null;
   let enabled = true;
   let generation = 0;
+  let offset = 0; // بالثواني، الموجب يؤخر الترجمة
+  let vtt = null;
+  let vttTrack = null;
 
   function clearCurrent() {
     generation += 1;
+    vtt = null;
+    clearNative();
     if (assRenderer) {
       try { assRenderer.dispose(); } catch {}
       assRenderer = null;
     }
+  }
+
+  function clearNative() {
     if (nativeTrack) {
       try { nativeTrack.track.mode = 'disabled'; } catch {}
       nativeTrack.remove();
@@ -65,6 +73,29 @@ export function createSubtitleSession(video) {
       URL.revokeObjectURL(blobUrl);
       blobUrl = null;
     }
+  }
+
+  function showNative() {
+    clearNative();
+    blobUrl = URL.createObjectURL(new Blob([shiftVtt(vtt, offset)], { type: 'text/vtt;charset=utf-8' }));
+    nativeTrack = document.createElement('track');
+    nativeTrack.kind = 'subtitles';
+    nativeTrack.label = vttTrack.label || 'Subtitles';
+    nativeTrack.srclang = vttTrack.language || 'und';
+    nativeTrack.src = blobUrl;
+    nativeTrack.default = true;
+    video.appendChild(nativeTrack);
+    nativeTrack.track.mode = enabled ? 'showing' : 'disabled';
+  }
+
+  function setOffset(seconds) {
+    offset = Number(seconds) || 0;
+    if (assRenderer) {
+      // المحرك يضيف timeOffset إلى وقت الفيديو، فالتأخير إشارته سالبة.
+      assRenderer.timeOffset = -offset;
+      assRenderer.setCurrentTime?.(video.currentTime - offset);
+    }
+    if (vtt) showNative();
   }
 
   const showAss = () => { if (assRenderer?.canvasParent) assRenderer.canvasParent.style.display = enabled ? '' : 'none'; };
@@ -88,6 +119,7 @@ export function createSubtitleSession(video) {
       if (current !== generation) return false;
       assRenderer = new SubtitlesOctopus({
         video,
+        timeOffset: -offset,
         subContent: content,
         renderMode: 'wasm-blend',
         workerUrl: asset('libass/subtitles-octopus-worker.js'),
@@ -100,15 +132,9 @@ export function createSubtitleSession(video) {
       return true;
     }
 
-    blobUrl = URL.createObjectURL(new Blob([toVtt(content)], { type: 'text/vtt;charset=utf-8' }));
-    nativeTrack = document.createElement('track');
-    nativeTrack.kind = 'subtitles';
-    nativeTrack.label = track.label || 'Subtitles';
-    nativeTrack.srclang = track.language || 'und';
-    nativeTrack.src = blobUrl;
-    nativeTrack.default = true;
-    video.appendChild(nativeTrack);
-    nativeTrack.track.mode = enabled ? 'showing' : 'disabled';
+    vtt = toVtt(content);
+    vttTrack = track;
+    showNative();
     return true;
   }
 
@@ -118,5 +144,5 @@ export function createSubtitleSession(video) {
     if (nativeTrack) nativeTrack.track.mode = enabled ? 'showing' : 'disabled';
   }
 
-  return { load, setEnabled, dispose: clearCurrent };
+  return { load, setEnabled, setOffset, dispose: clearCurrent };
 }

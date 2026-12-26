@@ -8,6 +8,7 @@ import { findSubDL, fetchSubDLSubtitle, readSubtitleBytes, splitSeason, episodeF
 import { createApp } from '../../server/server.js';
 import { createStore } from '../../server/store.js';
 import { applySubDL, subdlQuery } from '../src/subdl-player.js';
+import { shiftVtt } from '../src/subtitle-format.js';
 
 const SRT = '1\n00:00:01,000 --> 00:00:02,000\nمرحباً\n';
 const ASS = '[Script Info]\nTitle: x\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,مرحباً\n';
@@ -136,4 +137,11 @@ test('المشغل: لا نتيجة وهمية عند الفشل', async () => {
     assert.ok((await run).message);
     assert.equal(seen.options.length, 0);
   }
+});
+
+test('ضبط التوقيت: يزيح VTT في الاتجاهين دون أوقات سالبة', () => {
+  const vtt = 'WEBVTT\n\n00:00:01.000 --> 00:01:00.200\nمرحباً';
+  assert.match(shiftVtt(vtt, -2.5), /00:00:00\.000 --> 00:00:57\.700/);
+  assert.match(shiftVtt(vtt, 0.5), /00:00:01\.500 --> 00:01:00\.700/);
+  assert.equal(shiftVtt(vtt, 0), vtt);
 });

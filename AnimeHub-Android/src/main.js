@@ -167,6 +167,11 @@ function playEpisode(a, number) {
         <select id="subtitle-select" disabled><option value="">جارٍ البحث عن ترجمة عربية...</option></select>
         <span id="subtitle-status" role="status">يتم البحث عن الترجمات المتاحة...</span>
       </div>
+      <div class="subtitle-controls">
+        <button id="sub-earlier" class="secondary-btn">تقديم الترجمة</button>
+        <span id="sub-offset"></span>
+        <button id="sub-later" class="secondary-btn">تأخير الترجمة</button>
+      </div>
       <div id="request-box" class="subtitle-controls hidden">
         <button id="request-btn" class="secondary-btn">طلب ترجمة</button>
         <span id="request-status"></span>
@@ -392,6 +397,20 @@ function playEpisode(a, number) {
     else stage.requestFullscreen?.().catch(() => toast('تعذر ملء الشاشة'));
   });
   enabled.addEventListener('change', () => session.setEnabled(enabled.checked));
+
+  // ضبط التوقيت يُحفظ لكل حلقة على الهاتف.
+  const offsetKey = 'animehub:sub-offset:' + cacheKey;
+  let offset = 0;
+  try { offset = Number(localStorage.getItem(offsetKey)) || 0; } catch {}
+  function applyOffset(value) {
+    offset = Math.round(value * 2) / 2;
+    session.setOffset(offset);
+    $('#sub-offset').textContent = offset ? `${offset > 0 ? 'متأخرة' : 'متقدمة'} ${Math.abs(offset)} ث` : 'التوقيت الأصلي';
+    try { localStorage.setItem(offsetKey, String(offset)); } catch {}
+  }
+  applyOffset(offset);
+  $('#sub-earlier').addEventListener('click', () => applyOffset(offset - 0.5));
+  $('#sub-later').addEventListener('click', () => applyOffset(offset + 0.5));
 
   async function useTrack(track) {
     status.textContent = 'جارٍ تحميل ' + track.label + '...';
