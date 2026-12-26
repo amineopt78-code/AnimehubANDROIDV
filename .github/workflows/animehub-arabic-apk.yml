@@ -1,9 +1,19 @@
+# Integration branch APK verification
 name: AnimeHub Arabic Subtitles APK CI
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 on:
   push:
     branches:
       - feature/arabic-ass-subtitles
+      - fix/gemini-429-ui-polish
+      - work/animehub-next-step
+      - fix/stability-review
+      - fix/stability-on-latest
+      - integrate/subdl-credentials
     paths:
       - 'AnimeHub-Android/**'
       - '.github/workflows/animehub-arabic-apk.yml'
@@ -28,7 +38,7 @@ jobs:
       - name: Checkout development branch
         uses: actions/checkout@v4
         with:
-          ref: feature/arabic-ass-subtitles
+          ref: ${{ github.ref }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v4

@@ -3,14 +3,16 @@ import Hls from 'hls.js';
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { createNativeLoader } from './native-hls.js';
 import { discoverSources, isArabicTrack, listEpisodes, seedEpisodeLists } from './anivexa.js';
+import { resolveMediaFireUrl } from './mediafire-resolver.js';
 import { allRecords, saveRecord, isFresh, serverRecord, publishRecord } from './records.js';
 import { resolveAniListId, searchAniList, preferLocal } from './anilist.js';
 import { rankSources, findUsable } from './source-subtitle.js';
-import { nextCandidate } from './failover.js';
+import { nextCandidate, rankCandidates } from './failover.js';
 import { getServerUrl, setServerUrl, centralTranslation, requestInfo, sendRequest } from './central.js';
 import { createSubtitleSession, fetchSubtitle } from './subtitles.js';
 import { getApiKey, setApiKey, translateSubtitle } from './translate.js';
 import { readSubtitle, saveSubtitle } from './cache.js';
+import { fetchLibrary } from './library.js';
 
 // روابط المكتبة من شبكة AniZone، وخوادمها قد تشترط هذا الـReferer.
 const DEFAULT_REFERER = 'https://anizone.to/';
@@ -26,10 +28,8 @@ const episodesOf = a => a.links && typeof a.links === 'object' ? Object.entries(
 
 async function loadLibrary() {
   try {
-    const res = await fetch(`${LIBRARY_URL}?t=${Date.now()}`, { cache: 'no-store' });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    if (!Array.isArray(data)) throw new Error('صيغة library.json غير متوقعة');
+    const { data, offline } = await fetchLibrary(LIBRARY_URL);
+    if (offline) toast('لا يوجد اتصال، نعرض آخر نسخة محفوظة من المكتبة');
     state.anime = data;
     state.filtered = data;
     renderGrid();
@@ -202,6 +202,8 @@ function playEpisode(a, number) {
   const tracks = [];
   const streams = [];
   let currentUrl = url;
+  let currentCandidateUrl = '';
+  let candidateGeneration = 0;
   let anilistId = 0;
   const failedSources = new Set();
   const preferenceKey = 'animehub:source:' + a.id;
@@ -273,19 +275,68 @@ function playEpisode(a, number) {
 
   const candidates = () => [
     ...(url ? [{ key: 'library', url, referer: DEFAULT_REFERER, provider: 'library', type: url.includes('.m3u8') ? 'hls' : 'mp4' }] : []),
-    ...streams.map(x => ({ key: x.provider, url: x.url, referer: x.referer || DEFAULT_REFERERS[x.provider] || '', provider: x.provider, type: x.type }))
+    ...streams.map(x => ({ key: x.provider, url: x.url, referer: x.referer || DEFAULT_REFERERS[x.provider] || '', provider: x.provider, server: x.server, type: x.type }))
   ];
 
-  function playCandidate(candidate, resumeAt = 0) {
+  // اعرض السيرفرات بنفس أولوية التشغيل، مع إبقاء قيمة الخيار مرتبطة بالرابط لا بترتيب وصول الشبكة.
+  function renderSourceOptions() {
+    const selectedUrl = currentCandidateUrl || (sourceSelect.value === '' ? '' : streams[Number(sourceSelect.value)]?.url || '');
+    const ranked = rankCandidates(streams.map((stream, originalIndex) => ({
+      ...stream, key: stream.provider, originalIndex
+    })), preferred);
+    const ordered = ranked.map(candidate => streams[candidate.originalIndex]);
+    streams.splice(0, streams.length, ...ordered);
+    sourceSelect.length = 1;
+    sourceSelect.options[0].textContent = url ? 'رابط المكتبة / اختيار تلقائي' : 'اختيار تلقائي';
+    streams.forEach((stream, index) => {
+      sourceSelect.add(new Option(`${stream.server || stream.provider} · ${stream.provider}`, String(index)));
+    });
+    const selectedIndex = streams.findIndex(stream => stream.url === selectedUrl);
+    sourceSelect.value = selectedIndex >= 0 ? String(selectedIndex) : '';
+  }
+
+  async function requestMediaFirePage(pageUrl, { timeoutMs }) {
+    if (Capacitor.isNativePlatform()) {
+      const response = await CapacitorHttp.get({
+        url: pageUrl, responseType: 'text', connectTimeout: timeoutMs, readTimeout: timeoutMs
+      });
+      return { status: response.status, data: response.data, url: response.url || pageUrl, headers: response.headers };
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetch(pageUrl, { redirect: 'follow', signal: controller.signal });
+      return { status: response.status, data: await response.text(), url: response.url || pageUrl, headers: response.headers };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function playCandidate(candidate, resumeAt = 0) {
+    const generation = ++candidateGeneration;
     const index = streams.findIndex(x => x.url === candidate.url);
     sourceSelect.value = candidate.key === 'library' || index < 0 ? '' : String(index);
-    playSource(candidate.url, resumeAt, candidate.referer);
+    currentCandidateUrl = candidate.url;
+    if (candidate.type === 'mediafire') {
+      currentUrl = candidate.url;
+      try {
+        const directUrl = await resolveMediaFireUrl(candidate.url, { request: requestMediaFirePage });
+        if (!alive() || generation !== candidateGeneration) return;
+        playSource(directUrl, resumeAt, candidate.referer || '');
+      } catch (error) {
+        if (!alive() || generation !== candidateGeneration) return;
+        fail('تعذر حل رابط MediaFire: ' + (error.message || 'خطأ غير معروف'));
+      }
+      return;
+    }
+    if (alive() && generation === candidateGeneration) playSource(candidate.url, resumeAt, candidate.referer);
   }
 
   function fail(message) {
     clearTimeout(watchdog);
     if (!alive()) return;
     if (currentUrl) failedSources.add(currentUrl);
+    if (currentCandidateUrl) failedSources.add(currentCandidateUrl);
     const next = nextCandidate(candidates(), failedSources, preferred);
     if (next) {
       toast('المصدر لا يعمل، ننتقل إلى ' + (next.key === 'library' ? 'رابط المكتبة' : next.provider));
@@ -389,9 +440,9 @@ function playEpisode(a, number) {
       `<li class="${r.state}"><b>${escapeHtml(r.provider)}</b> ${escapeHtml(r.message || (r.state === 'loading' ? 'جارٍ الفحص...' : ''))}</li>`).join('');
     if (result.state !== 'done') return;
     for (const stream of result.streams) {
-      const index = streams.push(stream) - 1;
-      sourceSelect.add(new Option(`${stream.provider} · ${stream.server}`, String(index)));
+      if (!streams.some(existing => existing.url === stream.url)) streams.push(stream);
     }
+    renderSourceOptions();
     // لا يوجد مصدر يعمل حالياً: نبدأ بأول مصدر وصل.
     if (!currentUrl && result.streams.length) {
       const next = nextCandidate(candidates(), failedSources, preferred);
@@ -508,7 +559,8 @@ function destroyPlayer() {
   if (state.subtitleSession) { state.subtitleSession.dispose(); state.subtitleSession = null; }
   if (state.hls) { state.hls.destroy(); state.hls = null; }
 }
-function toast(msg) { const el=$('#toast'); el.textContent=msg; el.classList.remove('hidden'); setTimeout(()=>el.classList.add('hidden'),2200); }
+let toastTimer = 0;
+function toast(msg) { const el=$('#toast'); el.textContent=msg; el.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.classList.add('hidden'),2200); }
 
 $('#modal-close').onclick = () => { destroyPlayer(); state.listing?.abort(); $('#modal').classList.add('hidden'); $('#modal-body').innerHTML=''; };
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') $('#modal-close').click(); });

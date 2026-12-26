@@ -18,12 +18,15 @@ const positive = value => { const n = Number(value); if (!Number.isInteger(n) ||
 const episodeNumber = value => { const n = Number(value); if (value === null || value === '' || !Number.isFinite(n) || n < 0 || n > 5000) throw fail(400, 'رقم حلقة غير صالح'); return n; };
 
 async function readBody(req) {
-  let body = '';
+  const chunks = [];
+  let size = 0;
+  // نجمع البايتات ثم نفك الترميز مرة واحدة حتى لا ينقسم الحرف العربي بين حزمتين.
   for await (const chunk of req) {
-    body += chunk;
-    if (body.length > 65536) throw fail(413, 'طلب كبير');
+    size += chunk.length;
+    if (size > 65536) throw fail(413, 'طلب كبير');
+    chunks.push(chunk);
   }
-  try { return JSON.parse(body || '{}') || {}; } catch { throw fail(400, 'JSON غير صالح'); }
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') || {}; } catch { throw fail(400, 'JSON غير صالح'); }
 }
 
 export function createApp({ store, queue, adminToken = '', episodesOf = listEpisodes, catalog = createCatalog(store), orchestrator = null, supervisor = null, monitor = createMonitor(), maxActive = 64 }) {
@@ -213,6 +216,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     canRestartNow: () => !queue?.discovering()
   });
   queue = createQueue(store, {
+    subdlApiKey: env.SUBDL_API_KEY,
     concurrency: Math.min(3, Math.max(1, Number(env.QUEUE_CONCURRENCY) || 1)),
     delayMs: Number(env.QUEUE_DELAY_MS) || 5000,
     translate: orchestrator.translate,

@@ -11,7 +11,9 @@ export function classify(error) {
   const status = error.status;
   if (error.name === 'TimeoutError') return 'timeout';
   // 456 (DeepL) ورموز Alibaba تعني انتهاء الرصيد. أما 429 فحد مؤقت.
-  if (status === 456 || /AllocationQuota|FreeTierOnly|Arrearage/i.test(error.body || '')) return 'quota';
+  const body = String(error.body || '');
+  // Google may return HTTP 429 for both short rate limits and exhausted daily quotas.
+  if (status === 456 || /AllocationQuota|FreeTierOnly|Arrearage|GenerateRequestsPerDay|GenerateContentRequestsPerDay|PerDayPerProject|requests_per_day|tokens_per_day/i.test(body)) return 'quota';
   if (status === 401 || status === 403) return 'auth';
   if (status === 429) return 'rate';
   if (status === 404) return 'config';
@@ -21,7 +23,7 @@ export function classify(error) {
   return 'network';
 }
 
-export function geminiEngine({ apiKey, fast = false, call = geminiCall } = {}) {
+export function geminiEngine({ apiKey, fast = false, call = geminiCall, sleep = defaultSleep, rateLimitRetries = 2 } = {}) {
   const models = geminiModels(fast);
   let model = 0;
   let currentKey = validKey(apiKey) ? apiKey : '';
@@ -33,15 +35,36 @@ export function geminiEngine({ apiKey, fast = false, call = geminiCall } = {}) {
       currentKey = key;
     },
     batchSize: 80, maxChars: 12000, parallel: 3, timeoutMs: 75000, tries: 4,
-    async translate(lines, options) {
-      try {
-        return await call(lines, { ...options, apiKey: currentKey, model: models[model] });
-      } catch (error) {
-        if (!['auth', 'invalid'].includes(classify(error))) model = (model + 1) % models.length;
-        throw error;
+    async translate(lines, options = {}) {
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          return await call(lines, { ...options, apiKey: currentKey, model: models[model] });
+        } catch (error) {
+          const kind = classify(error);
+          if (kind === 'rate' && attempt < rateLimitRetries) {
+            const hintedMs = Number(error.retryAfter) * 1000;
+            const delay = Math.min(60000, Math.max(250, hintedMs || 2000 * (2 ** attempt)));
+            await sleep(delay, options.signal);
+            if (options.signal?.aborted) throw new Error('أُلغيت الترجمة');
+            continue;
+          }
+          // لا نبدّل النموذج بسبب حدّ مؤقت أو مفتاح مرفوض؛ نسمح للمنسق بالانتقال إلى الاحتياطي.
+          if (!['auth', 'invalid', 'rate', 'quota'].includes(kind)) model = (model + 1) % models.length;
+          throw error;
+        }
       }
     }
   };
+}
+
+function defaultSleep(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new Error('أُلغيت الترجمة'));
+    const done = () => { clearTimeout(timer); signal?.removeEventListener('abort', abort); resolve(); };
+    const abort = () => { clearTimeout(timer); signal?.removeEventListener('abort', abort); reject(new Error('أُلغيت الترجمة')); };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener('abort', abort, { once: true });
+  });
 }
 
 export function deeplEngine({ apiKey } = {}) {
