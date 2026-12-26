@@ -17,7 +17,9 @@
     "@capacitor/android": "^7.4.3",
     "@capacitor/core": "^7.4.3",
     "hls.js": "^1.6.13",
-    "libass-wasm": "4.1.0"
+    "libass-wasm": "4.1.0",
+    "@capacitor/screen-orientation": "^7.0.4",
+    "@capacitor/status-bar": "^7.0.6"
   },
   "devDependencies": {
     "@capacitor/cli": "^7.4.3",

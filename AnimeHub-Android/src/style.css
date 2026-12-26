@@ -120,3 +120,5 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .player-bar button,.player-bar select{flex:1;min-height:42px;border:1px solid var(--ah-line);border-radius:12px;background:var(--ah-surface);color:#fff;font:inherit;font-size:13px;font-weight:700;text-align:center}
 .player-bar #skip-intro{flex:2;background:var(--ah-accent-2);border-color:transparent}
 .video-stage{box-shadow:0 12px 32px #0009}
+
+.stage-rotate{left:46px}

@@ -15,6 +15,7 @@ import { getApiKey, setApiKey, translateSubtitle } from './translate.js';
 import { readSubtitle, saveSubtitle, deleteSubtitle } from './cache.js';
 import { resolveStored, centralTrack, isEmbeddedArabic } from './central-subtitle.js';
 import { fetchLibrary } from './library.js';
+import { rotate, watchFullscreen } from './screen.js';
 import { saveProgress, episodeState, readHistory, recentlyWatched } from './watch.js';
 
 // روابط المكتبة من شبكة AniZone، وخوادمها قد تشترط هذا الـReferer.
@@ -230,6 +231,7 @@ function playEpisode(a, number) {
       <div class="video-stage">
         <video id="video" controls controlslist="nofullscreen" playsinline autoplay></video>
         <button id="stage-full" class="stage-full" aria-label="ملء الشاشة">⛶</button>
+        <button id="stage-rotate" class="stage-full stage-rotate" aria-label="تدوير الشاشة">⟳</button>
       </div>
       <div id="video-error" class="video-error hidden" role="alert"><span></span><button id="video-retry" class="secondary-btn">إعادة المحاولة</button></div>
       <div class="player-bar" dir="ltr">
@@ -538,6 +540,11 @@ function playEpisode(a, number) {
   $('#stage-full').addEventListener('click', () => {
     // نكبّر الحاوية لا الفيديو حتى تبقى ترجمة ASS ظاهرة.
     if (document.fullscreenElement) document.exitFullscreen();
+    else stage.requestFullscreen?.().catch(() => toast('تعذر ملء الشاشة'));
+  });
+  $('#stage-rotate').addEventListener('click', () => {
+    // خارج ملء الشاشة: ندخله (بالعرض). داخله: نبدّل بين العرض والطول.
+    if (document.fullscreenElement) rotate();
     else stage.requestFullscreen?.().catch(() => toast('تعذر ملء الشاشة'));
   });
   enabled.addEventListener('change', () => {
@@ -859,4 +866,5 @@ document.querySelectorAll('.nav-item').forEach(btn => btn.addEventListener('clic
   else { state.filtered=state.anime; state.query=''; $('#search-input').value=''; $('#search-panel').classList.add('hidden'); }
   renderGrid();
 }));
+watchFullscreen();
 loadLibrary();
