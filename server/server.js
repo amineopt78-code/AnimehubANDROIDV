@@ -216,6 +216,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     canRestartNow: () => !queue?.discovering()
   });
   queue = createQueue(store, {
+    subdlApiKey: env.SUBDL_API_KEY,
     concurrency: Math.min(3, Math.max(1, Number(env.QUEUE_CONCURRENCY) || 1)),
     delayMs: Number(env.QUEUE_DELAY_MS) || 5000,
     translate: orchestrator.translate,
