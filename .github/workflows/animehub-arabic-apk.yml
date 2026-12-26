@@ -12,6 +12,7 @@ on:
       - work/animehub-next-step
       - fix/stability-review
       - fix/stability-on-latest
+      - integrate/subdl-credentials
     paths:
       - 'AnimeHub-Android/**'
       - '.github/workflows/animehub-arabic-apk.yml'
