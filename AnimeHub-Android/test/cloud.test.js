@@ -1,45 +1,60 @@
-// الكاش السحابي. Firestore وStorage هنا بدائل في الذاكرة: لا اتصال حقيقي بـ Firebase.
-import test from 'node:test';
+// الكاش السحابي. D1 وR2 هنا بدائل (SQLite وذاكرة): لا اتصال حقيقي بـ Cloudflare.
+import nodeTest from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStore } from '../../server/store.js';
 import { createApp } from '../../server/server.js';
-import { createCloudCache, withCloud, connectFirebase } from '../../server/cloud.js';
+import { createWorkerCache, withCloud, connectCloud } from '../../server/cloud.js';
+import worker from '../../server/worker/worker.js';
 import { resolveStored, centralTrack } from '../src/central-subtitle.js';
 
 const SRT = '1\n00:00:01,000 --> 00:00:02,000\nمرحبا بكم جميعا\n';
 const ASS = '[Script Info]\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,أهلاً وسهلاً بكم\n';
 
-function fakeFirebase() {
-  const docs = new Map();
-  const files = new Map();
-  const state = { down: false, uploads: 0, downloads: 0, reads: 0 };
-  const up = () => { if (state.down) throw new Error('UNAVAILABLE'); };
-  const ref = id => ({
-    id,
-    get: async () => { up(); state.reads++; const value = docs.get(id); return { exists: Boolean(value), data: () => value && { ...value } }; },
-    delete: async () => { up(); docs.delete(id); }
+// SQLite الحقيقي يقف مكان D1، والـ Worker نفسه يعالج الطلبات.
+const sqlite = await import('node:sqlite').catch(() => null);
+const test = (name, fn) => nodeTest(name, { skip: !sqlite && 'يتطلب node:sqlite (Node 22)' }, fn);
+const schema = readFileSync(new URL('../../server/worker/schema.sql', import.meta.url), 'utf8');
+
+function fakeCloudflare({ useR2 = true, ...vars } = {}) {
+  const sql = new sqlite.DatabaseSync(':memory:');
+  sql.exec(schema);
+  const state = { down: false, uploads: 0, downloads: 0 };
+  const statement = (query, args = []) => ({
+    bind: (...next) => statement(query, next.map(v => (v instanceof ArrayBuffer ? new Uint8Array(v) : v))),
+    exec() {
+      const prepared = sql.prepare(query);
+      const named = {};
+      const numbered = /\?\d/.test(query);
+      if (numbered) args.forEach((v, i) => { if (query.includes('?' + (i + 1))) named['?' + (i + 1)] = v; });
+      return { results: numbered ? prepared.all(named) : prepared.all(...args) };
+    },
+    first: async function () { return this.exec().results[0] || null; },
+    all: async function () { return this.exec(); },
+    run: async function () { return this.exec(); }
   });
-  let lock = Promise.resolve();
-  const db = {
-    collection: () => ({ doc: ref }),
-    runTransaction: fn => (lock = lock.catch(() => {}).then(() => fn({ get: r => r.get(), set: (r, v) => docs.set(r.id, v) })))
+  const DB = { prepare: query => statement(query), batch: async list => list.map(item => item.exec()) };
+  const files = new Map();
+  const BUCKET = {
+    put: async (path, data) => { state.uploads++; files.set(path, Buffer.from(data)); },
+    get: async path => { state.downloads++; const data = files.get(path); return data ? { arrayBuffer: async () => data } : null; },
+    delete: async path => { files.delete(path); }
   };
-  const bucket = {
-    file: path => ({
-      save: async bytes => { up(); if (files.has(path)) throw Object.assign(new Error('exists'), { code: 412 }); state.uploads++; files.set(path, Buffer.from(bytes)); },
-      download: async () => { up(); state.downloads++; if (!files.has(path)) throw new Error('404'); return [files.get(path)]; },
-      delete: async () => { up(); files.delete(path); }
-    })
-  };
-  return { db, bucket, docs, files, state };
+  const env = { DB, CACHE_API_KEY: 'worker-secret', ...(useR2 ? { BUCKET } : {}), ...vars };
+  const fetcher = async (url, init) => { if (state.down) throw new Error('offline'); return worker.fetch(new Request(url, init), env); };
+  const rows = () => sql.prepare('SELECT * FROM subtitles ORDER BY key').all();
+  const total = () => sql.prepare('SELECT bytes FROM totals').get().bytes;
+  return { env, fetcher, files, state, rows, total };
 }
 
 const value = (content, extra = {}) => ({ content, format: 'srt', origin: 'provider', provider: 'SubDL', ...extra });
 const newStore = cloud => withCloud(createStore(mkdtempSync(join(tmpdir(), 'ah-cloud-'))), cloud);
-const make = () => { const fb = fakeFirebase(); return { fb, cloud: createCloudCache({ db: fb.db, bucket: fb.bucket, missTtlMs: 0 }) }; };
+const make = options => {
+  const fb = fakeCloudflare(options);
+  return { fb, cloud: createWorkerCache({ url: 'https://cache.test', apiKey: 'worker-secret', fetcher: fb.fetcher, missTtlMs: 0 }) };
+};
 
 async function serve(options, run) {
   const app = createApp({ queue: {}, adminToken: 'secret', ...options });
@@ -80,7 +95,7 @@ test('غير موجودة ثم SubDL ثم الحفظ، ومستخدم خادم �
   assert.equal(calls.count, 3, 'الطلبان المتزامنان يتشاركان بحثاً واحداً');
   assert.equal(fb.state.uploads, 1);
   assert.match([...fb.files.keys()][0], /^subtitles\/223\/101\/ar\/[a-f0-9]{64}\.srt$/);
-  assert.equal(fb.docs.get('223_101_ar').source, 'SubDL');
+  assert.equal(JSON.parse(fb.rows()[0].meta).source, 'SubDL');
 
   // خادم ثانٍ بلا ملفات محلية ولا مفتاح SubDL: يقرأ من السحابة.
   const second = newStore(cloud);
@@ -99,7 +114,7 @@ test('غير موجودة ثم SubDL ثم الحفظ، ومستخدم خادم �
 test('نسخة التطبيق المطابقة لا تنزل الملف من Storage', async () => {
   const { fb, cloud } = make();
   await cloud.put('5:1', value(SRT));
-  const have = fb.docs.get('5_1_ar').checksum;
+  const have = fb.rows()[0].checksum;
   await serve({ store: newStore(cloud) }, async base => {
     const body = await (await fetch(`${base}/api/translations/5/1?have=${have}`)).json();
     assert.equal(body.unchanged, true);
@@ -110,12 +125,15 @@ test('نسخة التطبيق المطابقة لا تنزل الملف من Sto
 test('لا تكرار، وحماية رفع المدير، وتحديث الملف القديم', async () => {
   const { fb, cloud } = make();
   const results = await Promise.all([cloud.put('5:1', value(SRT)), cloud.put('5:1', value(SRT))]);
-  assert.equal(results.filter(r => r.stored).length, 1);
-  assert.equal(fb.state.uploads, 1);
+  assert.ok(results.some(r => r.stored));
+  assert.equal(fb.rows().length, 1);
+  assert.equal(fb.files.size, 1);
+  assert.equal(fb.total(), Buffer.byteLength(SRT));
   assert.deepEqual(await cloud.put('5:1', value(SRT)), { skipped: 'duplicate' });
   assert.deepEqual(await cloud.put('5:1', value(ASS, { origin: 'archive' })), { stored: true });
   assert.deepEqual(await cloud.put('5:1', value(SRT)), { skipped: 'protected' });
   assert.equal(fb.files.size, 1);
+  assert.equal(fb.total(), [...fb.files.values()][0].length);
 });
 
 test('الملفات الفارغة والتالفة لا تُرفع، والتالف في السحابة يُحذف', async () => {
@@ -123,13 +141,13 @@ test('الملفات الفارغة والتالفة لا تُرفع، والت�
   for (const bad of ['', '<html>error</html>', '1\n00:00:01,000 --> 00:00:02,000\nHello\n']) await assert.rejects(cloud.put('5:1', value(bad)));
   assert.equal(fb.state.uploads, 0);
   await cloud.put('5:1', value(SRT));
-  fb.files.set(fb.docs.get('5_1_ar').storagePath, Buffer.from('تالف'));
+  fb.files.set(fb.rows()[0].path, Buffer.from('تالف'));
   assert.equal(await cloud.get('5:1'), null);
-  assert.equal(fb.docs.size, 0);
+  assert.equal(fb.rows().length, 0);
   assert.deepEqual(await cloud.put('5:1', value(SRT)), { stored: true });
 });
 
-test('تعطل Firebase: الخادم يعمل، والرفع والحذف يعادان لاحقاً', () => withSubDL(async () => {
+test('تعطل الكاش: الخادم يعمل، والرفع والحذف يعادان لاحقاً', () => withSubDL(async () => {
   const { fb, cloud } = make();
   const store = newStore(cloud);
   fb.state.down = true;
@@ -140,14 +158,14 @@ test('تعطل Firebase: الخادم يعمل، والرفع والحذف يع�
     assert.equal(store.data.cloudPending['223:101'].action, 'put');
     fb.state.down = false;
     await store.retryPending();
-    assert.equal(fb.docs.size, 1);
+    assert.equal(fb.rows().length, 1);
     fb.state.down = true;
     store.deleteTranslation('223:101');
     await store.idle();
     assert.equal((await fetch(base + '/api/translations/223/101')).status, 404, 'المحذوفة لا تعود');
     fb.state.down = false;
     await store.retryPending();
-    assert.equal(fb.docs.size + fb.files.size, 0);
+    assert.equal(fb.rows().length + fb.files.size, 0);
   });
 }));
 
@@ -158,7 +176,7 @@ test('اسم العميل لا ينشر ترجمة في الكاش المشتر�
     assert.equal((await ask(base, { ...query, anilistId: 999 })).content, SRT);
   });
   await store.idle();
-  assert.equal(fb.docs.size, 0);
+  assert.equal(fb.rows().length, 0);
 }));
 
 test('لوحة الإدارة: تتطلب الرمز، وتعرض وتحذف', async () => {
@@ -173,7 +191,7 @@ test('لوحة الإدارة: تتطلب الرمز، وتعرض وتحذف', a
     const done = await (await fetch(base + '/api/admin/cloud/delete', { method: 'POST', headers, body: '{"anilistId":5,"episode":1}' })).json();
     assert.equal(done.pending, false);
   });
-  assert.equal(fb.docs.size + fb.files.size, 0);
+  assert.equal(fb.rows().length + fb.files.size, 0);
 });
 
 test('ASS وSRT يصلان إلى مسار المشغل في التطبيق', async () => {
@@ -192,9 +210,10 @@ test('ASS وSRT يصلان إلى مسار المشغل في التطبيق', as
   });
 });
 
-test('دون متغيرات البيئة يبقى Firebase معطلاً', async () => {
-  assert.equal(await connectFirebase({}), null);
-  assert.equal(await connectFirebase({ FIREBASE_STORAGE_BUCKET: 'x' }), null);
+test('دون متغيرات البيئة يبقى الكاش معطلاً، ولا يرسل السر دون تشفير', () => {
+  assert.equal(connectCloud({}), null);
+  assert.equal(connectCloud({ CACHE_WORKER_URL: 'https://x' }), null);
+  assert.throws(() => connectCloud({ CACHE_WORKER_URL: 'http://example.com', CACHE_API_KEY: 'k' }));
 });
 
 test('رفع أحدث أثناء رفع أقدم لا يضيع، والمحذوف أثناء التنزيل لا يعود', async () => {
@@ -205,7 +224,7 @@ test('رفع أحدث أثناء رفع أقدم لا يضيع، والمحذو�
   store.putTranslation('5:1', value(ASS, { origin: 'archive', importedAt: new Date(Date.now() + 1000).toISOString() }));
   await store.idle();
   await store.retryPending();
-  assert.equal(fb.docs.get('5_1_ar').format, 'ass');
+  assert.equal(fb.rows()[0].format, 'ass');
 
   let release;
   const gate = new Promise(r => { release = r; });
@@ -221,8 +240,58 @@ test('رفع أحدث أثناء رفع أقدم لا يضيع، والمحذو�
 test('المزامنة لا تستبدل ما في السحابة، والآلية لا تستبدل ترجمة المزود', async () => {
   const { fb, cloud } = make();
   await cloud.put('5:1', value(SRT));
-  const before = fb.docs.get('5_1_ar').checksum;
+  const before = fb.rows()[0].checksum;
   await cloud.put('5:1', value(ASS, { origin: 'machine' }));
   await cloud.put('5:1', value(ASS), { createOnly: true });
-  assert.equal(fb.docs.get('5_1_ar').checksum, before);
+  assert.equal(fb.rows()[0].checksum, before);
+});
+
+test('عند حد التخزين أو الرفع: يتوقف الرفع وتستمر القراءة', async () => {
+  for (const limits of [{ MAX_STORAGE_BYTES: String(Buffer.byteLength(SRT)) }, { MAX_UPLOADS_MONTH: '1' }]) {
+    const { fb, cloud } = make(limits);
+    await cloud.put('5:1', value(SRT));
+    await assert.rejects(cloud.put('5:2', value(ASS)), { status: 507 });
+    assert.equal(fb.files.size, 1);
+    assert.equal((await cloud.get('5:1')).content, SRT);
+    const stats = await cloud.stats();
+    assert.equal(stats.full, true);
+
+    const store = newStore(cloud);
+    store.putTranslation('5:2', value(ASS));
+    store.deleteTranslation('5:1');
+    await store.retryPending();
+    await store.idle();
+    assert.equal(fb.rows().length, 0, 'الحذف يعمل رغم امتلاء الرفع');
+    assert.ok(store.data.cloudPending['5:2'], 'الملف يبقى محلياً بانتظار الرفع');
+  }
+});
+
+test('التخزين داخل D1 دون R2 بالواجهة نفسها', async () => {
+  const { fb, cloud } = make({ useR2: false });
+  await cloud.put('5:1', value(ASS));
+  assert.equal((await cloud.get('5:1')).content, ASS);
+  assert.equal((await cloud.stats()).provider, 'd1');
+  await cloud.remove('5:1');
+  assert.equal(fb.total(), 0);
+});
+
+test('الـ Worker يرفض من لا يملك السر، ولا يقبل checksum خاطئاً', async () => {
+  const { fb } = make();
+  for (const headers of [{}, { Authorization: 'Bearer wrong' }]) assert.equal((await fb.fetcher('https://cache.test/v1/stats', { headers })).status, 401);
+  const bad = await fb.fetcher('https://cache.test/v1/subtitles/5%3A1', { method: 'PUT', headers: { Authorization: 'Bearer worker-secret' }, body: JSON.stringify({ content: SRT, format: 'srt', origin: 'provider', checksum: 'x' }) });
+  assert.equal(bad.status, 400);
+});
+
+test('تبديل مزود التخزين وفيه ملفات مرفوض دون حذف الفهرس، والنقل الصريح ينجح', async () => {
+  const { fb, cloud } = make();
+  await cloud.put('5:1', value(SRT, { origin: 'archive' }));
+  assert.deepEqual(await cloud.put('5:1', value(ASS)), { skipped: 'protected' });
+  assert.deepEqual(await cloud.put('5:1', value(ASS), { force: true }), { stored: true });
+  const bucket = fb.env.BUCKET;
+  delete fb.env.BUCKET;
+  await assert.rejects(cloud.get('5:1'), { status: 409 });
+  assert.equal(fb.rows().length, 1);
+  fb.env.BUCKET = bucket;
+  assert.equal((await cloud.get('5:1')).content, ASS);
+  assert.throws(() => connectCloud({ CACHE_WORKER_URL: 'http://localhost.example.com', CACHE_API_KEY: 'k' }));
 });

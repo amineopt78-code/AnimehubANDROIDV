@@ -178,7 +178,7 @@ export function createLibrary(store, { animeInfo = async () => null, ttlMs = 30 
     const target = jobKey(to.anilistId, to.episode);
     if (target === jobKey(from.anilistId, from.episode)) throw fail(400, 'الحلقة نفسها');
     if (store.hasTranslation(target) && !replace) throw fail(409, 'الحلقة الهدف فيها ترجمة، فعّل الاستبدال');
-    store.putTranslation(target, { ...source, title: from.anilistId === to.anilistId ? source.title : '' });
+    store.putTranslation(target, { ...source, title: from.anilistId === to.anilistId ? source.title : '' }, { force: true }); // نقل صريح من المدير
     remove(from.anilistId, from.episode);
     if (data.jobs[target]) Object.assign(data.jobs[target], { status: 'completed', progress: 100, error: '' });
     store.save();

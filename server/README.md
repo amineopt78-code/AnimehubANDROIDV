@@ -71,26 +71,23 @@ ANIVEXA_DIR=$HOME/old/anivexa-original node server.js
 
 المصادر في `server/sources/` (ملف لكل مصدر). Mirai وAnime-Arab-Sub يدويان، وConan-Arabic آلي بعد تأكيد حق إعادة التوزيع.
 
-## الكاش السحابي (Firebase)
+## الكاش السحابي (Cloudflare)
 
-التطبيق ← الخادم ← (المخزن المحلي ثم Firebase ثم المصادر). بدون الإعداد يعمل الخادم كما كان.
+التطبيق ← هذا الخادم ← (المخزن المحلي ثم Worker ثم المصادر). بدون الإعداد يعمل الخادم كما كان.
 
-- الفهرس: Firestore، مجموعة `subtitles`، مستند لكل حلقة `{anilistId}_{episode}_ar`.
-- الملفات: Storage في `subtitles/{anilistId}/{episode}/ar/{sha256}.ass|srt`.
-- ما رفعه المدير لا تستبدله ترجمة آلية أو مجلوبة من مزود.
+- `worker/worker.js`: واجهة API محمية بسر واحد `CACHE_API_KEY`. لا يوجد أي مفتاح R2 أو D1 (الربط داخل Cloudflare).
+- D1: الفهرس. R2: الملفات في `subtitles/{anilistId}/{episode}/ar/{sha256}.ass|srt`.
+- مزود الملفات في `worker/storage.js`. متغير المستودع `CACHE_STORAGE=d1` يحفظها مضغوطة داخل D1 دون R2.
+- عند بلوغ الحدود: يتوقف الرفع (507) وتبقى القراءة. الافتراضي: R2 ‏8GB، D1 ‏400MB، و100000 رفع شهرياً (`MAX_STORAGE_BYTES` و`MAX_UPLOADS_MONTH`).
+- الحدود تعمل على ما يمر عبر الـ Worker فقط. لا تجعل الـ bucket عاماً. R2 يُفوتر ما يتجاوز حصته، وباقي ملفاتك في الحساب تشاركه الحصة.
 
-الإعداد:
+### النشر (GitHub Actions، لأن wrangler لا يعمل على Termux)
 
-1. أنشئ مشروع Firebase، وفعّل Firestore وStorage. Storage يتطلب خطة Blaze (اضبط تنبيه ميزانية). الحصة المجانية للـ bucket الجديد في US-CENTRAL1 وUS-EAST1 وUS-WEST1 فقط.
-2. Project settings ← Service accounts ← Generate new private key. احفظ الملف خارج مجلد المشروع.
-3. من مجلد `server`: `npm install` (مكتبة Firebase تتطلب Node 22 أو أحدث؛ تأكد بـ `npm ls firebase-admin` أنها ثُبتت)
-4. انشر القواعد من جذر المستودع: `npx firebase-tools deploy --only firestore:rules,storage --project PROJECT_ID`
-5. شغّل:
+أسرار المستودع: `CLOUDFLARE_API_TOKEN` (صلاحيات Workers Scripts وD1 وR2: Edit)، `CLOUDFLARE_ACCOUNT_ID`، `CACHE_API_KEY`.
+يبدأ النشر `Deploy subtitle cache` عند دفع تغييرات `server/worker/`. بعد إضافة الأسرار أعد تشغيله من Actions بـ Re-run all jobs. ثم شغّل الخادم:
 
 ```
-GOOGLE_APPLICATION_CREDENTIALS=$HOME/keys/animehub.json FIREBASE_STORAGE_BUCKET=PROJECT_ID.firebasestorage.app node server.js
+CACHE_WORKER_URL=https://animehub-cache.NAME.workers.dev CACHE_API_KEY=... node server.js
 ```
 
-`SUBDL_PER_MINUTE` (الافتراضي 60): حد عمليات البحث الجديدة لكل عنوان IP. خلف نفق HTTPS يشترك الجميع في عنوان واحد، فارفعه عند الحاجة.
-
-من لوحة الإدارة «الكاش السحابي»: عرض وبحث وحذف وإعادة رفع وإحصائيات، و«رفع المكتبة المحلية» لنقل الترجمات المحفوظة سابقاً.
+من لوحة الإدارة «الكاش السحابي»: عرض وبحث وحذف وإعادة رفع، وإحصائيات الاستهلاك، و«رفع المكتبة المحلية».

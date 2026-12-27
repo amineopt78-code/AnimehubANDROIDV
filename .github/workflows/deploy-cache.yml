@@ -1,0 +1,61 @@
+name: Deploy subtitle cache
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix/subdl-auto-arabic]
+    paths:
+      - "server/worker/**"
+      - ".github/workflows/deploy-cache.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-subtitle-cache
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CACHE_API_KEY: ${{ secrets.CACHE_API_KEY }}
+      STORAGE: ${{ vars.CACHE_STORAGE || 'r2' }}
+      WRANGLER: npx --yes wrangler@4
+    defaults:
+      run:
+        working-directory: server/worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Deploy
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ] || [ -z "$CACHE_API_KEY" ]; then
+            echo "::notice::Cloudflare secrets are not set, deployment skipped"
+            exit 0
+          fi
+          case "$STORAGE" in r2|d1) ;; *) echo "CACHE_STORAGE must be r2 or d1"; exit 1;; esac
+          db_id() { $WRANGLER d1 list --json | jq -r '.[] | select(.name=="animehub-cache") | .uuid'; }
+          ID="$(db_id)"
+          if [ -z "$ID" ]; then $WRANGLER d1 create animehub-cache; ID="$(db_id)"; fi
+          cat > wrangler.toml <<CONFIG
+          name = "animehub-cache"
+          main = "worker.js"
+          compatibility_date = "2026-01-01"
+          workers_dev = true
+
+          [[d1_databases]]
+          binding = "DB"
+          database_name = "animehub-cache"
+          database_id = "$ID"
+          CONFIG
+          if [ "$STORAGE" = "r2" ]; then
+            $WRANGLER r2 bucket info animehub-subtitles >/dev/null 2>&1 || $WRANGLER r2 bucket create animehub-subtitles
+            printf '\n[[r2_buckets]]\nbinding = "BUCKET"\nbucket_name = "animehub-subtitles"\n' >> wrangler.toml
+          fi
+          $WRANGLER d1 execute animehub-cache --remote --yes --file=schema.sql
+          $WRANGLER deploy
+          printf '%s' "$CACHE_API_KEY" | $WRANGLER secret put CACHE_API_KEY

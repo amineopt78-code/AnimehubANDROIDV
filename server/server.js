@@ -16,7 +16,7 @@ import { fetchAnime } from '../AnimeHub-Android/src/anilist.js';
 import { createLibrary, contentHash, inspectSubtitle } from './library.js';
 import { SOURCES } from './sources/index.js';
 import { LIMITS } from './zip.js';
-import { connectFirebase, withCloud } from './cloud.js';
+import { connectCloud, withCloud } from './cloud.js';
 
 const MAX_REQUESTS = 3000;
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -212,10 +212,10 @@ export function createApp({ store, queue, adminToken = '', subdlApiKey = '', epi
         } catch (error) {
           if (error.status === 400) throw error;
           monitor.log('cloud', error.message);
-          throw fail(502, 'تعذر الاتصال بـ Firebase');
+          throw fail(502, 'تعذر الاتصال بالكاش السحابي');
         }
       }
-      if (!cloud) throw fail(503, 'Firebase غير مضبوط على الخادم');
+      if (!cloud) throw fail(503, 'الكاش السحابي غير مضبوط على الخادم');
       if (b === 'sync') { store.syncAll(); store.retryPending(); return { queued: Object.keys(data.cloudPending).length }; }
       if (b === 'delete') {
         const body = await readBody(req);
@@ -372,7 +372,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const monitor = createMonitor();
   let cloudState = 'غير مضبوط (الترجمات على هذا الجهاز فقط)';
   try {
-    const cloud = await connectFirebase(env, { log: monitor.log });
+    const cloud = connectCloud(env, { log: monitor.log });
     if (cloud) {
       store = withCloud(store, cloud, { log: monitor.log });
       cloudState = 'مضبوط (لم يُختبر الاتصال بعد)';
@@ -411,7 +411,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     if (!env.ADMIN_TOKEN) console.log('تنبيه: ADMIN_TOKEN غير مضبوط، لوحة الإدارة معطلة');
     for (const engine of orchestrator.status()) console.log(`${engine.label}: ${engine.configured ? 'مضبوط' : 'غير مضبوط'}`);
     console.log('SubDL: ' + (env.SUBDL_API_KEY ? 'مضبوط' : 'غير مضبوط (اضبط SUBDL_API_KEY)'));
-    console.log('Firebase: ' + cloudState);
+    console.log('الكاش السحابي: ' + cloudState);
     console.log('وضع Gemini: ' + (env.TRANSLATE_MODE === 'fast' ? 'سريع' : 'دقيق'));
     await supervisor.boot(env.ANIVEXA_AUTOSTART !== 'false');
     console.log('Anivexa: ' + supervisor.status().state + ' ' + supervisor.status().message);

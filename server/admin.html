@@ -410,7 +410,7 @@ $('lib-refresh').onclick = action(async () => { await loadSources(); await loadL
 $('login').addEventListener('click', () => { setTimeout(() => loadSources().then(loadLibrary).catch(error => say(error.message)), 0); });
 if (sessionStorage.getItem('token')) setTimeout(() => loadSources().then(loadLibrary).catch(() => {}), 0);
 
-const cloudNote = r => r.enabled ? (r.pending ? 'بانتظار الرفع: ' + r.pending : '') : 'Firebase غير مضبوط على الخادم';
+const cloudNote = r => r.enabled ? (r.pending ? 'بانتظار الرفع: ' + r.pending : '') : 'الكاش السحابي غير مضبوط على الخادم';
 async function loadCloud() {
   const query = new URLSearchParams();
   const id = $('cloud-id').value.trim();
@@ -439,7 +439,8 @@ $('cloud-load').onclick = action(loadCloud);
 $('cloud-stats').onclick = action(async () => {
   const s = await api('cloud/stats');
   $('cloud-state').textContent = s.enabled
-    ? `الملفات ${s.files} · ASS ${s.ass} · SRT ${s.srt} · الحجم ${s.bytes == null ? '—' : (s.bytes / 1048576).toFixed(1) + 'MB'} · بانتظار الرفع ${s.pending}`
+    ? `${s.provider.toUpperCase()} · الملفات ${s.files} · ASS ${s.ass} · SRT ${s.srt} · التخزين ${(s.bytes / 1048576).toFixed(1)} من ${(s.maxBytes / 1048576).toFixed(0)}MB · رفع الشهر ${s.uploads} من ${s.maxUploads} · بانتظار الرفع ${s.pending}`
+      + (s.full ? ' · ⛔ توقف الرفع، القراءة مستمرة' : s.warning ? ' · ⚠️ اقتربت من الحد' : '')
     : cloudNote(s);
 });
 $('cloud-sync').onclick = action(async () => 'في طابور الرفع: ' + (await api('cloud/sync', {})).queued);

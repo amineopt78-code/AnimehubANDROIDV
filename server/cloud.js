@@ -1,135 +1,82 @@
-// الكاش السحابي المركزي: فهرس في Firestore وملفات في Firebase Storage.
-// يعمل تحت مخزن الخادم المحلي، ولا يصل إليه التطبيق مباشرة.
+// الكاش السحابي تحت مخزن الخادم المحلي. لا يصل إليه التطبيق مباشرة.
+// المزود أي كائن فيه get/put/remove/list/stats؛ الحالي Cloudflare Worker (server/worker/).
 import { inspectSubtitle } from './library.js';
 
-const COLLECTION = 'subtitles';
-const RANK = { archive: 3, provider: 2, machine: 1 };
 const fail = (status, message) => Object.assign(new Error(message), { status });
-const parseKey = key => { const [anilistId, episode] = key.split(':').map(Number); return { anilistId, episode }; };
-export const docId = key => key.replace(':', '_') + '_ar';
 
-export function createCloudCache({ db, bucket, timeoutMs = 5000, missTtlMs = 5 * 60000, now = Date.now, log = () => {} }) {
-  const ref = key => db.collection(COLLECTION).doc(docId(key));
+export function createWorkerCache({ url, apiKey, timeoutMs = 5000, missTtlMs = 5 * 60000, now = Date.now, log = () => {}, fetcher = (...args) => fetch(...args) }) {
+  const base = url.replace(/\/+$/, '') + '/v1/';
   const misses = new Map();
+  const path = key => 'subtitles/' + encodeURIComponent(key);
 
-  // انقطاع Firebase لا يعلق طلب المستخدم.
-  function limit(promise) {
-    let timer;
-    const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(fail(504, 'انتهت مهلة Firebase')), timeoutMs); });
-    return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+  async function call(route, { method = 'GET', body, timeout = timeoutMs } = {}) {
+    let response;
+    try {
+      response = await fetcher(base + route, {
+        method, headers: { Authorization: 'Bearer ' + apiKey, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        body: body && JSON.stringify(body), signal: AbortSignal.timeout(timeout)
+      });
+    } catch { throw fail(504, 'تعذر الاتصال بالكاش السحابي'); }
+    const data = await response.json().catch(() => null);
+    // 404 من عنوان خاطئ لا يعني "لا توجد ترجمة".
+    if (response.ok && data) return data;
+    if (response.status === 404 && data?.error === 'لا توجد ترجمة') return null;
+    throw fail(response.ok ? 502 : response.status, data?.error || 'الكاش السحابي HTTP ' + response.status);
   }
 
-  async function head(key) {
-    const snapshot = await limit(ref(key).get());
-    return snapshot.exists ? snapshot.data() : null;
-  }
-
-  /** يعيد null إن لم توجد، ويرمي خطأ إن تعذر الوصول. لا ينزل الملف إن كانت النسخة هي have. */
+  /** يعيد null إن لم توجد، ويرمي خطأ إن تعذر الوصول. */
   async function get(key, have = '') {
     if (misses.get(key) > now()) return null;
-    const meta = await head(key);
-    if (!meta) {
+    const found = await call(path(key) + (have ? '?have=' + encodeURIComponent(have) : ''));
+    if (!found) {
       if (misses.size >= 2000) misses.delete(misses.keys().next().value);
       misses.set(key, now() + missTtlMs);
       return null;
     }
-    if (have && meta.checksum === have) return { unchanged: true, checksum: have, origin: meta.origin };
-    const [bytes] = await limit(bucket.file(meta.storagePath).download());
+    if (found.unchanged) return found;
     let file;
-    try { file = inspectSubtitle(bytes); } catch {}
-    if (file?.sha256 !== meta.checksum) {
-      // نسخة تالفة: تُحذف حتى يحل محلها ملف سليم من المصادر.
-      log('cloud', 'ملف تالف حُذف من السحابة: ' + meta.storagePath);
+    try { file = inspectSubtitle(Buffer.from(found.content)); } catch {}
+    if (file?.sha256 !== found.checksum) {
+      log('cloud', 'ملف تالف حُذف من السحابة: ' + key);
       await remove(key).catch(error => log('cloud', error.message));
       return null;
     }
-    return {
-      format: file.format, content: file.content, sha256: file.sha256, origin: meta.origin,
-      provider: meta.provider || meta.source, translator: meta.translator || '', release: meta.release || '',
-      title: meta.title || '', sourceFile: meta.sourceFile || '', ...(meta.engines ? { engines: meta.engines } : {}),
-      importedAt: meta.updatedAt
-    };
+    const { checksum, storagePath, size, cues, animeId, episodeNumber, language, source, createdAt, updatedAt, ...meta } = found;
+    return { ...meta, content: file.content, format: file.format, sha256: file.sha256, provider: meta.provider || source, importedAt: updatedAt };
   }
 
-  /** يرفع الملف إن كان جديداً. لا تستبدل ترجمة آلية أو آلية الجلب ملفاً رفعه المدير. */
-  async function put(key, value, { createOnly = false } = {}) {
-    const bytes = Buffer.from(String(value.content || ''), 'utf8');
-    const file = inspectSubtitle(bytes); // يرفض الفارغ والتالف وغير العربي والأكبر من 8MB
-    const { anilistId, episode } = parseKey(key);
+  async function put(key, value, { createOnly = false, force = false } = {}) {
+    const file = inspectSubtitle(Buffer.from(String(value.content || ''))); // يرفض الفارغ والتالف وغير العربي
     const origin = value.origin || 'provider';
-    // الأعلى رتبة لا يُستبدل بالأدنى، ونسخة المدير الأقدم لا تمحو الأحدث.
-    const protectedBy = meta => Boolean(meta) && (createOnly
-      || (RANK[meta.origin] || 0) > (RANK[origin] || 0)
-      || (meta.origin === 'archive' && origin === 'archive' && value.importedAt < meta.updatedAt));
-
-    const before = await head(key);
-    if (before?.checksum === file.sha256) return { skipped: 'duplicate' };
-    if (protectedBy(before)) return { skipped: 'protected' };
-
-    const storagePath = `${COLLECTION}/${anilistId}/${episode}/ar/${file.sha256}.${file.format}`;
-    try {
-      // ifGenerationMatch: 0 يعني "ارفع فقط إن لم يكن موجوداً"، فلا يتكرر الرفع عند التزامن.
-      await limit(bucket.file(storagePath).save(bytes, {
-        resumable: false, contentType: 'text/plain; charset=utf-8', preconditionOpts: { ifGenerationMatch: 0 }
-      }));
-    } catch (error) { if (Number(error.code) !== 412) throw error; }
-
-    const outcome = await limit(db.runTransaction(async transaction => {
-      const snapshot = await transaction.get(ref(key));
-      const current = snapshot.exists ? snapshot.data() : null;
-      if (current?.checksum === file.sha256) return { skipped: 'duplicate' };
-      if (protectedBy(current)) return { skipped: 'protected', orphan: storagePath };
-      const stamp = new Date(now()).toISOString();
-      transaction.set(ref(key), {
-        animeId: anilistId, episodeNumber: episode, seasonNumber: null, // كل موسم في AniList له معرف مستقل
-        language: 'ar', format: file.format, storagePath, checksum: file.sha256, size: bytes.length, cues: file.cues,
-        source: value.provider || origin, origin, provider: value.provider || '', translator: value.translator || '',
-        release: value.release || '', title: value.title || '', sourceFile: value.sourceFile || '',
-        ...(value.engines ? { engines: value.engines } : {}),
-        createdAt: current?.createdAt || stamp, updatedAt: stamp
-      });
-      return { stored: true, orphan: current?.storagePath };
-    }));
+    const result = await call(path(key) + (force ? '?force=1' : createOnly ? '?createOnly=1' : ''), {
+      method: 'PUT', timeout: Math.max(timeoutMs, 30000), // الرفع المنقطع قد يكتمل بعد حذف لاحق
+      body: { ...value, content: file.content, format: file.format, checksum: file.sha256, cues: file.cues, origin, source: value.provider || origin }
+    });
     misses.delete(key);
-    if (outcome.orphan) await drop(outcome.orphan);
-    return outcome.stored ? { stored: true } : { skipped: outcome.skipped };
+    return result;
   }
-
-  const drop = path => limit(bucket.file(path).delete({ ignoreNotFound: true })).catch(error => log('cloud', error.message));
 
   async function remove(key) {
-    const meta = await head(key);
-    if (!meta) return;
-    await limit(ref(key).delete());
-    await drop(meta.storagePath);
+    await call(path(key), { method: 'DELETE' });
     misses.delete(key);
   }
 
-  async function list({ anilistId, episode, size = 100 } = {}) {
-    if (anilistId && episode !== undefined) {
-      const meta = await head(`${anilistId}:${episode}`);
-      return meta ? [meta] : [];
-    }
-    const collection = db.collection(COLLECTION);
-    const query = anilistId ? collection.where('animeId', '==', anilistId).limit(500) : collection.orderBy('updatedAt', 'desc').limit(size);
-    const snapshot = await limit(query.get());
-    const rows = snapshot.docs.map(doc => doc.data());
-    return anilistId ? rows.sort((a, b) => a.episodeNumber - b.episodeNumber) : rows;
+  async function list({ anilistId, episode } = {}) {
+    const { items } = await call('subtitles' + (anilistId ? '?anilistId=' + anilistId : ''));
+    return episode === undefined ? items : items.filter(item => item.episodeNumber === episode);
   }
 
-  // استعلامات تجميعية: لا تقرأ كل المستندات.
-  async function stats() {
-    const collection = db.collection(COLLECTION);
-    const count = query => limit(query.count().get()).then(s => s.data().count);
-    const [files, ass, srt] = await Promise.all([count(collection), count(collection.where('format', '==', 'ass')), count(collection.where('format', '==', 'srt'))]);
-    const { AggregateField } = await import('firebase-admin/firestore').catch(() => ({}));
-    const bytes = AggregateField
-      ? (await limit(collection.aggregate({ bytes: AggregateField.sum('size') }).get())).data().bytes
-      : null;
-    return { files, ass, srt, bytes };
-  }
+  return { get, put, remove, list, stats: () => call('stats') };
+}
 
-  return { head, get, put, remove, list, stats };
+/** يعيد null إن لم تضبط المتغيرات. */
+export function connectCloud(env, options = {}) {
+  const url = String(env.CACHE_WORKER_URL || '').trim();
+  const apiKey = String(env.CACHE_API_KEY || '').trim();
+  if (!url || !apiKey) return null;
+  // السر لا يرسل دون تشفير إلا لنفس الجهاز (للتجربة المحلية).
+  if (!/^https:\/\/|^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(url)) throw new Error('CACHE_WORKER_URL يجب أن يبدأ بـ https');
+  return createWorkerCache({ url, apiKey, ...options });
 }
 
 /**
@@ -145,15 +92,17 @@ export function withCloud(store, cloud, { log = () => {} } = {}) {
   let chain = Promise.resolve();
   let seq = Date.now();
 
+  let fullUntil = 0; // الحد بلغ: لا نكرر محاولات الرفع ساعة، والحذف والقراءة مستمران.
   async function send(key) {
     const entry = data.cloudPending[key];
-    if (!entry) return true;
+    if (!entry || (entry.action !== 'delete' && Date.now() < fullUntil)) return true;
     try {
       const value = entry.action === 'delete' ? null : store.getTranslation(key);
       if (entry.action === 'delete') await cloud.remove(key);
-      else if (value) await cloud.put(key, value, { createOnly: entry.action === 'sync' });
+      else if (value) await cloud.put(key, value, { createOnly: entry.action === 'sync', force: entry.action === 'force' });
     } catch (error) {
       log('cloud', `${key}: ${error.message}`);
+      if (error.status === 507) { fullUntil = Date.now() + 3600000; return true; }
       if (error.status !== 400 && error.status !== 413) return false; // عطل مؤقت: يبقى في الانتظار
     }
     // إن وصلت عملية أحدث أثناء الإرسال تبقى في الانتظار.
@@ -188,14 +137,14 @@ export function withCloud(store, cloud, { log = () => {} } = {}) {
       return found;
     } catch (error) {
       log('cloud', `${key}: ${error.message}`);
-      return { unavailable: true }; // تعطل Firebase لا يوقف مصادر الترجمة المعتادة.
+      return { unavailable: true }; // تعطل الكاش لا يوقف مصادر الترجمة المعتادة.
     }
   }
 
   return {
     ...store,
     cloud,
-    putTranslation: (key, value) => { store.putTranslation(key, value); mark(key, 'put'); },
+    putTranslation: (key, value, { force = false } = {}) => { store.putTranslation(key, value); mark(key, force ? 'force' : 'put'); },
     deleteTranslation: key => { store.deleteTranslation(key); mark(key, 'delete'); },
     /** يضمن وجود نسخة محلية إن كانت في السحابة. الطلبات المتزامنة تتشارك تنزيلاً واحداً. */
     pull(key, have = '') {
@@ -215,19 +164,4 @@ export function withCloud(store, cloud, { log = () => {} } = {}) {
     },
     idle: key => (key ? queued.get(key) || Promise.resolve() : chain)
   };
-}
-
-/** يعيد null إن لم تضبط المتغيرات. لا يقرأ أي سر من المستودع. */
-export async function connectFirebase(env, options = {}) {
-  const bucketName = String(env.FIREBASE_STORAGE_BUCKET || '').trim();
-  const keyFile = String(env.GOOGLE_APPLICATION_CREDENTIALS || '').trim();
-  const emulator = Boolean(env.FIRESTORE_EMULATOR_HOST);
-  if (!bucketName || (!keyFile && !emulator)) return null;
-  const [{ initializeApp, applicationDefault }, { getFirestore }, { getStorage }] = await Promise.all([
-    import('firebase-admin/app'), import('firebase-admin/firestore'), import('firebase-admin/storage')
-  ]);
-  const app = initializeApp(emulator
-    ? { projectId: env.GCLOUD_PROJECT || 'demo-animehub', storageBucket: bucketName }
-    : { credential: applicationDefault(), storageBucket: bucketName });
-  return createCloudCache({ db: getFirestore(app), bucket: getStorage(app).bucket(), ...options });
 }
