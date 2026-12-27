@@ -295,3 +295,18 @@ test('تبديل مزود التخزين وفيه ملفات مرفوض دون �
   assert.equal((await cloud.get('5:1')).content, ASS);
   assert.throws(() => connectCloud({ CACHE_WORKER_URL: 'http://localhost.example.com', CACHE_API_KEY: 'k' }));
 });
+
+test('ما يُرفع للسحابة: الآلية وSubDL والمدير، لا عربية المزود', async () => {
+  const { fb, cloud } = make();
+  const store = newStore(cloud);
+  store.putTranslation('1:1', value(SRT, { origin: 'machine', provider: 'anizone' }));
+  store.putTranslation('1:2', value(SRT, { provider: 'SubDL' }));
+  store.putTranslation('1:3', value(SRT, { provider: 'animedunya' }));
+  store.putTranslation('1:4', value(SRT, { origin: 'archive', provider: 'يدوي' }));
+  await store.idle();
+  store.syncAll(); // زر "رفع المكتبة المحلية" يحترم القاعدة أيضاً.
+  await store.retryPending();
+  await store.idle();
+  assert.deepEqual(fb.rows().map(row => row.key), ['1:1', '1:2', '1:4']);
+  assert.deepEqual(store.data.cloudPending, {});
+});

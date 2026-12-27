@@ -79,6 +79,9 @@ export function connectCloud(env, options = {}) {
   return createWorkerCache({ url, apiKey, ...options });
 }
 
+/** السحابة المشتركة: رفع المدير، والترجمة الآلية، وSubDL. عربية مزودات الفيديو لا تُرفع. */
+export const shareable = value => value.origin === 'archive' || value.origin === 'machine' || value.provider === 'SubDL';
+
 /**
  * يغلف المخزن المحلي: القراءة المحلية أولاً ثم السحابة، والكتابة والحذف يُنسخان للسحابة.
  * ما فشل بسبب انقطاع يبقى في data.cloudPending ويعاد لاحقاً.
@@ -99,7 +102,7 @@ export function withCloud(store, cloud, { log = () => {} } = {}) {
     try {
       const value = entry.action === 'delete' ? null : store.getTranslation(key);
       if (entry.action === 'delete') await cloud.remove(key);
-      else if (value) await cloud.put(key, value, { createOnly: entry.action === 'sync', force: entry.action === 'force' });
+      else if (value && shareable(value)) await cloud.put(key, value, { createOnly: entry.action === 'sync', force: entry.action === 'force' });
     } catch (error) {
       log('cloud', `${key}: ${error.message}`);
       if (error.status === 507) { fullUntil = Date.now() + 3600000; return true; }
