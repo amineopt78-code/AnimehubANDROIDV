@@ -310,3 +310,16 @@ test('ما يُرفع للسحابة: الآلية وSubDL والمدير، لا
   assert.deepEqual(fb.rows().map(row => row.key), ['1:1', '1:2', '1:4']);
   assert.deepEqual(store.data.cloudPending, {});
 });
+
+test('ملف متعثر لا يوقف بقية الطابور', async () => {
+  const sent = [];
+  const cloud = { put: async key => { if (key === '21:492') throw Object.assign(new Error('timeout'), { status: 504 }); sent.push(key); }, get: async () => null, remove: async () => {} };
+  const store = newStore(cloud);
+  for (const key of ['21:492', '21:493', '21:494']) store.putTranslation(key, value(SRT));
+  await store.idle();
+  sent.length = 0;
+  store.syncAll();
+  await store.retryPending();
+  assert.deepEqual(sent.sort(), ['21:493', '21:494']);
+  assert.deepEqual(Object.keys(store.data.cloudPending), ['21:492']);
+});

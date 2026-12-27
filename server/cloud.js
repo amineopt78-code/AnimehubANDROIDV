@@ -4,7 +4,7 @@ import { inspectSubtitle } from './library.js';
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
-export function createWorkerCache({ url, apiKey, timeoutMs = 5000, missTtlMs = 5 * 60000, now = Date.now, log = () => {}, fetcher = (...args) => fetch(...args) }) {
+export function createWorkerCache({ url, apiKey, timeoutMs = 15000, missTtlMs = 5 * 60000, now = Date.now, log = () => {}, fetcher = (...args) => fetch(...args) }) {
   const base = url.replace(/\/+$/, '') + '/v1/';
   const misses = new Map();
   const path = key => 'subtitles/' + encodeURIComponent(key);
@@ -16,7 +16,10 @@ export function createWorkerCache({ url, apiKey, timeoutMs = 5000, missTtlMs = 5
         method, headers: { Authorization: 'Bearer ' + apiKey, ...(body ? { 'Content-Type': 'application/json' } : {}) },
         body: body && JSON.stringify(body), signal: AbortSignal.timeout(timeout)
       });
-    } catch { throw fail(504, 'تعذر الاتصال بالكاش السحابي'); }
+    } catch (error) {
+      // السبب الفعلي (مهلة، DNS، انقطاع) يظهر في "مراقبة الخوادم".
+      throw fail(504, `تعذر الاتصال بالكاش السحابي (${error.cause?.code || error.name || error.message})`);
+    }
     const data = await response.json().catch(() => null);
     // 404 من عنوان خاطئ لا يعني "لا توجد ترجمة".
     if (response.ok && data) return data;
@@ -157,8 +160,15 @@ export function withCloud(store, cloud, { log = () => {} } = {}) {
       return pulling.get(id);
     },
     async retryPending() {
-      // نتوقف عند أول عطل بدل تجربة كل المفاتيح على خدمة متوقفة.
-      for (const key of Object.keys(data.cloudPending)) if (!await enqueue(key)) break;
+      // ملف واحد متعثر لا يوقف البقية. ثلاثة إخفاقات متتالية تعني أن الخدمة متوقفة.
+      let failures = 0;
+      for (const key of Object.keys(data.cloudPending)) {
+        if (await enqueue(key)) { failures = 0; continue; }
+        // المتعثر ينتقل إلى آخر الطابور.
+        const entry = data.cloudPending[key];
+        if (entry) { delete data.cloudPending[key]; data.cloudPending[key] = entry; store.save(); }
+        if (++failures >= 3) break;
+      }
     },
     syncAll() {
       for (const { key } of store.listTranslations()) data.cloudPending[key] ||= { action: 'sync', seq: ++seq };
