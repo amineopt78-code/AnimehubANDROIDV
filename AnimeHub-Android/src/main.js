@@ -436,6 +436,10 @@ function playEpisode(a, number) {
       return id && /(^|\.)pixeldrain\.(com|net|dev)$/i.test(u.hostname) ? `${u.origin}/api/file/${id}` : '';
     } catch { return ''; }
   };
+  // مؤقتاً: أوقف التبديل التلقائي لسيرفرات PD/MF/MF2 أثناء تشخيص انقطاع الفيديو.
+  // يمكن إعادته دون بناء جديد عبر localStorage.setItem('animehub:auto-failover', '1').
+  const autoFailover = () => { try { return localStorage.getItem('animehub:auto-failover') === '1'; } catch { return false; } };
+  const holdCloud = () => Boolean(currentCandidate && isCloudServer(currentCandidate) && !autoFailover());
   const deviceTried = new Set();
   let currentCandidate = null;
   let currentMode = '';
@@ -493,6 +497,11 @@ function playEpisode(a, number) {
   async function fail(message) {
     clearTimeout(watchdog);
     if (!alive()) return;
+    if (holdCloud()) {
+      errorBox.querySelector('span').textContent = message;
+      errorBox.classList.remove('hidden');
+      return;
+    }
     // فشل البث عبر Cloudflare: نسجل السبب الفعلي ثم نجرب التشغيل من الجهاز مرة واحدة قبل مصدر آخر.
     const failing = currentCandidate;
     if (failing && isCloudServer(failing) && currentMode === 'worker' && !deviceTried.has(failing.url)) {
@@ -581,7 +590,7 @@ function playEpisode(a, number) {
     }
     video.play().catch(() => {});
     clearTimeout(watchdog);
-    watchdog = setTimeout(() => { if (alive() && video.readyState < 1) fail('المصدر لم يستجب. اختر مصدراً آخر.'); }, 25000);
+    watchdog = setTimeout(() => { if (alive() && video.readyState < 1 && !holdCloud()) fail('المصدر لم يستجب. اختر مصدراً آخر.'); }, 25000);
   }
 
   video.addEventListener('error', () => { if (alive() && !state.hls) fail(`تعذر تشغيل هذا المصدر (video ${video.error?.code || '?'}). اختر مصدراً آخر.`); });
