@@ -1,0 +1,6 @@
+public/libass/
+server/data/
+node_modules/
+.wrangler/
+.dev.vars
+.env
