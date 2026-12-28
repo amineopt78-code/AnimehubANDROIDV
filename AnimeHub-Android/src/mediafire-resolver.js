@@ -31,6 +31,10 @@ function decodeHtml(value) {
 
 function findDirectLink(html, pageUrl) {
   const links = [];
+  // الرابط الحقيقي قد يكون مشفراً بـ base64 في data-scrambled-url والـ href فارغ.
+  for (const match of html.matchAll(/data-scrambled-url\s*=\s*["']([^"']+)["']/gi)) {
+    try { links.push(atob(match[1].trim())); } catch { /* ليست base64 */ }
+  }
   const anchorPattern = /<a\b[^>]*?href\s*=\s*(["'])(.*?)\1[^>]*>/gis;
   for (const match of html.matchAll(anchorPattern)) links.push(match[2]);
   // MediaFire may place the same download URL in a script/config attribute.

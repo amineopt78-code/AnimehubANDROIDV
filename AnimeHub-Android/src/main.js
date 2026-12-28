@@ -437,6 +437,7 @@ function playEpisode(a, number) {
     } catch { return ''; }
   };
   const deviceTried = new Set();
+  let workerReason = '';
   let currentCandidate = null;
   let currentMode = '';
 
@@ -500,7 +501,7 @@ function playEpisode(a, number) {
       const generation = candidateGeneration;
       const reason = currentUrl.includes('/v1/episode-servers/stream') ? await probeWorker(currentUrl) : '';
       if (!alive() || generation !== candidateGeneration) return;
-      if (reason) message = `${failing.server}: ${reason}`;
+      if (reason) workerReason = `${failing.server} عبر Cloudflare: ${reason}`;
       toast(reason ? `تعذر البث عبر Cloudflare (${reason}). نجرب التشغيل المباشر` : 'نجرب التشغيل المباشر');
       status.textContent = reason ? `Cloudflare ${failing.server}: ${reason}` : status.textContent;
       playCandidate(failing, video.currentTime, 'device');
@@ -516,7 +517,7 @@ function playEpisode(a, number) {
     }
     currentUrl = '';
     if (!searched) { discover(true); return; }
-    errorBox.querySelector('span').textContent = message;
+    errorBox.querySelector('span').textContent = workerReason ? `${message} (${workerReason})` : message;
     errorBox.classList.remove('hidden');
   }
 

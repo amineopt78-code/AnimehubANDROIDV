@@ -59,3 +59,9 @@ test('يرفض رابطاً غير MediaFire وصفحة بلا رابط تنزي
     request: async url => ({ status: 200, url, data: '<html>Download unavailable</html>' })
   }), /لم يُعثر/);
 });
+
+test('MediaFire: رابط مشفر base64 في data-scrambled-url', async () => {
+  const scrambled = Buffer.from('https://download8.mediafire.com/x/ep.mp4').toString('base64');
+  const request = async () => ({ status: 200, url: 'https://www.mediafire.com/file/a/b/file', data: `<a id="downloadButton" href="#" data-scrambled-url="${scrambled}">x</a>` });
+  assert.equal(await resolveMediaFireUrl('https://www.mediafire.com/file/a/b/file', { request }), 'https://download8.mediafire.com/x/ep.mp4');
+});

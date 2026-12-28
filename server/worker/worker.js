@@ -376,6 +376,10 @@ async function resolveWitcherMediaFire(input) {
     const html = await response.text();
     if (html.length > 3000000) throw fail(413, 'صفحة MediaFire أكبر من الحد المسموح');
     const candidates = [];
+    // صفحات MediaFire الحديثة تضع الرابط الحقيقي مشفراً بـ base64 في data-scrambled-url والـ href فارغ.
+    for (const match of html.matchAll(/data-scrambled-url\s*=\s*["']([^"']+)["']/gi)) {
+      try { candidates.push(atob(match[1].trim())); } catch { /* قيمة غير base64: نتجاهلها */ }
+    }
     for (const match of html.matchAll(/<a\b([^>]*)>/gi)) {
       const attrs = match[1], href = attrs.match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
       if (!href) continue;
@@ -502,8 +506,9 @@ async function streamEpisodeServer(request, env, url) {
     ({ response, url: finalUrl } = await attempt(upstream));
   }
   if (![200, 206, 416].includes(response.status)) {
-    response.body?.cancel?.();
-    throw streamError('upstream', response.status === 403 ? 502 : response.status, 'مصدر الفيديو رفض طلب التشغيل (HTTP ' + response.status + ')');
+    // نص الرفض (مثلاً حد تنزيل Pixeldrain أو تحدي كابتشا) يظهر في الرسالة ليعرف المستخدم السبب الحقيقي.
+    const detail = (await response.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 160);
+    throw streamError('upstream', response.status === 403 ? 502 : response.status, 'مصدر الفيديو رفض طلب التشغيل (HTTP ' + response.status + ')' + (detail ? ': ' + detail : ''));
   }
   const out = new Headers({
     'Access-Control-Allow-Origin': '*',

@@ -204,3 +204,23 @@ test('أخطاء واضحة بمرحلة الفشل: سجل غير موجود، 
   assert.equal(response.status, 400);
   assert.equal((await stream(env, { animeId: 'x' })).status, 400);
 });
+
+test('MF: صفحة حديثة برابط مشفر base64 في data-scrambled-url (href فارغ)', () => {
+  const scrambled = Buffer.from('https://download5.mediafire.com/s/ep.mp4').toString('base64');
+  return withUpstream((url, init) => url.hostname.startsWith('download') ? ranged(init.headers)
+    : new Response(`<a id="downloadButton" href="#" data-scrambled-url="${scrambled}">Download</a>`, { status: 200 }), async calls => {
+    const { sql, env } = d1(); seed(sql, { type: 'MF', url: MF_PAGE });
+    assert.equal((await stream(env, { serverType: 'MF' })).status, 200);
+    assert.equal(calls[1].url, 'https://download5.mediafire.com/s/ep.mp4');
+  });
+});
+
+test('PD: رفض المصدر (حد التنزيل/كابتشا) يظهر نصه في رسالة الخطأ', () => withUpstream(() =>
+  new Response('{"success":false,"value":"file_rate_limited_captcha_required"}', { status: 403 }), async () => {
+  const { sql, env } = d1(); seed(sql, { type: 'PD', url: PD_PAGE });
+  const response = await stream(env);
+  const body = await response.json();
+  assert.equal(response.status, 502);
+  assert.equal(body.stage, 'upstream');
+  assert.match(body.error, /file_rate_limited_captcha_required/);
+}));
