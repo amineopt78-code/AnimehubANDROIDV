@@ -232,9 +232,10 @@ async function cacheWitcherEpisode(env, animeId, episode, found) {
 export default {
   async fetch(request, env) {
     try {
-      if (!await authorized(request, env)) throw fail(401, 'غير مصرح');
       const url = new URL(request.url);
       const [version, resource, raw] = url.pathname.split('/').filter(Boolean);
+      const publicEpisodeRead = request.method === 'GET' && version === 'v1' && resource === 'episode-servers' && /^\\d+$/.test(raw || '') && /^\\d+(?:\\.\\d+)?$/.test(url.pathname.split('/').filter(Boolean)[3] || '');
+      if (!publicEpisodeRead && !await authorized(request, env)) throw fail(401, 'غير مصرح');
       const storage = createStorage(env);
       if (version === 'v1' && resource === 'stats' && request.method === 'GET') return json(await stats(env, storage));
       if (version === 'v1' && resource === 'episode-servers' && raw === 'resolve') {
