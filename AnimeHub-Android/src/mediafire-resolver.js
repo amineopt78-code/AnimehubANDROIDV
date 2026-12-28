@@ -31,6 +31,10 @@ function decodeHtml(value) {
 
 function findDirectLink(html, pageUrl) {
   const links = [];
+  // MediaFire may encode the actual download URL in base64.
+  for (const match of html.matchAll(/data-scrambled-url\s*=\s*["']([^"']+)["']/gi)) {
+    try { links.push(atob(match[1].trim())); } catch { /* ignore invalid base64 */ }
+  }
   const anchorPattern = /<a\b[^>]*?href\s*=\s*(["'])(.*?)\1[^>]*>/gis;
   for (const match of html.matchAll(anchorPattern)) links.push(match[2]);
   // MediaFire may place the same download URL in a script/config attribute.
