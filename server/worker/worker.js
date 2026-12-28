@@ -427,7 +427,7 @@ const PIXELDRAIN_FILE_HOST = /^(?:[a-z0-9-]+\.)*(?:pixeldrain\.(?:com|net|dev)|p
 export const isAllowedFileHost = (serverType, hostname) =>
   serverType === 'PD' ? PIXELDRAIN_FILE_HOST.test(hostname) : mediafireDirectHost.test(hostname);
 const SINGLE_RANGE = /^bytes=\d*-\d*$/;
-const VIDEO_TYPES = { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mkv: 'video/x-matroska', mov: 'video/quicktime' };
+const VIDEO_TYPES = { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm' }; // غيرها يبقى كما أرسله المصدر ليقرره المتصفح بالفحص
 
 function videoContentType(upstreamType, pathname) {
   if (upstreamType && !/^(application\/octet-stream|binary\/octet-stream|text\/html)/i.test(upstreamType)) return upstreamType;

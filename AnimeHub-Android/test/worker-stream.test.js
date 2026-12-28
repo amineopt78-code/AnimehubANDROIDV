@@ -95,7 +95,7 @@ test('PD: Redirect إلى CDN ضمن النطاقات المسموحة يعمل�
     const { sql, env } = d1(); seed(sql, { type: 'PD', url: PD_PAGE });
     const response = await stream(env);
     assert.equal(response.status, 200);
-    assert.equal(response.headers.get('Content-Type'), 'video/x-matroska', 'octet-stream يُستنتج من الامتداد');
+    assert.equal(response.headers.get('Content-Type'), 'application/octet-stream', 'MKV لا يوسم بنوع قد يرفضه WebView');
     assert.deepEqual(calls.map(c => new URL(c.url).hostname), ['pixeldrain.com', 'cdn.pixeldrain.net']);
   });
   await withUpstream(() => new Response(null, { status: 302, headers: { Location: 'http://169.254.169.254/latest' } }), async calls => {

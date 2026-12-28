@@ -450,7 +450,7 @@ function playEpisode(a, number) {
       if (response.ok) return '';
       const data = await response.json().catch(() => ({}));
       return `${data.stage ? data.stage + ': ' : ''}${data.error || 'HTTP ' + response.status}`;
-    } catch (error) { return error.name === 'AbortError' ? '' : 'تعذر الوصول إلى Cloudflare Worker'; }
+    } catch (error) { return error.name === 'AbortError' ? 'انتهت مهلة استجابة الوسيط' : 'تعذر الوصول إلى Cloudflare Worker'; }
     finally { clearTimeout(timer); controller.abort(); }
   }
 
@@ -491,9 +491,13 @@ function playEpisode(a, number) {
     if (alive() && generation === candidateGeneration) playSource(candidate.url, resumeAt, candidate.referer);
   }
 
+  let failedGeneration = -1;
   async function fail(message) {
     clearTimeout(watchdog);
     if (!alive()) return;
+    // حدث واحد يكفي لكل محاولة تشغيل: أخطاء متأخرة أو مكررة لا تبدّل السيرفر والمحاولة التالية تعمل.
+    if (failedGeneration === candidateGeneration) return;
+    failedGeneration = candidateGeneration;
     // فشل البث عبر Cloudflare: نسجل السبب الفعلي ثم نجرب التشغيل من الجهاز مرة واحدة قبل مصدر آخر.
     const failing = currentCandidate;
     if (failing && isCloudServer(failing) && currentMode === 'worker' && !deviceTried.has(failing.url)) {
@@ -501,11 +505,15 @@ function playEpisode(a, number) {
       const generation = candidateGeneration;
       const reason = currentUrl.includes('/v1/episode-servers/stream') ? await probeWorker(currentUrl) : '';
       if (!alive() || generation !== candidateGeneration) return;
-      if (reason) workerReason = `${failing.server} عبر Cloudflare: ${reason}`;
-      toast(reason ? `تعذر البث عبر Cloudflare (${reason}). نجرب التشغيل المباشر` : 'نجرب التشغيل المباشر');
-      status.textContent = reason ? `Cloudflare ${failing.server}: ${reason}` : status.textContent;
-      playCandidate(failing, video.currentTime, 'device');
-      return;
+      if (reason) {
+        workerReason = `${failing.server} عبر Cloudflare: ${reason}`;
+        toast(`تعذر البث عبر Cloudflare (${reason}). نجرب التشغيل المباشر`);
+        status.textContent = `Cloudflare ${failing.server}: ${reason}`;
+        playCandidate(failing, video.currentTime, 'device');
+        return;
+      }
+      // الوسيط يرد سليماً لكن المشغل لم يقبل الملف: التشغيل المباشر سيعطي الملف نفسه، فلا نكرره.
+      workerReason = `${failing.server}: وصل الملف لكن المشغل لم يقبله (غالباً MKV أو ترميز غير مدعوم في WebView)`;
     }
     if (currentUrl) failedSources.add(currentUrl);
     if (currentCandidateUrl) failedSources.add(currentCandidateUrl);
@@ -583,10 +591,24 @@ function playEpisode(a, number) {
     }
     video.play().catch(() => {});
     clearTimeout(watchdog);
-    watchdog = setTimeout(() => { if (alive() && video.readyState < 1) fail('المصدر لم يستجب. اختر مصدراً آخر.'); }, 25000);
+    const startedAt = Date.now();
+    const arm = wait => { watchdog = setTimeout(() => {
+      if (!alive() || video.readyState >= 1) return;
+      // ملفات PD/MF كبيرة: نمهل المصدر ما دام يحمّل بيانات، حتى 90 ثانية.
+      const loading = currentCandidate && isCloudServer(currentCandidate) && video.networkState === 2 && Date.now() - startedAt < 90000;
+      if (loading) arm(10000); else fail('المصدر لم يستجب. اختر مصدراً آخر.');
+    }, wait); };
+    arm(25000);
   }
 
-  video.addEventListener('error', () => { if (alive() && !state.hls) fail(`تعذر تشغيل هذا المصدر (video ${video.error?.code || '?'}). اختر مصدراً آخر.`); });
+  video.addEventListener('error', () => {
+    if (!alive() || state.hls) return;
+    // خطأ متأخر من مصدر سبق استبداله لا يخص التشغيل الحالي.
+    const attribute = video.getAttribute('src');
+    if (attribute && currentUrl && attribute !== currentUrl) return;
+    const detail = String(video.error?.message || '').slice(0, 120);
+    fail(`تعذر تشغيل هذا المصدر (video ${video.error?.code || '?'}${detail ? ': ' + detail : ''}). اختر مصدراً آخر.`);
+  });
   $('#video-retry').addEventListener('click', () => {
     failedSources.clear();
     const next = nextCandidate(candidates(), failedSources, preferred);
