@@ -61,7 +61,7 @@ test('AniList ID is not treated as Firestore animePath; episode is matched by nu
       ] } } } }), { status: 200 });
       return new Response('', { status: 404 });
     }
-    if (parsed.hostname === 'APP123-dsn.algolia.net') return new Response(JSON.stringify({ hits: [
+    if (parsed.hostname.toLowerCase() === 'app123-dsn.algolia.net') return new Response(JSON.stringify({ hits: [
       { objectID: 'series-slug', name: 'Sample Anime', english_title: 'Sample Anime', doc_ref: 'anime_list/series-slug' }
     ] }), { status: 200 });
     throw new Error('Unexpected request ' + url);
