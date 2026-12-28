@@ -15,3 +15,18 @@ CREATE TRIGGER IF NOT EXISTS blobs_del AFTER DELETE ON blobs BEGIN UPDATE totals
 CREATE TABLE IF NOT EXISTS uploads (month TEXT PRIMARY KEY, n INTEGER NOT NULL);
 -- يستعمل فقط عند التخزين داخل D1 (دون R2).
 CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY, bytes BLOB NOT NULL);
+
+-- Independent metadata cache for video servers; subtitles table remains unchanged.
+CREATE TABLE IF NOT EXISTS episode_servers (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, anime_id INTEGER NOT NULL, episode_number REAL NOT NULL,
+ server_type TEXT NOT NULL CHECK(server_type IN ('PD','MF','MF2')), quality TEXT NOT NULL DEFAULT '',
+ original_url TEXT NOT NULL, resolved_url TEXT, resolved_at TEXT, anime_path TEXT NOT NULL,
+ source_episode_id TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+ UNIQUE(anime_id,episode_number,server_type,quality,original_url)
+);
+CREATE INDEX IF NOT EXISTS episode_servers_lookup ON episode_servers(anime_id,episode_number,server_type);
+CREATE INDEX IF NOT EXISTS episode_servers_updated ON episode_servers(updated_at);
+CREATE TABLE IF NOT EXISTS episode_server_fetches (
+ anime_id INTEGER NOT NULL, episode_number REAL NOT NULL, anime_path TEXT NOT NULL,
+ source_episode_id TEXT NOT NULL, checked_at TEXT NOT NULL, PRIMARY KEY(anime_id,episode_number)
+);

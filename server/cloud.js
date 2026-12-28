@@ -69,7 +69,11 @@ export function createWorkerCache({ url, apiKey, timeoutMs = 15000, missTtlMs = 
     return episode === undefined ? items : items.filter(item => item.episodeNumber === episode);
   }
 
-  return { get, put, remove, list, stats: () => call('stats') };
+  async function getEpisodeServers(animeId, episode) { return call('episode-servers/' + encodeURIComponent(animeId) + '/' + encodeURIComponent(episode)); }
+  async function putEpisodeServers(animeId, episode, payload) { return call('episode-servers/' + encodeURIComponent(animeId) + '/' + encodeURIComponent(episode), { method: 'PUT', body: payload }); }
+  async function setEpisodeServerResolved(animeId, episode, item) { return call('episode-servers/resolve', { method: 'POST', body: { animeId, episode, ...item } }); }
+  async function listEpisodeServers() { return call('episode-servers?limit=200'); }
+  return { get, put, remove, list, getEpisodeServers, putEpisodeServers, setEpisodeServerResolved, listEpisodeServers, stats: () => call('stats') };
 }
 
 /** يعيد null إن لم تضبط المتغيرات. */

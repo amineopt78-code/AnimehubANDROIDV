@@ -17,6 +17,7 @@ import { createLibrary, contentHash, inspectSubtitle } from './library.js';
 import { SOURCES } from './sources/index.js';
 import { LIMITS } from './zip.js';
 import { connectCloud, withCloud } from './cloud.js';
+import { createAnimeWitcherSource, resolveMediaFire } from './animewitcher.js';
 
 const MAX_REQUESTS = 3000;
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -43,7 +44,7 @@ async function readBody(req, maxBytes = 65536) {
 // مسافات أو علامات تنصيص ملصقة مع المفتاح تسبب HTTP 401.
 const cleanKey = value => String(value || '').trim().replace(/^["']+|["']+$/g, '');
 
-export function createApp({ store, queue, adminToken = '', subdlApiKey = '', episodesOf = listEpisodes, catalog = createCatalog(store), orchestrator = null, supervisor = null, monitor = createMonitor(), maxActive = 64, animeInfo = fetchAnime, sources = SOURCES, subdlPerMinute = 60 }) {
+export function createApp({ store, queue, adminToken = '', subdlApiKey = '', episodesOf = listEpisodes, catalog = createCatalog(store), orchestrator = null, supervisor = null, monitor = createMonitor(), maxActive = 64, animeInfo = fetchAnime, sources = SOURCES, subdlPerMinute = 60, episodeServerSource = null }) {
   const library = createLibrary(store, { animeInfo });
   const { data } = store;
   const subdlCache = new Map();
@@ -97,6 +98,37 @@ export function createApp({ store, queue, adminToken = '', subdlApiKey = '', epi
     const [root, resource, a, b] = path;
     if (root !== 'api') throw fail(404, 'غير موجود');
 
+    if (resource === 'episode-servers' && a === 'resolve' && req.method === 'POST') {
+      const body = await readBody(req);
+      const animeId = positive(body.animeId), episode = episodeNumber(body.episode);
+      const serverType = String(body.serverType || '').toUpperCase(), quality = String(body.quality || '').slice(0, 40);
+      const originalUrl = String(body.originalUrl || '');
+      if (!['MF','MF2'].includes(serverType)) throw fail(400, 'نوع السيرفر غير مدعوم');
+      const cached = await store.cloud?.getEpisodeServers?.(animeId, episode).catch(error => { monitor.log('cloud', error.message); return null; });
+      const saved = cached?.items?.find(item => item.serverType === serverType && item.quality === quality && item.originalUrl === originalUrl);
+      if (saved?.resolvedUrl) return { resolvedUrl: saved.resolvedUrl, cached: true };
+      const resolvedUrl = await resolveMediaFire(originalUrl);
+      await store.cloud?.setEpisodeServerResolved?.(animeId, episode, { serverType, quality, originalUrl, resolvedUrl }).catch(error => monitor.log('cloud', error.message));
+      return { resolvedUrl, cached: false };
+    }
+    if (resource === 'episode-servers' && a && b !== undefined && req.method === 'GET') {
+      const animeId = positive(a), episode = episodeNumber(b);
+      const cached = await store.cloud?.getEpisodeServers?.(animeId, episode).catch(error => { monitor.log('cloud', error.message); return null; });
+      const fresh = cached?.checkedAt && Date.now() - Date.parse(cached.checkedAt) < 86400000;
+      if (fresh) return { ...cached, cached: true };
+      if (!episodeServerSource) return { items: cached?.items || [], cached: Boolean(cached?.items?.length), sourceUnavailable: true };
+      try {
+        const anime = await animeInfo(animeId);
+        if (!anime) throw fail(404, 'تعذر العثور على بيانات الأنمي');
+        const found = await episodeServerSource.fetchEpisodeServers({ anime, episode });
+        const payload = { animePath: found.animePath, sourceEpisodeId: found.sourceEpisodeId || 'not-found', items: found.items };
+        await store.cloud?.putEpisodeServers?.(animeId, episode, payload).catch(error => monitor.log('cloud', error.message));
+        return { ...found, cached: false };
+      } catch (error) {
+        monitor.log('episode-servers', error.message);
+        return { items: cached?.items || [], cached: Boolean(cached?.items?.length), sourceUnavailable: true };
+      }
+    }
     if (resource === 'anime') {
       const anilistId = positive(a);
       if (req.method === 'POST') return catalog.ensure(anilistId);
@@ -185,6 +217,10 @@ export function createApp({ store, queue, adminToken = '', subdlApiKey = '', epi
 
     if (resource !== 'admin') throw fail(404, 'غير موجود');
     authorize(req);
+    if (req.method === 'GET' && a === 'episode-servers') {
+      if (!store.cloud?.listEpisodeServers) return { enabled: false, items: [] };
+      return { enabled: true, ...(await store.cloud.listEpisodeServers()) };
+    }
     if (req.method === 'GET' && a === 'state') {
       return {
         paused: data.paused, pausedReason: data.pausedReason,
@@ -406,7 +442,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   });
   const port = Number(env.PORT) || 4002;
   const host = env.HOST || '127.0.0.1';
-  createApp({ store, queue, orchestrator, supervisor, monitor, adminToken: env.ADMIN_TOKEN || '', subdlApiKey: cleanKey(env.SUBDL_API_KEY), subdlPerMinute: Number(env.SUBDL_PER_MINUTE) || 60 }).listen(port, host, async () => {
+  createApp({ store, queue, orchestrator, supervisor, monitor, episodeServerSource: createAnimeWitcherSource({ apiKey: env.ANIMEWITCHER_FIREBASE_API_KEY }), adminToken: env.ADMIN_TOKEN || '', subdlApiKey: cleanKey(env.SUBDL_API_KEY), subdlPerMinute: Number(env.SUBDL_PER_MINUTE) || 60 }).listen(port, host, async () => {
     console.log(`AnimeHub translation server: http://${host}:${port}/admin`);
     if (!env.ADMIN_TOKEN) console.log('تنبيه: ADMIN_TOKEN غير مضبوط، لوحة الإدارة معطلة');
     for (const engine of orchestrator.status()) console.log(`${engine.label}: ${engine.configured ? 'مضبوط' : 'غير مضبوط'}`);

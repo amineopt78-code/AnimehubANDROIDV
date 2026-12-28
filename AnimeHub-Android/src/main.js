@@ -3,7 +3,6 @@ import Hls from 'hls.js';
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { createNativeLoader } from './native-hls.js';
 import { discoverSources, isArabicTrack, listEpisodes, seedEpisodeLists } from './anivexa.js';
-import { resolveMediaFireUrl } from './mediafire-resolver.js';
 import { allRecords, saveRecord, isFresh, serverRecord, publishRecord } from './records.js';
 import { resolveAniListId, searchAniList, preferLocal, browseAniList, fetchAnime } from './anilist.js';
 import { rankSources, findUsable } from './source-subtitle.js';
@@ -392,7 +391,7 @@ function playEpisode(a, number) {
 
   const candidates = () => [
     ...(url ? [{ key: 'library', url, referer: DEFAULT_REFERER, provider: 'library', type: url.includes('.m3u8') ? 'hls' : 'mp4' }] : []),
-    ...streams.map(x => ({ key: x.provider, url: x.url, referer: x.referer || DEFAULT_REFERERS[x.provider] || '', provider: x.provider, server: x.server, type: x.type }))
+    ...streams.map(x => ({ key: x.server ? `animehub:${x.server}:${x.quality || ''}` : x.provider, url: x.url, originalUrl: x.originalUrl || x.url, quality: x.quality || '', referer: x.referer || DEFAULT_REFERERS[x.provider] || '', provider: x.provider, server: x.server, type: x.type }))
   ];
 
   // اعرض السيرفرات بنفس أولوية التشغيل، مع إبقاء قيمة الخيار مرتبطة بالرابط لا بترتيب وصول الشبكة.
@@ -406,27 +405,10 @@ function playEpisode(a, number) {
     sourceSelect.length = 1;
     sourceSelect.options[0].textContent = url ? 'رابط المكتبة / اختيار تلقائي' : 'اختيار تلقائي';
     streams.forEach((stream, index) => {
-      sourceSelect.add(new Option(`${stream.server || stream.provider} · ${stream.provider}`, String(index)));
+      sourceSelect.add(new Option(`${stream.server || stream.provider}${stream.quality ? ' · ' + stream.quality : ''}`, String(index)));
     });
     const selectedIndex = streams.findIndex(stream => stream.url === selectedUrl);
     sourceSelect.value = selectedIndex >= 0 ? String(selectedIndex) : '';
-  }
-
-  async function requestMediaFirePage(pageUrl, { timeoutMs }) {
-    if (Capacitor.isNativePlatform()) {
-      const response = await CapacitorHttp.get({
-        url: pageUrl, responseType: 'text', connectTimeout: timeoutMs, readTimeout: timeoutMs
-      });
-      return { status: response.status, data: response.data, url: response.url || pageUrl, headers: response.headers };
-    }
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const response = await fetch(pageUrl, { redirect: 'follow', signal: controller.signal });
-      return { status: response.status, data: await response.text(), url: response.url || pageUrl, headers: response.headers };
-    } finally {
-      clearTimeout(timer);
-    }
   }
 
   async function playCandidate(candidate, resumeAt = 0) {
@@ -437,9 +419,14 @@ function playEpisode(a, number) {
     if (candidate.type === 'mediafire') {
       currentUrl = candidate.url;
       try {
-        const directUrl = await resolveMediaFireUrl(candidate.url, { request: requestMediaFirePage });
+        const response = await fetch(getServerUrl() + '/api/episode-servers/resolve', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ animeId: anilistId, episode: Number(number), serverType: candidate.server, quality: candidate.quality, originalUrl: candidate.originalUrl || candidate.url })
+        });
+        const data = await response.json();
+        if (!response.ok || !data.resolvedUrl) throw new Error(data.error || 'تعذر استخراج رابط التنزيل');
         if (!alive() || generation !== candidateGeneration) return;
-        playSource(directUrl, resumeAt, candidate.referer || '');
+        playSource(data.resolvedUrl, resumeAt, candidate.referer || '');
       } catch (error) {
         if (!alive() || generation !== candidateGeneration) return;
         fail('تعذر حل رابط MediaFire: ' + (error.message || 'خطأ غير معروف'));
@@ -596,7 +583,7 @@ function playEpisode(a, number) {
 
   sourceSelect.addEventListener('change', () => {
     const stream = sourceSelect.value === '' ? null : streams[Number(sourceSelect.value)];
-    preferred = stream ? stream.provider : url ? 'library' : '';
+    preferred = stream ? (stream.server ? `animehub:${stream.server}:${stream.quality || ''}` : stream.provider) : url ? 'library' : '';
     try { localStorage.setItem(preferenceKey, preferred); } catch {}
     failedSources.clear();
     const chosen = stream ? candidates().find(c => c.url === stream.url) : nextCandidate(candidates(), failedSources, preferred);
@@ -671,6 +658,26 @@ function playEpisode(a, number) {
     try {
       try { anilistId = await resolveAniListId(a, { signal: controller.signal }); } catch {}
       if (!alive() || controller.signal.aborted) return;
+      if (anilistId) {
+        fetch(getServerUrl() + '/api/episode-servers/' + anilistId + '/' + encodeURIComponent(number), { signal: controller.signal })
+          .then(response => response.ok ? response.json() : null)
+          .then(data => {
+            if (!data || !alive() || controller.signal.aborted) return;
+            for (const item of data.items || []) {
+              const server = String(item.serverType || '').toUpperCase();
+              if (!['PD','MF','MF2'].includes(server)) continue;
+              const originalUrl = item.originalUrl;
+              const url = server === 'PD' ? (item.resolvedUrl || originalUrl) : originalUrl;
+              if (!url || streams.some(existing => existing.server === server && existing.quality === (item.quality || '') && existing.originalUrl === originalUrl)) continue;
+              streams.push({ url, originalUrl, quality: item.quality || '', type: server === 'PD' ? 'mp4' : 'mediafire', server, provider: 'animehub' });
+            }
+            renderSourceOptions();
+            if (!currentUrl) {
+              const next = nextCandidate(candidates(), failedSources, preferred);
+              if (next) playCandidate(next);
+            }
+          }).catch(() => {});
+      }
       // الكاش ثم المكتبة المركزية. أي فشل هنا لا يمنع المزودات ثم SubDL ثم Gemini.
       const stored = await resolveStored({
         readCache: () => readSubtitle(cacheKey),

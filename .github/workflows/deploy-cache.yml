@@ -3,7 +3,7 @@ name: Deploy subtitle cache
 on:
   workflow_dispatch:
   push:
-    branches: [fix/subdl-auto-arabic]
+    branches: [fix/subdl-auto-arabic, integrate/pd-mf-mf2-sources]
     paths:
       - "server/worker/**"
       - ".github/workflows/deploy-cache.yml"

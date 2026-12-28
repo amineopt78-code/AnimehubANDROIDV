@@ -104,6 +104,12 @@ select{max-width:100%}
   <input id="cloud-file" type="file" accept=".ass,.ssa,.srt" hidden>
 </section>
 <section>
+  <h2>سيرفرات الحلقات المحفوظة</h2>
+  <button id="episode-servers-refresh">تحديث</button>
+  <div id="episode-servers-state" class="muted">اضغط تحديث لعرض آخر البيانات المحفوظة.</div>
+  <div id="episode-servers-list"></div>
+</section>
+<section>
   <h2>طلبات الترجمة</h2>
   <button id="all">تحديد المعلّقة</button><button id="approve">قبول المحدد</button><button id="reject">رفض المحدد</button>
   <div id="requests"></div>
@@ -515,6 +521,24 @@ $('enqueue').onclick = action(async () => {
 for (const name of ['pause', 'resume', 'retry']) $(name).onclick = action(async () => { await api(name, {}); });
 refresh();
 setInterval(refresh, 5000);
+
+$('episode-servers-refresh').onclick = async () => {
+  const box = $('episode-servers-list');
+  $('episode-servers-state').textContent = 'جارٍ تحميل البيانات...';
+  box.replaceChildren();
+  try {
+    const data = await api('episode-servers');
+    $('episode-servers-state').textContent = data.enabled ? 'السجلات: ' + (data.items || []).length : 'الكاش السحابي غير مضبوط';
+    for (const item of data.items || []) {
+      const row = el('div', null, 'row');
+      row.append(el('span', 'AniList ' + item.animeId + ' · الحلقة ' + item.episode + ' · ' + item.serverType + ' ' + (item.quality || '')));
+      row.append(el('small', item.originalUrl));
+      row.append(el('small', 'حُفظ: ' + new Date(item.createdAt).toLocaleString('ar')));
+      box.append(row);
+    }
+  } catch (error) { $('episode-servers-state').textContent = error.message; }
+};
+
 </script>
 </body>
 </html>

@@ -132,6 +132,48 @@ export default {
       const [version, resource, raw] = url.pathname.split('/').filter(Boolean);
       const storage = createStorage(env);
       if (version === 'v1' && resource === 'stats' && request.method === 'GET') return json(await stats(env, storage));
+      if (version === 'v1' && resource === 'episode-servers' && raw === 'resolve') {
+        if (request.method !== 'POST') throw fail(405, 'طريقة غير مدعومة');
+        const body = await request.json().catch(() => { throw fail(400, 'JSON غير صالح'); });
+        const animeId = Number(body.animeId), episode = Number(body.episode);
+        const serverType = String(body.serverType || '').toUpperCase(), quality = String(body.quality || '').slice(0, 40);
+        const originalUrl = String(body.originalUrl || ''), resolvedUrl = String(body.resolvedUrl || '');
+        if (!Number.isInteger(animeId) || animeId <= 0 || !Number.isFinite(episode) || episode < 0 || !['MF','MF2','PD'].includes(serverType) || !/^https:\/\//i.test(originalUrl) || !/^https:\/\//i.test(resolvedUrl)) throw fail(400, 'بيانات رابط السيرفر غير صالحة');
+        const stamp = new Date().toISOString();
+        await env.DB.prepare('UPDATE episode_servers SET resolved_url = ?, resolved_at = ?, updated_at = ? WHERE anime_id = ? AND episode_number = ? AND server_type = ? AND quality = ? AND original_url = ?').bind(resolvedUrl, stamp, stamp, animeId, episode, serverType, quality, originalUrl).run();
+        return json({ resolvedUrl, resolvedAt: stamp });
+      }
+      if (version === 'v1' && resource === 'episode-servers' && !raw && request.method === 'GET') {
+        const limit = Math.min(500, Math.max(1, Number(url.searchParams.get('limit')) || 200));
+        const rows = await env.DB.prepare('SELECT * FROM episode_servers ORDER BY updated_at DESC LIMIT ?').bind(limit).all();
+        return json({ items: rows.results.map(row => ({ animeId: row.anime_id, episode: row.episode_number, serverType: row.server_type, quality: row.quality, originalUrl: row.original_url, resolvedAt: row.resolved_at, animePath: row.anime_path, sourceEpisodeId: row.source_episode_id, createdAt: row.created_at, updatedAt: row.updated_at })) });
+      }
+      if (version === 'v1' && resource === 'episode-servers' && raw) {
+        const animeId = Number(raw), episode = Number(url.pathname.split('/').filter(Boolean)[3]);
+        if (!Number.isInteger(animeId) || animeId <= 0 || animeId > 100000000 || !Number.isFinite(episode) || episode < 0 || episode > 5000) throw fail(400, 'مفتاح الحلقة غير صالح');
+        if (request.method === 'GET') {
+          const marker = await env.DB.prepare('SELECT * FROM episode_server_fetches WHERE anime_id = ? AND episode_number = ?').bind(animeId, episode).first();
+          const rows = await env.DB.prepare("SELECT * FROM episode_servers WHERE anime_id = ? AND episode_number = ? ORDER BY CASE server_type WHEN 'PD' THEN 0 WHEN 'MF' THEN 1 ELSE 2 END, quality DESC").bind(animeId, episode).all();
+          const items = rows.results.map(row => ({ serverType: row.server_type, quality: row.quality, originalUrl: row.original_url, resolvedUrl: row.resolved_url && row.resolved_at && Date.now() - Date.parse(row.resolved_at) < 600000 ? row.resolved_url : '', resolvedAt: row.resolved_at, animePath: row.anime_path, sourceEpisodeId: row.source_episode_id, createdAt: row.created_at, updatedAt: row.updated_at }));
+          return json({ items, checkedAt: marker?.checked_at || '', animePath: marker?.anime_path || '', sourceEpisodeId: marker?.source_episode_id || '' });
+        }
+        if (request.method === 'PUT') {
+          const body = await request.json().catch(() => { throw fail(400, 'JSON غير صالح'); });
+          const animePath = String(body.animePath || '').slice(0, 300), sourceEpisodeId = String(body.sourceEpisodeId || '').slice(0, 160);
+          if (!animePath || !sourceEpisodeId) throw fail(400, 'بيانات الحلقة المصدرية ناقصة');
+          const items = Array.isArray(body.items) ? body.items.slice(0, 40) : [], stamp = new Date().toISOString();
+          const statements = [env.DB.prepare('DELETE FROM episode_servers WHERE anime_id = ? AND episode_number = ?').bind(animeId, episode)];
+          for (const item of items) {
+            const type = String(item.serverType || '').toUpperCase(), originalUrl = String(item.originalUrl || ''), quality = String(item.quality || '').slice(0, 40), resolvedUrl = String(item.resolvedUrl || '');
+            if (!['PD','MF','MF2'].includes(type) || !/^https:\/\//i.test(originalUrl)) continue;
+            statements.push(env.DB.prepare('INSERT INTO episode_servers (anime_id,episode_number,server_type,quality,original_url,resolved_url,resolved_at,anime_path,source_episode_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(anime_id,episode_number,server_type,quality,original_url) DO UPDATE SET resolved_url=excluded.resolved_url,resolved_at=excluded.resolved_at,anime_path=excluded.anime_path,source_episode_id=excluded.source_episode_id,updated_at=excluded.updated_at').bind(animeId,episode,type,quality,originalUrl,resolvedUrl||null,resolvedUrl?stamp:null,animePath,sourceEpisodeId,stamp,stamp));
+          }
+          statements.push(env.DB.prepare('INSERT INTO episode_server_fetches (anime_id,episode_number,anime_path,source_episode_id,checked_at) VALUES (?,?,?,?,?) ON CONFLICT(anime_id,episode_number) DO UPDATE SET anime_path=excluded.anime_path,source_episode_id=excluded.source_episode_id,checked_at=excluded.checked_at').bind(animeId,episode,animePath,sourceEpisodeId,stamp));
+          await env.DB.batch(statements);
+          return json({ stored: items.length, checkedAt: stamp });
+        }
+        throw fail(405, 'طريقة غير مدعومة');
+      }
       if (version !== 'v1' || resource !== 'subtitles') throw fail(404, 'مسار غير معروف');
       if (!raw) {
         const anime = Number(url.searchParams.get('anilistId')) || 0;

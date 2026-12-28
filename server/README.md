@@ -11,7 +11,8 @@ GEMINI_API_KEY='...' ADMIN_TOKEN='رمز طويل من اختيارك' node serv
 - لوحة الإدارة: http://127.0.0.1:4002/admin
 - البيانات في `server/data/` (لا ترفعها إلى GitHub).
 - ليستفيد مستخدمون آخرون: `HOST=0.0.0.0` على نفس الشبكة، أو خلف نفق HTTPS، ثم غيّر عنوان الخادم في إعدادات الترجمة داخل التطبيق.
-- متغيرات اختيارية: `PORT`، `QUEUE_CONCURRENCY` (1-3)، `QUEUE_DELAY_MS`، `DATA_DIR`، `SUBDL_API_KEY`.
+- متغيرات اختيارية: `PORT`، `QUEUE_CONCURRENCY` (1-3)، `QUEUE_DELAY_MS`، `DATA_DIR`، `SUBDL_API_KEY`، `ANIMEWITCHER_FIREBASE_API_KEY`.
+- `ANIMEWITCHER_FIREBASE_API_KEY`: مفتاح Firebase العام لمشروع مصدر الحلقات، يُضبط على الخادم فقط ولا يوضع في كود الواجهة. جلب السيرفرات يطابق أسماء AniList مع فهرس المصدر ثم يطابق رقم الحلقة مع `doc_id`.
 - `SUBDL_API_KEY`: مفتاح SubDL للبحث عن ترجمة عربية جاهزة. ترتيب المصدر: Anivexa العربية، ثم SubDL العربية، ثم الترجمة الآلية عبر المحركات المضبوطة. إذا كان عنوان الأنمي ملتبساً أو رقم الحلقة غير مطابق، يتجاوز SubDL النتيجة بدلاً من اختيار ترجمة خاطئة.
 
 ## وضع الترجمة
@@ -77,6 +78,7 @@ ANIVEXA_DIR=$HOME/old/anivexa-original node server.js
 
 - `worker/worker.js`: واجهة API محمية بسر واحد `CACHE_API_KEY`. لا يوجد أي مفتاح R2 أو D1 (الربط داخل Cloudflare).
 - D1: الفهرس. R2: الملفات في `subtitles/{anilistId}/{episode}/ar/{sha256}.ass|srt`.
+- جدول `episode_servers` و`episode_server_fetches` يخزنان روابط PD/MF/MF2 ونتيجة آخر فحص بصورة مستقلة؛ لا يتغير جدول `subtitles`.
 - مزود الملفات في `worker/storage.js`. متغير المستودع `CACHE_STORAGE=d1` يحفظها مضغوطة داخل D1 دون R2.
 - عند بلوغ الحدود: يتوقف الرفع (507) وتبقى القراءة. الافتراضي: R2 ‏8GB، D1 ‏400MB، و100000 رفع شهرياً (`MAX_STORAGE_BYTES` و`MAX_UPLOADS_MONTH`).
 - الحدود تعمل على ما يمر عبر الـ Worker فقط. لا تجعل الـ bucket عاماً. R2 يُفوتر ما يتجاوز حصته، وباقي ملفاتك في الحساب تشاركه الحصة.
