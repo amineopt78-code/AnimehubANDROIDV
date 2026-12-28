@@ -49,6 +49,8 @@ jobs:
 
       - name: Build web app and sync Capacitor
         working-directory: AnimeHub-Android
+        env:
+          VITE_CACHE_WORKER_URL: ${{ vars.CACHE_WORKER_URL }}
         run: npm run android:sync
 
       - name: Build debug APK
