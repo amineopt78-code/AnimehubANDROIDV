@@ -418,24 +418,19 @@ function playEpisode(a, number) {
     sourceSelect.value = candidate.key === 'library' || index < 0 ? '' : String(index);
     currentCandidateUrl = candidate.url;
     const serverType = String(candidate.server || '').toUpperCase();
-    // Resolve every Witcher-hosted file through the Worker. PD needs URL
-    // normalization; MF/MF2 need the MediaFire page-to-download resolver.
+    // Route PD/MF/MF2 through the Worker streaming proxy. It resolves the
+    // provider URL server-side and forwards byte-range requests for HTML5 video.
     if (['PD', 'MF', 'MF2'].includes(serverType)) {
-      const originalUrl = candidate.originalUrl || candidate.url;
-      currentUrl = originalUrl;
       try {
         const workerUrl = String(import.meta.env?.VITE_CACHE_WORKER_URL || '').replace(/\/+$/, '');
         if (!workerUrl) throw new Error('عنوان Cloudflare Worker غير مضبوط في إعدادات بناء التطبيق');
-        const response = await fetch(workerUrl + '/v1/episode-servers/resolve', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ animeId: anilistId, episode: Number(number), serverType, quality: candidate.quality, originalUrl })
-        });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok || !data.resolvedUrl) throw new Error(data.error || 'تعذر استخراج رابط التشغيل');
-        const resolved = new URL(data.resolvedUrl);
-        if (resolved.protocol !== 'https:') throw new Error('رفض رابط تشغيل غير آمن');
+        const playback = new URL(workerUrl + '/v1/episode-servers/stream');
+        playback.searchParams.set('animeId', String(anilistId));
+        playback.searchParams.set('episode', String(Number(number)));
+        playback.searchParams.set('serverType', serverType);
+        playback.searchParams.set('quality', candidate.quality || '');
         if (!alive() || generation !== candidateGeneration) return;
-        playSource(resolved.href, resumeAt, candidate.referer || '');
+        playSource(playback.href, resumeAt, '');
       } catch (error) {
         if (!alive() || generation !== candidateGeneration) return;
         fail('تعذر تجهيز سيرفر ' + serverType + ': ' + (error.message || 'خطأ غير معروف'));
