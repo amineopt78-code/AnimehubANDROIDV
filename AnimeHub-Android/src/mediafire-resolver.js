@@ -52,7 +52,7 @@ function findDirectLink(html, pageUrl) {
 export async function resolveMediaFireUrl(input, {
   request = defaultRequest,
   timeoutMs = 10000,
-  maxRequests = 3
+  maxRequests = 6
 } = {}) {
   const initial = parseTrustedUrl(input);
   if (!initial) throw new Error('رابط MediaFire غير صالح');
