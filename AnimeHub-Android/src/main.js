@@ -469,8 +469,9 @@ function playEpisode(a, number) {
     finally { clearTimeout(timer); controller.abort(); }
   }
 
-  // MediaFire يرفض طلبات Cloudflare (503): تُحل على الهاتف أولاً. Pixeldrain يبدأ بالوسيط ثم الجهاز.
-  const firstMode = candidate => (String(candidate.server || '').toUpperCase() === 'PD' ? 'worker' : 'device');
+  // MediaFire وPixeldrain يبدآن من الجهاز مثل التطبيق التجريبي؛ إذا فشل الطلب ينتقل failover إلى Worker.
+  // هذا يتجنب Hotlink الناتج عن طلب PD من Cloudflare عندما يقبل المصدر طلب الهاتف.
+  const firstMode = candidate => 'device';
   async function playCandidate(candidate, resumeAt = 0, mode = '') {
     const generation = ++candidateGeneration;
     if (!mode) {
