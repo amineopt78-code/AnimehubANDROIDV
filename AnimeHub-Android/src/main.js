@@ -436,6 +436,10 @@ function playEpisode(a, number) {
       return id && /(^|\.)pixeldrain\.(com|net|dev)$/i.test(u.hostname) ? `${u.origin}/api/file/${id}` : '';
     } catch { return ''; }
   };
+  // مؤقتاً: التبديل التلقائي لسيرفرات PD/MF/MF2 متوقف حتى يُعرف سبب قطع الفيديو.
+  // لإعادته دون بناء جديد: localStorage.setItem('animehub:auto-failover', '1')
+  const autoFailover = () => { try { return localStorage.getItem('animehub:auto-failover') === '1'; } catch { return false; } };
+  const holdCloud = () => Boolean(currentCandidate && isCloudServer(currentCandidate) && !autoFailover());
   const deviceTried = new Set();
   let workerReason = '';
   let currentCandidate = null;
@@ -498,6 +502,12 @@ function playEpisode(a, number) {
     // حدث واحد يكفي لكل محاولة تشغيل: أخطاء متأخرة أو مكررة لا تبدّل السيرفر والمحاولة التالية تعمل.
     if (failedGeneration === candidateGeneration) return;
     failedGeneration = candidateGeneration;
+    // لا تبديل ولا محاولة بديلة: نظهر الخطأ ونترك المصدر الحالي كما هو.
+    if (holdCloud()) {
+      errorBox.querySelector('span').textContent = message;
+      errorBox.classList.remove('hidden');
+      return;
+    }
     // فشل البث عبر Cloudflare: نسجل السبب الفعلي ثم نجرب التشغيل من الجهاز مرة واحدة قبل مصدر آخر.
     const failing = currentCandidate;
     if (failing && isCloudServer(failing) && currentMode === 'worker' && !deviceTried.has(failing.url)) {
@@ -594,6 +604,7 @@ function playEpisode(a, number) {
     const startedAt = Date.now();
     const arm = wait => { watchdog = setTimeout(() => {
       if (!alive() || video.readyState >= 1) return;
+      if (holdCloud()) return; // لا نقطع مصدراً بطيئاً بينما التبديل التلقائي متوقف
       // ملفات PD/MF كبيرة: نمهل المصدر ما دام يحمّل بيانات، حتى 90 ثانية.
       const loading = currentCandidate && isCloudServer(currentCandidate) && video.networkState === 2 && Date.now() - startedAt < 90000;
       if (loading) arm(10000); else fail('المصدر لم يستجب. اختر مصدراً آخر.');
