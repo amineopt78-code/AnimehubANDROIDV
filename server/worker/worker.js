@@ -129,13 +129,13 @@ const WITCHER_PROJECT = 'animewitcher-1c66d';
 const WITCHER_FIRESTORE = 'https://firestore.googleapis.com/v1/projects/' + WITCHER_PROJECT + '/databases/(default)/documents/';
 const witcherText = (f, k) => f?.[k]?.stringValue ?? '';
 const witcherNumber = (f, k) => Number(f?.[k]?.integerValue ?? f?.[k]?.doubleValue ?? f?.[k]?.stringValue);
-const witcherNorm = value => String(value || '').normalize('NFKD').toLowerCase().replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9\\u0600-\\u06ff]+/g, ' ').trim();
+const witcherNorm = value => String(value || '').normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9\u0600-\u06ff]+/g, ' ').trim();
 function witcherScore(a, b) {
   const x = witcherNorm(a), y = witcherNorm(b);
   if (!x || !y) return 0;
   if (x === y) return 1;
   if (x.includes(y) || y.includes(x)) return .88;
-  const aa = new Set(x.split(/\\s+/).filter(v => v.length > 1)), bb = new Set(y.split(/\\s+/).filter(v => v.length > 1));
+  const aa = new Set(x.split(/\s+/).filter(v => v.length > 1)), bb = new Set(y.split(/\s+/).filter(v => v.length > 1));
   let n = 0; for (const v of aa) if (bb.has(v)) n++;
   return n / Math.max(aa.size, bb.size);
 }
@@ -201,8 +201,8 @@ async function fetchWitcherEpisode(env, animeId, episode) {
       if (u.protocol !== 'https:') continue;
       const quality = witcherText(f, 'quality').trim().slice(0, 40);
       let resolvedUrl = '';
-      if (serverType === 'PD' && /(^|\\.)pixeldrain\\.com$/i.test(u.hostname)) {
-        const id = u.pathname.match(/^\\/u\\/([A-Za-z0-9_-]+)\\/?$/)?.[1];
+      if (serverType === 'PD' && /(^|\.)pixeldrain\.com$/i.test(u.hostname)) {
+        const id = u.pathname.match(/^\/u\/([A-Za-z0-9_-]+)\/?$/)?.[1];
         if (id) { u.pathname = '/api/file/' + id; u.search = ''; u.hash = ''; resolvedUrl = u.href; }
       }
       out.push({ serverType, quality, originalUrl, resolvedUrl });
@@ -235,7 +235,7 @@ export default {
       if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type,Authorization' } });
       const url = new URL(request.url);
       const [version, resource, raw] = url.pathname.split('/').filter(Boolean);
-      const publicEpisodeRead = request.method === 'GET' && version === 'v1' && resource === 'episode-servers' && /^\\d+$/.test(raw || '') && /^\\d+(?:\\.\\d+)?$/.test(url.pathname.split('/').filter(Boolean)[3] || '');
+      const publicEpisodeRead = request.method === 'GET' && version === 'v1' && resource === 'episode-servers' && /^\d+$/.test(raw || '') && /^\d+(?:\.\d+)?$/.test(url.pathname.split('/').filter(Boolean)[3] || '');
       if (!publicEpisodeRead && !await authorized(request, env)) throw fail(401, 'غير مصرح');
       const storage = createStorage(env);
       if (version === 'v1' && resource === 'stats' && request.method === 'GET') return json(await stats(env, storage));
