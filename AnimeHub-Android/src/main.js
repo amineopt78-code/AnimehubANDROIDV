@@ -420,7 +420,9 @@ function playEpisode(a, number) {
     if (candidate.type === 'mediafire') {
       currentUrl = candidate.url;
       try {
-        const response = await fetch(getServerUrl() + '/api/episode-servers/resolve', {
+        const workerUrl = String(import.meta.env?.VITE_CACHE_WORKER_URL || '').replace(/\\/+$/, '');
+        if (!workerUrl) throw new Error('عنوان Cloudflare Worker غير مضبوط في إعدادات بناء التطبيق');
+        const response = await fetch(workerUrl + '/v1/episode-servers/resolve', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ animeId: anilistId, episode: Number(number), serverType: candidate.server, quality: candidate.quality, originalUrl: candidate.originalUrl || candidate.url })
         });
