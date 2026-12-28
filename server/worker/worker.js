@@ -347,6 +347,8 @@ function decodeMediafireHtml(value) {
     .replace(/&quot;/gi, '"').replace(/&#0*39;|&apos;/gi, "'")
     .replace(/&lt;/gi, '<').replace(/&gt;/gi, '>');
 }
+const mediafireBlocked = () => Object.assign(fail(503, 'MediaFire يرفض الطلب أو يعرض تحدي حماية؛ لن نحاول تجاوزه'), { code: 'mediafire_blocked' });
+const ARCHIVE_FILE = /\.(zip|rar|7z)$/i;
 async function resolveWitcherMediaFire(input) {
   let current = safeWitcherHttps(input);
   if (!current || !trustedMediafireUrl(current)) throw fail(400, 'رابط MediaFire غير صالح');
@@ -369,15 +371,17 @@ async function resolveWitcherMediaFire(input) {
       if (mediafireDirectHost.test(next.hostname)) return next.href;
       current = next; continue;
     }
-    if (response.status === 403 || response.status === 503) throw fail(503, 'MediaFire يرفض الطلب أو يعرض تحدي حماية؛ لن نحاول تجاوزه');
+    log('mediafire_page', { host: current.hostname, status: response.status });
+    if (response.status === 403 || response.status === 503 || response.headers.get('cf-mitigated') === 'challenge') throw mediafireBlocked();
     if (!response.ok) throw fail(502, 'تعذر فتح صفحة MediaFire (HTTP ' + response.status + ')');
     const length = Number(response.headers.get('content-length') || 0);
     if (length > 3000000) throw fail(413, 'صفحة MediaFire أكبر من الحد المسموح');
     const html = await response.text();
     if (html.length > 3000000) throw fail(413, 'صفحة MediaFire أكبر من الحد المسموح');
+    if (/<title>\s*Just a moment|challenge-platform|cf-chl-/i.test(html)) throw mediafireBlocked();
     const candidates = [];
     // صفحات MediaFire الحديثة تضع الرابط الحقيقي مشفراً بـ base64 في data-scrambled-url والـ href فارغ.
-    for (const match of html.matchAll(/data-scrambled-url\\s*=\\s*["']([^"']+)["']/gi)) {
+    for (const match of html.matchAll(/data-scrambled-url\s*=\s*["']([^"']+)["']/gi)) {
       try { candidates.push(atob(match[1].trim())); } catch { /* قيمة غير base64: نتجاهلها */ }
     }
     for (const match of html.matchAll(/<a\b([^>]*)>/gi)) {
@@ -430,12 +434,29 @@ const SINGLE_RANGE = /^bytes=\d*-\d*$/;
 const VIDEO_TYPES = { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm' }; // غيرها يبقى كما أرسله المصدر ليقرره المتصفح بالفحص
 
 function videoContentType(upstreamType, pathname) {
-  if (upstreamType && !/^(application\/octet-stream|binary\/octet-stream|text\/html)/i.test(upstreamType)) return upstreamType;
-  const ext = decodeURIComponent(pathname).split('.').pop().toLowerCase();
+  if (upstreamType && !/^(application\/octet-stream|binary\/octet-stream)/i.test(upstreamType)) return upstreamType;
+  const ext = pathname.split('.').pop().toLowerCase();
   return VIDEO_TYPES[ext] || upstreamType || 'application/octet-stream';
 }
 
-const streamError = (stage, status, message) => Object.assign(fail(status, message), { stage });
+const streamError = (stage, status, message, extra = {}) => Object.assign(fail(status, message), { stage, ...extra });
+// سجل منظم يظهر في Observability. لا نسجل الروابط كاملة ولا المفاتيح: اسم المضيف والحالة فقط.
+const log = (step, data = {}) => console.log(JSON.stringify({ tag: 'stream', step, ...data }));
+
+// رموز القيود الرسمية لدى Pixeldrain (https://pixeldrain.com/api). لا نتجاوزها: نبلّغ بها فقط.
+const PIXELDRAIN_LIMITS = {
+  hotlink_detected: 'Pixeldrain يمنع التشغيل الخارجي لهذا الملف (يلزم اشتراك مدفوع لرافعه أو لمنزّله)',
+  file_rate_limited_captcha_required: 'Pixeldrain يطلب تحققاً بشرياً (CAPTCHA) لهذا الملف',
+  ip_download_limited_captcha_required: 'Pixeldrain يطلب تحققاً بشرياً (CAPTCHA) لهذا العنوان',
+  max_concurrent_downloads: 'بلغت الحد الأقصى للتنزيلات المتزامنة في Pixeldrain',
+  transfer_limit_exceeded: 'بلغت حد نقل البيانات في Pixeldrain',
+  download_limit_exceeded: 'بلغت حد التنزيلات في Pixeldrain'
+};
+function pixeldrainViewer(link) {
+  const u = safeWitcherHttps(link);
+  const id = u && /(^|\.)pixeldrain\.(com|net|dev)$/i.test(u.hostname) && u.pathname.match(/^\/(?:u|api\/file)\/([A-Za-z0-9_-]+)\/?$/)?.[1];
+  return id ? 'https://pixeldrain.com/u/' + id : '';
+}
 
 /** يطلب الملف مع تتبع التحويلات يدوياً: كل قفزة يجب أن تبقى ضمن النطاقات المسموحة. */
 async function fetchAllowed(serverType, startUrl, method, headers) {
@@ -443,13 +464,19 @@ async function fetchAllowed(serverType, startUrl, method, headers) {
   for (let hop = 0; hop < 5; hop++) {
     if (!isAllowedFileHost(serverType, current.hostname)) throw streamError('redirect', 502, 'حوّل مصدر الفيديو إلى نطاق غير مسموح: ' + current.hostname);
     let response;
-    try { response = await fetch(current.href, { method, headers, redirect: 'manual', signal: AbortSignal.timeout(30000) }); }
-    catch { throw streamError('upstream', 502, 'تعذر جلب ملف الفيديو من المصدر'); }
+    // المهلة لانتظار الترويسات فقط: AbortSignal.timeout كان يقطع جسم الفيديو نفسه بعد 30 ثانية.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30000);
+    try { response = await fetch(current.href, { method, headers, redirect: 'manual', signal: controller.signal }); }
+    catch { throw streamError('upstream', 502, 'تعذر جلب ملف الفيديو من المصدر', { code: 'upstream_unreachable' }); }
+    finally { clearTimeout(timer); }
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       const location = response.headers.get('Location');
       const next = location && safeWitcherHttps(new URL(location, current).href);
       if (!next) throw streamError('redirect', 502, 'تحويل غير صالح من مصدر الفيديو');
       response.body?.cancel?.();
+      // رابط تنزيل MediaFire المنتهي يعيد التوجيه إلى صفحة الملف: نعامله كمنتهي لا كفيديو.
+      if (serverType !== 'PD' && mediafirePageHosts.has(next.hostname)) return { response: new Response(null, { status: 410 }), url: current, expired: true };
       current = next;
       continue;
     }
@@ -463,12 +490,16 @@ async function streamEpisodeServer(request, env, url) {
   const serverType = String(url.searchParams.get('serverType') || '').toUpperCase();
   const quality = String(url.searchParams.get('quality') || '').slice(0, 40);
   if (!Number.isInteger(animeId) || animeId <= 0 || !Number.isFinite(episode) || episode < 0 || !['PD', 'MF', 'MF2'].includes(serverType)) throw streamError('request', 400, 'بيانات البث غير صالحة');
+  const context = { animeId, episode, serverType, quality };
+  log('request', { ...context, method: request.method, range: request.headers.get('Range') || '' });
   let row;
   try {
     row = await env.DB.prepare('SELECT original_url, resolved_url, resolved_at FROM episode_servers WHERE anime_id = ? AND episode_number = ? AND server_type = ? AND quality = ? ORDER BY updated_at DESC LIMIT 1').bind(animeId, episode, serverType, quality).first();
   } catch { throw streamError('d1', 500, 'فشل القراءة من D1'); }
   if (!row) throw streamError('lookup', 404, 'رابط السيرفر غير موجود في الكاش');
 
+  log('d1', { ...context, found: true, cached: Boolean(row.resolved_url) });
+  const viewerUrl = serverType === 'PD' ? pixeldrainViewer(row.original_url) : safeWitcherHttps(row.original_url)?.href || '';
   const resolve = async () => {
     const resolved = serverType === 'PD' ? normalizeWitcherPixeldrain(row.original_url) : await resolveWitcherMediaFire(row.original_url);
     const stamp = new Date().toISOString();
@@ -481,35 +512,66 @@ async function streamEpisodeServer(request, env, url) {
   let fromCache = Boolean(upstream);
   if (!upstream) {
     try { upstream = await resolve(); }
-    catch (error) { throw streamError('resolve', error.status || 502, error.message); }
+    catch (error) { throw streamError('resolve', error.status || 502, error.message, { code: error.code, viewerUrl }); }
   }
 
   const headers = new Headers({ Accept: '*/*' });
   const range = request.headers.get('Range');
   if (range && SINGLE_RANGE.test(range.trim())) headers.set('Range', range.trim());
+  // آلية رسمية اختيارية: مفتاح API لحساب Pixeldrain مدفوع، يُضبط سراً باسم PIXELDRAIN_API_KEY.
+  // fetchAllowed لا يطلب في PD إلا نطاقات Pixeldrain، فلا يتسرب المفتاح إلى غيرها.
+  if (serverType === 'PD' && env.PIXELDRAIN_API_KEY) headers.set('Authorization', 'Basic ' + btoa(':' + env.PIXELDRAIN_API_KEY));
   const attempt = async link => {
     const target = safeWitcherHttps(link);
     if (!target) throw streamError('resolve', 502, 'رابط الملف غير صالح');
     let result = await fetchAllowed(serverType, target, request.method, headers);
     // بعض المضيفين لا يدعمون HEAD: نطلب GET ونتجاهل الجسم.
-    if (request.method === 'HEAD' && [405, 501].includes(result.response.status)) result = await fetchAllowed(serverType, target, 'GET', headers);
+    if (request.method === 'HEAD' && [405, 501].includes(result.response.status)) {
+      result = await fetchAllowed(serverType, target, 'GET', headers);
+      result.response.body?.cancel?.();
+    }
     return result;
   };
-  let { response, url: finalUrl } = await attempt(upstream);
+  let { response, url: finalUrl, expired } = await attempt(upstream);
   // الرابط المحفوظ انتهت صلاحيته: نعيد الحل مرة واحدة ولا نخزن الفاشل.
-  if (fromCache && [401, 403, 404, 410].includes(response.status)) {
+  // رابط Pixeldrain ثابت (من معرف الملف) فلا فائدة من إعادة حله عند الرفض.
+  if (serverType !== 'PD' && fromCache && [401, 403, 404, 410].includes(response.status)) {
     response.body?.cancel?.();
     await env.DB.prepare('UPDATE episode_servers SET resolved_url = NULL, resolved_at = NULL WHERE anime_id = ? AND episode_number = ? AND server_type = ? AND quality = ? AND original_url = ?')
       .bind(animeId, episode, serverType, quality, row.original_url).run().catch(() => {});
     try { upstream = await resolve(); }
-    catch (error) { throw streamError('resolve', error.status || 502, error.message); }
-    ({ response, url: finalUrl } = await attempt(upstream));
+    catch (error) { throw streamError('resolve', error.status || 502, error.message, { code: error.code, viewerUrl }); }
+    ({ response, url: finalUrl, expired } = await attempt(upstream));
+  }
+  log('upstream', { ...context, host: finalUrl.hostname, status: response.status, type: response.headers.get('Content-Type') || '' });
+  const forget = () => env.DB.prepare('UPDATE episode_servers SET resolved_url = NULL, resolved_at = NULL WHERE anime_id = ? AND episode_number = ? AND server_type = ? AND quality = ? AND original_url = ?')
+    .bind(animeId, episode, serverType, quality, row.original_url).run().catch(() => {});
+  if (expired) {
+    await forget();
+    throw streamError('upstream', 502, 'رابط MediaFire المباشر منتهٍ أو أعاد التوجيه إلى صفحة الملف', { code: 'mediafire_link_expired', viewerUrl });
   }
   if (![200, 206, 416].includes(response.status)) {
-    // نص الرفض (مثلاً حد تنزيل Pixeldrain أو تحدي كابتشا) يظهر في الرسالة ليعرف المستخدم السبب الحقيقي.
-    const detail = (await response.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 160);
-    throw streamError('upstream', response.status === 403 ? 502 : response.status, 'مصدر الفيديو رفض طلب التشغيل (HTTP ' + response.status + ')' + (detail ? ': ' + detail : ''));
+    const body = (await response.text().catch(() => '')).slice(0, 2000);
+    let value = '';
+    try { value = String(JSON.parse(body).value || ''); } catch {}
+    if (serverType === 'PD' && Object.hasOwn(PIXELDRAIN_LIMITS, value)) throw streamError('upstream', 403, PIXELDRAIN_LIMITS[value] + ' (' + value + ')', { code: value, viewerUrl });
+    // نص الرفض يظهر في الرسالة ليعرف المستخدم السبب الحقيقي، دون صفحات HTML كاملة.
+    const detail = /^\s*</.test(body) ? '' : body.replace(/\s+/g, ' ').slice(0, 160);
+    throw streamError('upstream', response.status === 403 ? 502 : response.status, 'مصدر الفيديو رفض طلب التشغيل (HTTP ' + response.status + ')' + (detail ? ': ' + detail : ''), { code: 'upstream_rejected', viewerUrl });
   }
+  // صفحة HTML أو JSON ليست فيديو مهما كانت حالتها: لا نعرض 200 لها.
+  if (response.status !== 416 && /^(text\/|application\/(json|xhtml))/i.test(response.headers.get('Content-Type') || '')) {
+    response.body?.cancel?.();
+    await forget();
+    throw streamError('verify', 502, 'المصدر أرسل صفحة ويب بدل ملف الفيديو', { code: 'not_video', viewerUrl });
+  }
+  let filePath = finalUrl.pathname;
+  try { filePath = decodeURIComponent(filePath); } catch {}
+  if (ARCHIVE_FILE.test(filePath)) {
+    response.body?.cancel?.();
+    throw streamError('verify', 415, 'الملف أرشيف مضغوط وليس فيديو قابلاً للتشغيل', { code: 'archive_file', viewerUrl });
+  }
+  log('stream', { ...context, status: response.status, length: response.headers.get('Content-Length') || '' });
   const out = new Headers({
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET,HEAD,OPTIONS',
@@ -644,8 +706,9 @@ export default {
       throw fail(405, 'طريقة غير مدعومة');
     } catch (error) {
       if (!error.status) console.error(error.stack || error.message);
+      if (error.stage) log('failed', { stage: error.stage, status: error.status, code: error.code || '' });
       // 503 يشمل بلوغ حدود D1 اليومية: الخادم يكمل دون كاش.
-      return json({ error: error.status ? error.message : 'الكاش غير متاح', ...(error.stage ? { stage: error.stage } : {}) }, error.status || 503);
+      return json({ error: error.status ? error.message : 'الكاش غير متاح', ...(error.stage ? { stage: error.stage } : {}), ...(error.code && error.stage ? { code: error.code } : {}), ...(error.viewerUrl ? { viewerUrl: error.viewerUrl } : {}) }, error.status || 503);
     }
   }
 };

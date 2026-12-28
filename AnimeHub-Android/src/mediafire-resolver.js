@@ -78,6 +78,9 @@ export async function resolveMediaFireUrl(input, {
       continue;
     }
 
+    if (response.status === 403 || response.status === 503) {
+      throw new Error('MediaFire يرفض الطلب أو يعرض تحدي حماية (HTTP ' + response.status + ')');
+    }
     if (response.status < 200 || response.status >= 300) {
       throw new Error('تعذر فتح صفحة MediaFire (HTTP ' + response.status + ')');
     }

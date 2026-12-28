@@ -228,7 +228,93 @@ test('PD: رفض المصدر (حد التنزيل/كابتشا) يظهر نصه
   const { sql, env } = d1(); seed(sql, { type: 'PD', url: PD_PAGE });
   const response = await stream(env);
   const body = await response.json();
-  assert.equal(response.status, 502);
+  assert.equal(response.status, 403);
   assert.equal(body.stage, 'upstream');
-  assert.match(body.error, /file_rate_limited_captcha_required/);
+  assert.equal(body.code, 'file_rate_limited_captcha_required');
+  assert.equal(body.viewerUrl, 'https://pixeldrain.com/u/AbCd1234');
 }));
+
+const page = (host, name = 'ep.mp4') => new Response(`<a id="downloadButton" href="https://${host}/a/${name}">x</a>`, { status: 200, headers: { 'Content-Type': 'text/html' } });
+const at = (sql, episode, type, url) => { seed(sql, { type, url }); sql.prepare('UPDATE episode_servers SET episode_number = ? WHERE original_url = ?').run(episode, url); };
+
+for (const type of ['MF', 'MF2', 'PD']) {
+  test(type + ': أكثر من حلقة، كل حلقة بملفها وطلب Range', () => withUpstream((url, init) => {
+    if (url.hostname === 'www.mediafire.com') return page('download' + url.pathname.split('/')[2].slice(-1) + '.mediafire.com');
+    return ranged(init.headers);
+  }, async calls => {
+    const { sql, env } = d1();
+    for (const n of [1, 2, 3]) at(sql, n, type, type === 'PD' ? 'https://pixeldrain.com/u/file000' + n : `https://www.mediafire.com/file/key${n}/e.mp4/file`);
+    for (const n of [1, 2, 3]) {
+      const response = await stream(env, { serverType: type, episode: String(n) }, { headers: { Range: 'bytes=0-3' } });
+      assert.equal(response.status, 206);
+      assert.match(calls.at(-1).url, type === 'PD' ? new RegExp('file000' + n) : new RegExp('download' + n));
+    }
+  }));
+}
+
+test('PD: hotlink_detected يرجع 403 برمز واضح وصفحة رسمية، دون إعادة محاولة', () => withUpstream(() =>
+  new Response('{"success":false,"value":"hotlink_detected"}', { status: 403 }), async calls => {
+  const { sql, env } = d1(); seed(sql, { type: 'PD', url: PD_PAGE, resolved: 'https://pixeldrain.com/api/file/AbCd1234', resolvedAt: new Date().toISOString() });
+  const response = await stream(env);
+  const body = await response.json();
+  assert.equal(response.status, 403);
+  assert.equal(body.code, 'hotlink_detected');
+  assert.equal(body.viewerUrl, PD_PAGE);
+  assert.equal(calls.length, 1);
+}));
+
+test('PD: مفتاح الحساب الرسمي يُرسل إلى Pixeldrain فقط عند ضبطه', () => withUpstream((url, init) => {
+  assert.equal(init.headers.get('Authorization'), 'Basic ' + Buffer.from(':test-key').toString('base64'));
+  return ranged(init.headers);
+}, async () => {
+  const { sql, env } = d1(); seed(sql, { type: 'PD', url: PD_PAGE });
+  env.PIXELDRAIN_API_KEY = 'test-key';
+  assert.equal((await stream(env)).status, 200);
+}));
+
+test('صفحة HTML من رابط التنزيل لا تصبح 200 فيديو', () => withUpstream(() =>
+  new Response('<html>challenge</html>', { status: 200, headers: { 'Content-Type': 'text/html' } }), async () => {
+  const { sql, env } = d1(); seed(sql, { type: 'MF', url: MF_PAGE, resolved: 'https://download1.mediafire.com/a/ep.mp4', resolvedAt: new Date().toISOString() });
+  const response = await stream(env, { serverType: 'MF' });
+  assert.equal(response.status, 502);
+  assert.equal((await response.json()).code, 'not_video');
+  assert.equal(sql.prepare('SELECT resolved_url FROM episode_servers').get().resolved_url, null);
+}));
+
+test('رابط منتهٍ يعيد التوجيه إلى صفحة MediaFire: يعاد الحل مرة واحدة', () => withUpstream((url, init) => {
+  if (url.hostname === 'download1.mediafire.com') return new Response(null, { status: 302, headers: { Location: MF_PAGE } });
+  if (url.hostname === 'www.mediafire.com') return page('download2.mediafire.com');
+  return ranged(init.headers);
+}, async () => {
+  const { sql, env } = d1(); seed(sql, { type: 'MF', url: MF_PAGE, resolved: 'https://download1.mediafire.com/a/ep.mp4', resolvedAt: new Date().toISOString() });
+  assert.equal((await stream(env, { serverType: 'MF' })).status, 200);
+}));
+
+test('تحدي حماية MediaFire (403 أو 503 أو صفحة 200) يرجع mediafire_blocked', async () => {
+  for (const reply of [() => new Response('', { status: 403 }), () => new Response('', { status: 503 }), () => new Response('<title>Just a moment...</title>', { status: 200 })]) {
+    await withUpstream(reply, async () => {
+      const { sql, env } = d1(); seed(sql, { type: 'MF2', url: MF_PAGE });
+      const response = await stream(env, { serverType: 'MF2' });
+      assert.equal(response.status, 503);
+      assert.equal((await response.json()).code, 'mediafire_blocked');
+    });
+  }
+});
+
+test('ملف ZIP لا يُقدَّم كفيديو', () => withUpstream((url, init) => url.hostname === 'www.mediafire.com' ? page('download4.mediafire.com', 'ep.zip') : ranged(init.headers, 'application/zip'), async () => {
+  const { sql, env } = d1(); seed(sql, { type: 'MF', url: MF_PAGE });
+  assert.equal((await stream(env, { serverType: 'MF' })).status, 415);
+}));
+
+test('مهلة الترويسات لا تقطع جسم الفيديو لاحقاً', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const real = globalThis.fetch;
+  let signal;
+  globalThis.fetch = async (input, init) => { signal = init.signal; return ranged(new Headers()); };
+  try {
+    const { sql, env } = d1(); seed(sql, { type: 'PD', url: PD_PAGE });
+    await stream(env);
+    t.mock.timers.tick(120000);
+    assert.equal(signal.aborted, false);
+  } finally { globalThis.fetch = real; }
+});

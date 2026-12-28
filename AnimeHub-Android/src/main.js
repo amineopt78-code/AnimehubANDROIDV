@@ -416,7 +416,8 @@ function playEpisode(a, number) {
   // طلب صفحة MediaFire من الجهاز نفسه (احتياط إن تعذر الحل من Cloudflare).
   async function requestMediaFirePage(pageUrl, { timeoutMs }) {
     if (Capacitor.isNativePlatform()) {
-      const response = await CapacitorHttp.get({ url: pageUrl, responseType: 'text', connectTimeout: timeoutMs, readTimeout: timeoutMs });
+      // نعرّف التطبيق بهوية WebView الحقيقية ونطلب HTML، كما يفعل المشروع التجريبي.
+      const response = await CapacitorHttp.get({ url: pageUrl, headers: { Accept: 'text/html,application/xhtml+xml', 'User-Agent': navigator.userAgent }, responseType: 'text', connectTimeout: timeoutMs, readTimeout: timeoutMs });
       return { status: response.status, data: response.data, url: response.url || pageUrl, headers: response.headers };
     }
     const controller = new AbortController();
@@ -490,6 +491,7 @@ function playEpisode(a, number) {
           const direct = serverType === 'PD' ? pixeldrainDirect(candidate.originalUrl || candidate.url)
             : await resolveMediaFireUrl(candidate.originalUrl || candidate.url, { request: requestMediaFirePage });
           if (!direct) throw new Error('رابط غير صالح');
+          if (/\.(zip|rar|7z)$/i.test(new URL(direct).pathname)) throw new Error('الملف أرشيف مضغوط وليس فيديو');
           if (!alive() || generation !== candidateGeneration) return;
           playSource(direct, resumeAt, '');
           return;
@@ -510,6 +512,28 @@ function playEpisode(a, number) {
       return;
     }
     if (alive() && generation === candidateGeneration) playSource(candidate.url, resumeAt, candidate.referer);
+  }
+
+  // الطريق المسموح حين يرفض المزود التشغيل الخارجي: صفحته الرسمية في متصفح الهاتف.
+  function offerOfficialPage(candidate) {
+    errorBox.querySelector('.official-page')?.remove();
+    let page = '';
+    try {
+      const u = new URL(candidate.originalUrl || candidate.url);
+      if (u.protocol !== 'https:') return;
+      if (/(^|\.)pixeldrain\.(com|net|dev)$/i.test(u.hostname)) {
+        const id = u.pathname.match(/^\/(?:u|api\/file)\/([A-Za-z0-9_-]+)/)?.[1];
+        if (id) page = 'https://pixeldrain.com/u/' + id;
+      } else if (/^(www\.|m\.)?mediafire\.com$/i.test(u.hostname)) page = u.href;
+    } catch { return; }
+    if (!page) return;
+    const link = document.createElement('a');
+    link.className = 'official-page';
+    link.href = page;
+    link.target = '_blank';
+    link.rel = 'noreferrer';
+    link.textContent = 'فتح صفحة ' + candidate.server + ' الرسمية';
+    errorBox.append(link);
   }
 
   let failedGeneration = -1;
@@ -542,6 +566,7 @@ function playEpisode(a, number) {
       // مؤقتاً: لا ننتقل إلى سيرفر آخر تلقائياً.
       if (holdCloud()) {
         errorBox.querySelector('span').textContent = message;
+        offerOfficialPage(failing);
         errorBox.classList.remove('hidden');
         return;
       }
@@ -589,6 +614,7 @@ function playEpisode(a, number) {
     currentUrl = source;
     currentReferer = referer;
     errorBox.classList.add('hidden');
+    errorBox.querySelector('.official-page')?.remove();
     if (state.hls) { state.hls.destroy(); state.hls = null; }
     showQualities([]);
     if (resumeAt > 0) video.addEventListener('loadedmetadata', () => { video.currentTime = resumeAt; }, { once: true });
