@@ -5,6 +5,7 @@ import { createNativeLoader } from './native-hls.js';
 import { discoverSources, isArabicTrack, listEpisodes, seedEpisodeLists } from './anivexa.js';
 import { allRecords, saveRecord, isFresh, serverRecord, publishRecord } from './records.js';
 import { resolveAniListId, searchAniList, preferLocal, browseAniList, fetchAnime } from './anilist.js';
+import { resolveMediaFireUrl } from './mediafire-resolver.js';
 import { rankSources, findUsable } from './source-subtitle.js';
 import { nextCandidate, rankCandidates } from './failover.js';
 import { getServerUrl, setServerUrl, centralTranslation, searchSubDL, requestInfo, sendRequest } from './central.js';
@@ -412,16 +413,65 @@ function playEpisode(a, number) {
     sourceSelect.value = selectedIndex >= 0 ? String(selectedIndex) : '';
   }
 
-  async function playCandidate(candidate, resumeAt = 0) {
+  // طلب صفحة MediaFire من الجهاز نفسه (احتياط إن تعذر الحل من Cloudflare).
+  async function requestMediaFirePage(pageUrl, { timeoutMs }) {
+    if (Capacitor.isNativePlatform()) {
+      const response = await CapacitorHttp.get({ url: pageUrl, responseType: 'text', connectTimeout: timeoutMs, readTimeout: timeoutMs });
+      return { status: response.status, data: response.data, url: response.url || pageUrl, headers: response.headers };
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetch(pageUrl, { redirect: 'follow', signal: controller.signal });
+      return { status: response.status, data: await response.text(), url: response.url || pageUrl, headers: response.headers };
+    } finally { clearTimeout(timer); }
+  }
+
+  // سيرفرات PD/MF/MF2 القادمة من الكاش السحابي فقط (provider = animehub). بقية مصادر Anivexa لا تمر من هنا.
+  const isCloudServer = candidate => candidate.provider === 'animehub' && ['PD', 'MF', 'MF2'].includes(String(candidate.server || '').toUpperCase());
+  const pixeldrainDirect = value => {
+    try {
+      const u = new URL(value);
+      const id = u.pathname.match(/^\/(?:u|api\/file)\/([A-Za-z0-9_-]+)\/?$/)?.[1];
+      return id && /(^|\.)pixeldrain\.(com|net|dev)$/i.test(u.hostname) ? `${u.origin}/api/file/${id}` : '';
+    } catch { return ''; }
+  };
+  const deviceTried = new Set();
+  let currentCandidate = null;
+  let currentMode = '';
+
+  // سبب فشل الوسيط (المرحلة والرسالة) من استجابته نفسها: <video> لا يعطي سوى رقم خطأ.
+  async function probeWorker(href) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const response = await fetch(href, { signal: controller.signal });
+      if (response.ok) return '';
+      const data = await response.json().catch(() => ({}));
+      return `${data.stage ? data.stage + ': ' : ''}${data.error || 'HTTP ' + response.status}`;
+    } catch (error) { return error.name === 'AbortError' ? '' : 'تعذر الوصول إلى Cloudflare Worker'; }
+    finally { clearTimeout(timer); controller.abort(); }
+  }
+
+  async function playCandidate(candidate, resumeAt = 0, mode = 'worker') {
     const generation = ++candidateGeneration;
     const index = streams.findIndex(x => x.url === candidate.url);
     sourceSelect.value = candidate.key === 'library' || index < 0 ? '' : String(index);
     currentCandidateUrl = candidate.url;
+    currentCandidate = candidate;
+    currentMode = mode;
     const serverType = String(candidate.server || '').toUpperCase();
-    // Route PD/MF/MF2 through the Worker streaming proxy. It resolves the
-    // provider URL server-side and forwards byte-range requests for HTML5 video.
-    if (['PD', 'MF', 'MF2'].includes(serverType)) {
+    if (isCloudServer(candidate)) {
       try {
+        if (mode === 'device') {
+          // احتياط: PD رابط الملف المباشر، وMF/MF2 يحلها معالج MediaFire على الجهاز.
+          const direct = serverType === 'PD' ? pixeldrainDirect(candidate.originalUrl || candidate.url)
+            : await resolveMediaFireUrl(candidate.originalUrl || candidate.url, { request: requestMediaFirePage });
+          if (!direct) throw new Error('رابط غير صالح');
+          if (!alive() || generation !== candidateGeneration) return;
+          playSource(direct, resumeAt, '');
+          return;
+        }
         const workerUrl = String(import.meta.env?.VITE_CACHE_WORKER_URL || '').replace(/\/+$/, '');
         if (!workerUrl) throw new Error('عنوان Cloudflare Worker غير مضبوط في إعدادات بناء التطبيق');
         const playback = new URL(workerUrl + '/v1/episode-servers/stream');
@@ -440,9 +490,21 @@ function playEpisode(a, number) {
     if (alive() && generation === candidateGeneration) playSource(candidate.url, resumeAt, candidate.referer);
   }
 
-  function fail(message) {
+  async function fail(message) {
     clearTimeout(watchdog);
     if (!alive()) return;
+    // فشل البث عبر Cloudflare: نسجل السبب الفعلي ثم نجرب التشغيل من الجهاز مرة واحدة قبل مصدر آخر.
+    const failing = currentCandidate;
+    if (failing && isCloudServer(failing) && currentMode === 'worker' && !deviceTried.has(failing.url)) {
+      deviceTried.add(failing.url);
+      const generation = candidateGeneration;
+      const reason = currentUrl.includes('/v1/episode-servers/stream') ? await probeWorker(currentUrl) : '';
+      if (!alive() || generation !== candidateGeneration) return;
+      if (reason) message = `${failing.server}: ${reason}`;
+      toast(reason ? 'تعذر البث عبر Cloudflare، نجرب التشغيل المباشر' : 'نجرب التشغيل المباشر');
+      playCandidate(failing, video.currentTime, 'device');
+      return;
+    }
     if (currentUrl) failedSources.add(currentUrl);
     if (currentCandidateUrl) failedSources.add(currentCandidateUrl);
     const next = nextCandidate(candidates(), failedSources, preferred);
@@ -590,6 +652,7 @@ function playEpisode(a, number) {
     preferred = stream ? (stream.server ? `animehub:${stream.server}:${stream.quality || ''}` : stream.provider) : url ? 'library' : '';
     try { localStorage.setItem(preferenceKey, preferred); } catch {}
     failedSources.clear();
+    deviceTried.clear();
     const chosen = stream ? candidates().find(c => c.url === stream.url) : nextCandidate(candidates(), failedSources, preferred);
     if (chosen) playCandidate(chosen, video.currentTime);
   });
