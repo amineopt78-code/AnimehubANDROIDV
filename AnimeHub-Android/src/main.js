@@ -440,23 +440,10 @@ function playEpisode(a, number) {
   // لإعادته دون بناء جديد: localStorage.setItem('animehub:auto-failover', '1')
   const autoFailover = () => { try { return localStorage.getItem('animehub:auto-failover') === '1'; } catch { return false; } };
   const holdCloud = () => Boolean(currentCandidate && isCloudServer(currentCandidate) && !autoFailover());
-  const deviceTried = new Set();
-  let workerReason = '';
+  const deviceTried = new Set(); // "رابط|وضع" لكل محاولة تشغيل جرّبت لهذا السيرفر
+  const attemptNotes = [];
   let currentCandidate = null;
   let currentMode = '';
-
-  // سبب فشل الوسيط (المرحلة والرسالة) من استجابته نفسها: <video> لا يعطي سوى رقم خطأ.
-  async function probeWorker(href) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
-    try {
-      const response = await fetch(href, { signal: controller.signal });
-      if (response.ok) return '';
-      const data = await response.json().catch(() => ({}));
-      return `${data.stage ? data.stage + ': ' : ''}${data.error || 'HTTP ' + response.status}`;
-    } catch (error) { return error.name === 'AbortError' ? 'انتهت مهلة استجابة الوسيط' : 'تعذر الوصول إلى Cloudflare Worker'; }
-    finally { clearTimeout(timer); controller.abort(); }
-  }
 
   // يقرأ أول 64 بايت من بث الوسيط ليعرف نوع الحاوية الفعلي: خطأ <video> لا يخبرنا بذلك.
   async function describeStream(href) {
@@ -481,8 +468,15 @@ function playEpisode(a, number) {
     finally { clearTimeout(timer); controller.abort(); }
   }
 
-  async function playCandidate(candidate, resumeAt = 0, mode = 'worker') {
+  // MediaFire يرفض طلبات Cloudflare (503): تُحل على الهاتف أولاً. Pixeldrain يبدأ بالوسيط ثم الجهاز.
+  const firstMode = candidate => (String(candidate.server || '').toUpperCase() === 'PD' ? 'worker' : 'device');
+  async function playCandidate(candidate, resumeAt = 0, mode = '') {
     const generation = ++candidateGeneration;
+    if (!mode) {
+      mode = isCloudServer(candidate) ? firstMode(candidate) : 'worker';
+      attemptNotes.length = 0;
+    }
+    if (isCloudServer(candidate)) deviceTried.add(candidate.url + '|' + mode);
     const index = streams.findIndex(x => x.url === candidate.url);
     sourceSelect.value = candidate.key === 'library' || index < 0 ? '' : String(index);
     currentCandidateUrl = candidate.url;
@@ -525,34 +519,32 @@ function playEpisode(a, number) {
     // حدث واحد يكفي لكل محاولة تشغيل: أخطاء متأخرة أو مكررة لا تبدّل السيرفر والمحاولة التالية تعمل.
     if (failedGeneration === candidateGeneration) return;
     failedGeneration = candidateGeneration;
-    // لا تبديل ولا محاولة بديلة: نظهر الخطأ ونترك المصدر الحالي كما هو.
-    if (holdCloud()) {
-      const box = errorBox.querySelector('span');
-      const shown = currentUrl;
-      box.textContent = message;
-      errorBox.classList.remove('hidden');
-      // نضيف نتيجة فحص البث الفعلي (نوع الملف وRange) ليظهر سبب الخطأ.
-      if (currentMode === 'worker' && shown.includes('/v1/episode-servers/stream')) {
-        describeStream(shown).then(info => { if (alive() && currentUrl === shown) box.textContent = `${message}\n[${info}]`; });
-      }
-      return;
-    }
-    // فشل البث عبر Cloudflare: نسجل السبب الفعلي ثم نجرب التشغيل من الجهاز مرة واحدة قبل مصدر آخر.
     const failing = currentCandidate;
-    if (failing && isCloudServer(failing) && currentMode === 'worker' && !deviceTried.has(failing.url)) {
-      deviceTried.add(failing.url);
+    if (failing && isCloudServer(failing)) {
       const generation = candidateGeneration;
-      const reason = currentUrl.includes('/v1/episode-servers/stream') ? await probeWorker(currentUrl) : '';
-      if (!alive() || generation !== candidateGeneration) return;
-      if (reason) {
-        workerReason = `${failing.server} عبر Cloudflare: ${reason}`;
-        toast(`تعذر البث عبر Cloudflare (${reason}). نجرب التشغيل المباشر`);
-        status.textContent = `Cloudflare ${failing.server}: ${reason}`;
-        playCandidate(failing, video.currentTime, 'device');
+      const mode = currentMode;
+      const shown = currentUrl;
+      // سبب الفشل الفعلي: من استجابة الوسيط نفسها إن كان البث عبره.
+      let note = mode === 'worker' ? 'Cloudflare: ' + message : 'الجهاز: ' + message;
+      if (mode === 'worker' && shown.includes('/v1/episode-servers/stream')) {
+        note = 'Cloudflare: ' + await describeStream(shown);
+        if (!alive() || generation !== candidateGeneration) return;
+      }
+      attemptNotes.push(note);
+      // نفس السيرفر بالطريقة الأخرى (الجهاز ↔ Cloudflare) قبل أي حديث عن سيرفر غيره.
+      const alternate = mode === 'worker' ? 'device' : 'worker';
+      if (!deviceTried.has(failing.url + '|' + alternate)) {
+        toast(`تعذر ${failing.server} ${mode === 'worker' ? 'عبر Cloudflare' : 'من الجهاز'}، نجرب الطريقة الأخرى`);
+        playCandidate(failing, video.currentTime, alternate);
         return;
       }
-      // الوسيط يرد سليماً لكن المشغل لم يقبل الملف: التشغيل المباشر سيعطي الملف نفسه، فلا نكرره.
-      workerReason = `${failing.server}: وصل الملف لكن المشغل لم يقبله (غالباً MKV أو ترميز غير مدعوم في WebView)`;
+      message = `${message}\n[${attemptNotes.join(' | ')}]`;
+      // مؤقتاً: لا ننتقل إلى سيرفر آخر تلقائياً.
+      if (holdCloud()) {
+        errorBox.querySelector('span').textContent = message;
+        errorBox.classList.remove('hidden');
+        return;
+      }
     }
     if (currentUrl) failedSources.add(currentUrl);
     if (currentCandidateUrl) failedSources.add(currentCandidateUrl);
@@ -564,7 +556,7 @@ function playEpisode(a, number) {
     }
     currentUrl = '';
     if (!searched) { discover(true); return; }
-    errorBox.querySelector('span').textContent = workerReason ? `${message} (${workerReason})` : message;
+    errorBox.querySelector('span').textContent = message;
     errorBox.classList.remove('hidden');
   }
 
