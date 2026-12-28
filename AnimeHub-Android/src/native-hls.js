@@ -1,12 +1,28 @@
-// محمّل hls.js يمر عبر شبكة Android الأصلية: لا قيود CORS، ويمكن إرسال Referer.
+// محمّل hls.js يمر عبر شبكة Android الأصلية: لا قيود CORS، ويمكن إرسال Referer وبقية الترويسات.
+import { sanitizeHeaders } from './playback.js';
 const newStats = () => ({
   aborted: false, loaded: 0, retry: 0, total: 0, chunkCount: 0, bwEstimate: 0,
   loading: { start: 0, first: 0, end: 0 }, parsing: { start: 0, end: 0 }, buffering: { start: 0, first: 0, end: 0 }
 });
 
-export function headersFor(referer) {
-  if (!referer) return {};
-  try { return { Referer: referer, Origin: new URL(referer).origin }; } catch { return {}; }
+// `source` is either a Referer string (legacy) or a full headers map from the resolver.
+export function headersFor(source) {
+  if (!source) return {};
+  if (typeof source === 'string') {
+    try { return { Referer: source, Origin: new URL(source).origin }; } catch { return {}; }
+  }
+  const headers = sanitizeHeaders(source);
+  const referer = Object.entries(headers).find(([name]) => /^referer$/i.test(name))?.[1];
+  if (referer && !Object.keys(headers).some(name => /^origin$/i.test(name))) {
+    try { headers.Origin = new URL(referer).origin; } catch {}
+  }
+  return headers;
+}
+
+// Retry without the headers that identify the page, but keep the rest (e.g. User-Agent).
+function withoutPageIdentity(source) {
+  if (!source || typeof source === 'string') return {};
+  return Object.fromEntries(Object.entries(sanitizeHeaders(source)).filter(([name]) => !/^(referer|origin)$/i.test(name)));
 }
 
 // حلقة مباشرة: أسرع بكثير من Uint8Array.from مع دالة، ومقاطع الفيديو بالميغابايتات.
@@ -17,7 +33,7 @@ export function decodeBase64(text) {
   return bytes.buffer;
 }
 
-export function createNativeLoader(http, referer) {
+export function createNativeLoader(http, referer) { // referer: نص أو خريطة ترويسات
   return class NativeLoader {
     constructor() { this.stats = newStats(); this.context = null; this.cancelled = false; }
     destroy() { this.abort(); }
@@ -39,7 +55,7 @@ export function createNativeLoader(http, referer) {
       (async () => {
         let response = await request(headersFor(referer));
         // بعض الخوادم ترفض الـReferer نفسه، فنجرب بدونه.
-        if (referer && (response.status === 401 || response.status === 403) && !this.cancelled) response = await request({});
+        if (Object.keys(headersFor(referer)).length && (response.status === 401 || response.status === 403) && !this.cancelled) response = await request(withoutPageIdentity(referer));
         if (this.cancelled) return;
         if (response.status < 200 || response.status >= 300) {
           callbacks.onError({ code: response.status, text: 'HTTP ' + response.status }, context, null, stats);

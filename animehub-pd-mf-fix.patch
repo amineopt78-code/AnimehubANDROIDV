@@ -1,0 +1,421 @@
+From 0ae0a667bdeb19f8d94f600fb1c9c272f5d32462 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 23:29:51 +0100
+Subject: [PATCH] fix(stream): MediaFire decode, body timeout, non-video
+ rejection, Pixeldrain restriction codes
+
+---
+ .github/workflows/deploy-cache.yml          |  2 +
+ AnimeHub-Android/src/main.js                | 28 +++++-
+ AnimeHub-Android/src/mediafire-resolver.js  |  3 +
+ AnimeHub-Android/src/style.css              |  2 +-
+ AnimeHub-Android/test/worker-stream.test.js | 90 ++++++++++++++++++-
+ server/worker/worker.js                     | 97 +++++++++++++++++----
+ 6 files changed, 201 insertions(+), 21 deletions(-)
+
+diff --git a/.github/workflows/deploy-cache.yml b/.github/workflows/deploy-cache.yml
+index b1d7dde..a9870dd 100644
+--- a/.github/workflows/deploy-cache.yml
++++ b/.github/workflows/deploy-cache.yml
+@@ -21,6 +21,7 @@ jobs:
+       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+       CACHE_API_KEY: ${{ secrets.CACHE_API_KEY }}
++      PIXELDRAIN_API_KEY: ${{ secrets.PIXELDRAIN_API_KEY }}
+       STORAGE: ${{ vars.CACHE_STORAGE || 'r2' }}
+       WRANGLER: npx --yes wrangler@4
+     defaults:
+@@ -59,3 +60,4 @@ jobs:
+           $WRANGLER d1 execute animehub-cache --remote --yes --file=schema.sql
+           $WRANGLER deploy
+           printf '%s' "$CACHE_API_KEY" | $WRANGLER secret put CACHE_API_KEY
++          if [ -n "$PIXELDRAIN_API_KEY" ]; then printf '%s' "$PIXELDRAIN_API_KEY" | $WRANGLER secret put PIXELDRAIN_API_KEY; fi
+diff --git a/AnimeHub-Android/src/main.js b/AnimeHub-Android/src/main.js
+index 287db7e..d3f50d1 100644
+--- a/AnimeHub-Android/src/main.js
++++ b/AnimeHub-Android/src/main.js
+@@ -416,7 +416,8 @@ function playEpisode(a, number) {
+   // طلب صفحة MediaFire من الجهاز نفسه (احتياط إن تعذر الحل من Cloudflare).
+   async function requestMediaFirePage(pageUrl, { timeoutMs }) {
+     if (Capacitor.isNativePlatform()) {
+-      const response = await CapacitorHttp.get({ url: pageUrl, responseType: 'text', connectTimeout: timeoutMs, readTimeout: timeoutMs });
++      // نعرّف التطبيق بهوية WebView الحقيقية ونطلب HTML، كما يفعل المشروع التجريبي.
++      const response = await CapacitorHttp.get({ url: pageUrl, headers: { Accept: 'text/html,application/xhtml+xml', 'User-Agent': navigator.userAgent }, responseType: 'text', connectTimeout: timeoutMs, readTimeout: timeoutMs });
+       return { status: response.status, data: response.data, url: response.url || pageUrl, headers: response.headers };
+     }
+     const controller = new AbortController();
+@@ -490,6 +491,7 @@ function playEpisode(a, number) {
+           const direct = serverType === 'PD' ? pixeldrainDirect(candidate.originalUrl || candidate.url)
+             : await resolveMediaFireUrl(candidate.originalUrl || candidate.url, { request: requestMediaFirePage });
+           if (!direct) throw new Error('رابط غير صالح');
++          if (/\.(zip|rar|7z)$/i.test(new URL(direct).pathname)) throw new Error('الملف أرشيف مضغوط وليس فيديو');
+           if (!alive() || generation !== candidateGeneration) return;
+           playSource(direct, resumeAt, '');
+           return;
+@@ -512,6 +514,28 @@ function playEpisode(a, number) {
+     if (alive() && generation === candidateGeneration) playSource(candidate.url, resumeAt, candidate.referer);
+   }
+ 
++  // الطريق المسموح حين يرفض المزود التشغيل الخارجي: صفحته الرسمية في متصفح الهاتف.
++  function offerOfficialPage(candidate) {
++    errorBox.querySelector('.official-page')?.remove();
++    let page = '';
++    try {
++      const u = new URL(candidate.originalUrl || candidate.url);
++      if (u.protocol !== 'https:') return;
++      if (/(^|\.)pixeldrain\.(com|net|dev)$/i.test(u.hostname)) {
++        const id = u.pathname.match(/^\/(?:u|api\/file)\/([A-Za-z0-9_-]+)/)?.[1];
++        if (id) page = 'https://pixeldrain.com/u/' + id;
++      } else if (/^(www\.|m\.)?mediafire\.com$/i.test(u.hostname)) page = u.href;
++    } catch { return; }
++    if (!page) return;
++    const link = document.createElement('a');
++    link.className = 'official-page';
++    link.href = page;
++    link.target = '_blank';
++    link.rel = 'noreferrer';
++    link.textContent = 'فتح صفحة ' + candidate.server + ' الرسمية';
++    errorBox.append(link);
++  }
++
+   let failedGeneration = -1;
+   async function fail(message) {
+     clearTimeout(watchdog);
+@@ -542,6 +566,7 @@ function playEpisode(a, number) {
+       // مؤقتاً: لا ننتقل إلى سيرفر آخر تلقائياً.
+       if (holdCloud()) {
+         errorBox.querySelector('span').textContent = message;
++        offerOfficialPage(failing);
+         errorBox.classList.remove('hidden');
+         return;
+       }
+@@ -589,6 +614,7 @@ function playEpisode(a, number) {
+     currentUrl = source;
+     currentReferer = referer;
+     errorBox.classList.add('hidden');
++    errorBox.querySelector('.official-page')?.remove();
+     if (state.hls) { state.hls.destroy(); state.hls = null; }
+     showQualities([]);
+     if (resumeAt > 0) video.addEventListener('loadedmetadata', () => { video.currentTime = resumeAt; }, { once: true });
+diff --git a/AnimeHub-Android/src/mediafire-resolver.js b/AnimeHub-Android/src/mediafire-resolver.js
+index 417ee4d..c574ecd 100644
+--- a/AnimeHub-Android/src/mediafire-resolver.js
++++ b/AnimeHub-Android/src/mediafire-resolver.js
+@@ -78,6 +78,9 @@ export async function resolveMediaFireUrl(input, {
+       continue;
+     }
+ 
++    if (response.status === 403 || response.status === 503) {
++      throw new Error('MediaFire يرفض الطلب أو يعرض تحدي حماية (HTTP ' + response.status + ')');
++    }
+     if (response.status < 200 || response.status >= 300) {
+       throw new Error('تعذر فتح صفحة MediaFire (HTTP ' + response.status + ')');
+     }
+diff --git a/AnimeHub-Android/src/style.css b/AnimeHub-Android/src/style.css
+index ce4f76e..8cfbac9 100644
+--- a/AnimeHub-Android/src/style.css
++++ b/AnimeHub-Android/src/style.css
+@@ -30,7 +30,7 @@ button,input{font:inherit}button{cursor:pointer}#app{max-width:900px;margin:auto
+ .video-stage:fullscreen{display:flex;flex-direction:column;justify-content:center;border-radius:0}
+ .video-stage:fullscreen video{max-height:100vh;height:100%}
+ video::cue{direction:rtl;unicode-bidi:plaintext}
+-.video-error{display:flex;gap:10px;align-items:center;justify-content:space-between;margin-top:9px;font-size:12px;color:#ffb4b4}
++.video-error{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-top:9px;font-size:12px;color:#ffb4b4}
+ .video-error.hidden{display:none}
+ .provider-status{list-style:none;padding:0;margin:10px 0;display:flex;flex-wrap:wrap;gap:6px}
+ .provider-status li{font-size:10px;padding:4px 8px;border-radius:8px;background:#171421;color:#918ba1}
+diff --git a/AnimeHub-Android/test/worker-stream.test.js b/AnimeHub-Android/test/worker-stream.test.js
+index 9ad3739..b437cd4 100644
+--- a/AnimeHub-Android/test/worker-stream.test.js
++++ b/AnimeHub-Android/test/worker-stream.test.js
+@@ -228,7 +228,93 @@ test('PD: رفض المصدر (حد التنزيل/كابتشا) يظهر نصه
+   const { sql, env } = d1(); seed(sql, { type: 'PD', url: PD_PAGE });
+   const response = await stream(env);
+   const body = await response.json();
+-  assert.equal(response.status, 502);
++  assert.equal(response.status, 403);
+   assert.equal(body.stage, 'upstream');
+-  assert.match(body.error, /file_rate_limited_captcha_required/);
++  assert.equal(body.code, 'file_rate_limited_captcha_required');
++  assert.equal(body.viewerUrl, 'https://pixeldrain.com/u/AbCd1234');
+ }));
++
++const page = (host, name = 'ep.mp4') => new Response(`<a id="downloadButton" href="https://${host}/a/${name}">x</a>`, { status: 200, headers: { 'Content-Type': 'text/html' } });
++const at = (sql, episode, type, url) => { seed(sql, { type, url }); sql.prepare('UPDATE episode_servers SET episode_number = ? WHERE original_url = ?').run(episode, url); };
++
++for (const type of ['MF', 'MF2', 'PD']) {
++  test(type + ': أكثر من حلقة، كل حلقة بملفها وطلب Range', () => withUpstream((url, init) => {
++    if (url.hostname === 'www.mediafire.com') return page('download' + url.pathname.split('/')[2].slice(-1) + '.mediafire.com');
++    return ranged(init.headers);
++  }, async calls => {
++    const { sql, env } = d1();
++    for (const n of [1, 2, 3]) at(sql, n, type, type === 'PD' ? 'https://pixeldrain.com/u/file000' + n : `https://www.mediafire.com/file/key${n}/e.mp4/file`);
++    for (const n of [1, 2, 3]) {
++      const response = await stream(env, { serverType: type, episode: String(n) }, { headers: { Range: 'bytes=0-3' } });
++      assert.equal(response.status, 206);
++      assert.match(calls.at(-1).url, type === 'PD' ? new RegExp('file000' + n) : new RegExp('download' + n));
++    }
++  }));
++}
++
++test('PD: hotlink_detected يرجع 403 برمز واضح وصفحة رسمية، دون إعادة محاولة', () => withUpstream(() =>
++  new Response('{"success":false,"value":"hotlink_detected"}', { status: 403 }), async calls => {
++  const { sql, env } = d1(); seed(sql, { type: 'PD', url: PD_PAGE, resolved: 'https://pixeldrain.com/api/file/AbCd1234', resolvedAt: new Date().toISOString() });
++  const response = await stream(env);
++  const body = await response.json();
++  assert.equal(response.status, 403);
++  assert.equal(body.code, 'hotlink_detected');
++  assert.equal(body.viewerUrl, PD_PAGE);
++  assert.equal(calls.length, 1);
++}));
++
++test('PD: مفتاح الحساب الرسمي يُرسل إلى Pixeldrain فقط عند ضبطه', () => withUpstream((url, init) => {
++  assert.equal(init.headers.get('Authorization'), 'Basic ' + Buffer.from(':test-key').toString('base64'));
++  return ranged(init.headers);
++}, async () => {
++  const { sql, env } = d1(); seed(sql, { type: 'PD', url: PD_PAGE });
++  env.PIXELDRAIN_API_KEY = 'test-key';
++  assert.equal((await stream(env)).status, 200);
++}));
++
++test('صفحة HTML من رابط التنزيل لا تصبح 200 فيديو', () => withUpstream(() =>
++  new Response('<html>challenge</html>', { status: 200, headers: { 'Content-Type': 'text/html' } }), async () => {
++  const { sql, env } = d1(); seed(sql, { type: 'MF', url: MF_PAGE, resolved: 'https://download1.mediafire.com/a/ep.mp4', resolvedAt: new Date().toISOString() });
++  const response = await stream(env, { serverType: 'MF' });
++  assert.equal(response.status, 502);
++  assert.equal((await response.json()).code, 'not_video');
++  assert.equal(sql.prepare('SELECT resolved_url FROM episode_servers').get().resolved_url, null);
++}));
++
++test('رابط منتهٍ يعيد التوجيه إلى صفحة MediaFire: يعاد الحل مرة واحدة', () => withUpstream((url, init) => {
++  if (url.hostname === 'download1.mediafire.com') return new Response(null, { status: 302, headers: { Location: MF_PAGE } });
++  if (url.hostname === 'www.mediafire.com') return page('download2.mediafire.com');
++  return ranged(init.headers);
++}, async () => {
++  const { sql, env } = d1(); seed(sql, { type: 'MF', url: MF_PAGE, resolved: 'https://download1.mediafire.com/a/ep.mp4', resolvedAt: new Date().toISOString() });
++  assert.equal((await stream(env, { serverType: 'MF' })).status, 200);
++}));
++
++test('تحدي حماية MediaFire (403 أو 503 أو صفحة 200) يرجع mediafire_blocked', async () => {
++  for (const reply of [() => new Response('', { status: 403 }), () => new Response('', { status: 503 }), () => new Response('<title>Just a moment...</title>', { status: 200 })]) {
++    await withUpstream(reply, async () => {
++      const { sql, env } = d1(); seed(sql, { type: 'MF2', url: MF_PAGE });
++      const response = await stream(env, { serverType: 'MF2' });
++      assert.equal(response.status, 503);
++      assert.equal((await response.json()).code, 'mediafire_blocked');
++    });
++  }
++});
++
++test('ملف ZIP لا يُقدَّم كفيديو', () => withUpstream((url, init) => url.hostname === 'www.mediafire.com' ? page('download4.mediafire.com', 'ep.zip') : ranged(init.headers, 'application/zip'), async () => {
++  const { sql, env } = d1(); seed(sql, { type: 'MF', url: MF_PAGE });
++  assert.equal((await stream(env, { serverType: 'MF' })).status, 415);
++}));
++
++test('مهلة الترويسات لا تقطع جسم الفيديو لاحقاً', async t => {
++  t.mock.timers.enable({ apis: ['setTimeout'] });
++  const real = globalThis.fetch;
++  let signal;
++  globalThis.fetch = async (input, init) => { signal = init.signal; return ranged(new Headers()); };
++  try {
++    const { sql, env } = d1(); seed(sql, { type: 'PD', url: PD_PAGE });
++    await stream(env);
++    t.mock.timers.tick(120000);
++    assert.equal(signal.aborted, false);
++  } finally { globalThis.fetch = real; }
++});
+diff --git a/server/worker/worker.js b/server/worker/worker.js
+index 3fb1fcf..9b24258 100644
+--- a/server/worker/worker.js
++++ b/server/worker/worker.js
+@@ -347,6 +347,8 @@ function decodeMediafireHtml(value) {
+     .replace(/&quot;/gi, '"').replace(/&#0*39;|&apos;/gi, "'")
+     .replace(/&lt;/gi, '<').replace(/&gt;/gi, '>');
+ }
++const mediafireBlocked = () => Object.assign(fail(503, 'MediaFire يرفض الطلب أو يعرض تحدي حماية؛ لن نحاول تجاوزه'), { code: 'mediafire_blocked' });
++const ARCHIVE_FILE = /\.(zip|rar|7z)$/i;
+ async function resolveWitcherMediaFire(input) {
+   let current = safeWitcherHttps(input);
+   if (!current || !trustedMediafireUrl(current)) throw fail(400, 'رابط MediaFire غير صالح');
+@@ -369,15 +371,17 @@ async function resolveWitcherMediaFire(input) {
+       if (mediafireDirectHost.test(next.hostname)) return next.href;
+       current = next; continue;
+     }
+-    if (response.status === 403 || response.status === 503) throw fail(503, 'MediaFire يرفض الطلب أو يعرض تحدي حماية؛ لن نحاول تجاوزه');
++    log('mediafire_page', { host: current.hostname, status: response.status });
++    if (response.status === 403 || response.status === 503 || response.headers.get('cf-mitigated') === 'challenge') throw mediafireBlocked();
+     if (!response.ok) throw fail(502, 'تعذر فتح صفحة MediaFire (HTTP ' + response.status + ')');
+     const length = Number(response.headers.get('content-length') || 0);
+     if (length > 3000000) throw fail(413, 'صفحة MediaFire أكبر من الحد المسموح');
+     const html = await response.text();
+     if (html.length > 3000000) throw fail(413, 'صفحة MediaFire أكبر من الحد المسموح');
++    if (/<title>\s*Just a moment|challenge-platform|cf-chl-/i.test(html)) throw mediafireBlocked();
+     const candidates = [];
+     // صفحات MediaFire الحديثة تضع الرابط الحقيقي مشفراً بـ base64 في data-scrambled-url والـ href فارغ.
+-    for (const match of html.matchAll(/data-scrambled-url\\s*=\\s*["']([^"']+)["']/gi)) {
++    for (const match of html.matchAll(/data-scrambled-url\s*=\s*["']([^"']+)["']/gi)) {
+       try { candidates.push(atob(match[1].trim())); } catch { /* قيمة غير base64: نتجاهلها */ }
+     }
+     for (const match of html.matchAll(/<a\b([^>]*)>/gi)) {
+@@ -430,12 +434,29 @@ const SINGLE_RANGE = /^bytes=\d*-\d*$/;
+ const VIDEO_TYPES = { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm' }; // غيرها يبقى كما أرسله المصدر ليقرره المتصفح بالفحص
+ 
+ function videoContentType(upstreamType, pathname) {
+-  if (upstreamType && !/^(application\/octet-stream|binary\/octet-stream|text\/html)/i.test(upstreamType)) return upstreamType;
+-  const ext = decodeURIComponent(pathname).split('.').pop().toLowerCase();
++  if (upstreamType && !/^(application\/octet-stream|binary\/octet-stream)/i.test(upstreamType)) return upstreamType;
++  const ext = pathname.split('.').pop().toLowerCase();
+   return VIDEO_TYPES[ext] || upstreamType || 'application/octet-stream';
+ }
+ 
+-const streamError = (stage, status, message) => Object.assign(fail(status, message), { stage });
++const streamError = (stage, status, message, extra = {}) => Object.assign(fail(status, message), { stage, ...extra });
++// سجل منظم يظهر في Observability. لا نسجل الروابط كاملة ولا المفاتيح: اسم المضيف والحالة فقط.
++const log = (step, data = {}) => console.log(JSON.stringify({ tag: 'stream', step, ...data }));
++
++// رموز القيود الرسمية لدى Pixeldrain (https://pixeldrain.com/api). لا نتجاوزها: نبلّغ بها فقط.
++const PIXELDRAIN_LIMITS = {
++  hotlink_detected: 'Pixeldrain يمنع التشغيل الخارجي لهذا الملف (يلزم اشتراك مدفوع لرافعه أو لمنزّله)',
++  file_rate_limited_captcha_required: 'Pixeldrain يطلب تحققاً بشرياً (CAPTCHA) لهذا الملف',
++  ip_download_limited_captcha_required: 'Pixeldrain يطلب تحققاً بشرياً (CAPTCHA) لهذا العنوان',
++  max_concurrent_downloads: 'بلغت الحد الأقصى للتنزيلات المتزامنة في Pixeldrain',
++  transfer_limit_exceeded: 'بلغت حد نقل البيانات في Pixeldrain',
++  download_limit_exceeded: 'بلغت حد التنزيلات في Pixeldrain'
++};
++function pixeldrainViewer(link) {
++  const u = safeWitcherHttps(link);
++  const id = u && /(^|\.)pixeldrain\.(com|net|dev)$/i.test(u.hostname) && u.pathname.match(/^\/(?:u|api\/file)\/([A-Za-z0-9_-]+)\/?$/)?.[1];
++  return id ? 'https://pixeldrain.com/u/' + id : '';
++}
+ 
+ /** يطلب الملف مع تتبع التحويلات يدوياً: كل قفزة يجب أن تبقى ضمن النطاقات المسموحة. */
+ async function fetchAllowed(serverType, startUrl, method, headers) {
+@@ -443,13 +464,19 @@ async function fetchAllowed(serverType, startUrl, method, headers) {
+   for (let hop = 0; hop < 5; hop++) {
+     if (!isAllowedFileHost(serverType, current.hostname)) throw streamError('redirect', 502, 'حوّل مصدر الفيديو إلى نطاق غير مسموح: ' + current.hostname);
+     let response;
+-    try { response = await fetch(current.href, { method, headers, redirect: 'manual', signal: AbortSignal.timeout(30000) }); }
+-    catch { throw streamError('upstream', 502, 'تعذر جلب ملف الفيديو من المصدر'); }
++    // المهلة لانتظار الترويسات فقط: AbortSignal.timeout كان يقطع جسم الفيديو نفسه بعد 30 ثانية.
++    const controller = new AbortController();
++    const timer = setTimeout(() => controller.abort(), 30000);
++    try { response = await fetch(current.href, { method, headers, redirect: 'manual', signal: controller.signal }); }
++    catch { throw streamError('upstream', 502, 'تعذر جلب ملف الفيديو من المصدر', { code: 'upstream_unreachable' }); }
++    finally { clearTimeout(timer); }
+     if ([301, 302, 303, 307, 308].includes(response.status)) {
+       const location = response.headers.get('Location');
+       const next = location && safeWitcherHttps(new URL(location, current).href);
+       if (!next) throw streamError('redirect', 502, 'تحويل غير صالح من مصدر الفيديو');
+       response.body?.cancel?.();
++      // رابط تنزيل MediaFire المنتهي يعيد التوجيه إلى صفحة الملف: نعامله كمنتهي لا كفيديو.
++      if (serverType !== 'PD' && mediafirePageHosts.has(next.hostname)) return { response: new Response(null, { status: 410 }), url: current, expired: true };
+       current = next;
+       continue;
+     }
+@@ -463,12 +490,16 @@ async function streamEpisodeServer(request, env, url) {
+   const serverType = String(url.searchParams.get('serverType') || '').toUpperCase();
+   const quality = String(url.searchParams.get('quality') || '').slice(0, 40);
+   if (!Number.isInteger(animeId) || animeId <= 0 || !Number.isFinite(episode) || episode < 0 || !['PD', 'MF', 'MF2'].includes(serverType)) throw streamError('request', 400, 'بيانات البث غير صالحة');
++  const context = { animeId, episode, serverType, quality };
++  log('request', { ...context, method: request.method, range: request.headers.get('Range') || '' });
+   let row;
+   try {
+     row = await env.DB.prepare('SELECT original_url, resolved_url, resolved_at FROM episode_servers WHERE anime_id = ? AND episode_number = ? AND server_type = ? AND quality = ? ORDER BY updated_at DESC LIMIT 1').bind(animeId, episode, serverType, quality).first();
+   } catch { throw streamError('d1', 500, 'فشل القراءة من D1'); }
+   if (!row) throw streamError('lookup', 404, 'رابط السيرفر غير موجود في الكاش');
+ 
++  log('d1', { ...context, found: true, cached: Boolean(row.resolved_url) });
++  const viewerUrl = serverType === 'PD' ? pixeldrainViewer(row.original_url) : safeWitcherHttps(row.original_url)?.href || '';
+   const resolve = async () => {
+     const resolved = serverType === 'PD' ? normalizeWitcherPixeldrain(row.original_url) : await resolveWitcherMediaFire(row.original_url);
+     const stamp = new Date().toISOString();
+@@ -481,35 +512,66 @@ async function streamEpisodeServer(request, env, url) {
+   let fromCache = Boolean(upstream);
+   if (!upstream) {
+     try { upstream = await resolve(); }
+-    catch (error) { throw streamError('resolve', error.status || 502, error.message); }
++    catch (error) { throw streamError('resolve', error.status || 502, error.message, { code: error.code, viewerUrl }); }
+   }
+ 
+   const headers = new Headers({ Accept: '*/*' });
+   const range = request.headers.get('Range');
+   if (range && SINGLE_RANGE.test(range.trim())) headers.set('Range', range.trim());
++  // آلية رسمية اختيارية: مفتاح API لحساب Pixeldrain مدفوع، يُضبط سراً باسم PIXELDRAIN_API_KEY.
++  // fetchAllowed لا يطلب في PD إلا نطاقات Pixeldrain، فلا يتسرب المفتاح إلى غيرها.
++  if (serverType === 'PD' && env.PIXELDRAIN_API_KEY) headers.set('Authorization', 'Basic ' + btoa(':' + env.PIXELDRAIN_API_KEY));
+   const attempt = async link => {
+     const target = safeWitcherHttps(link);
+     if (!target) throw streamError('resolve', 502, 'رابط الملف غير صالح');
+     let result = await fetchAllowed(serverType, target, request.method, headers);
+     // بعض المضيفين لا يدعمون HEAD: نطلب GET ونتجاهل الجسم.
+-    if (request.method === 'HEAD' && [405, 501].includes(result.response.status)) result = await fetchAllowed(serverType, target, 'GET', headers);
++    if (request.method === 'HEAD' && [405, 501].includes(result.response.status)) {
++      result = await fetchAllowed(serverType, target, 'GET', headers);
++      result.response.body?.cancel?.();
++    }
+     return result;
+   };
+-  let { response, url: finalUrl } = await attempt(upstream);
++  let { response, url: finalUrl, expired } = await attempt(upstream);
+   // الرابط المحفوظ انتهت صلاحيته: نعيد الحل مرة واحدة ولا نخزن الفاشل.
+-  if (fromCache && [401, 403, 404, 410].includes(response.status)) {
++  // رابط Pixeldrain ثابت (من معرف الملف) فلا فائدة من إعادة حله عند الرفض.
++  if (serverType !== 'PD' && fromCache && [401, 403, 404, 410].includes(response.status)) {
+     response.body?.cancel?.();
+     await env.DB.prepare('UPDATE episode_servers SET resolved_url = NULL, resolved_at = NULL WHERE anime_id = ? AND episode_number = ? AND server_type = ? AND quality = ? AND original_url = ?')
+       .bind(animeId, episode, serverType, quality, row.original_url).run().catch(() => {});
+     try { upstream = await resolve(); }
+-    catch (error) { throw streamError('resolve', error.status || 502, error.message); }
+-    ({ response, url: finalUrl } = await attempt(upstream));
++    catch (error) { throw streamError('resolve', error.status || 502, error.message, { code: error.code, viewerUrl }); }
++    ({ response, url: finalUrl, expired } = await attempt(upstream));
++  }
++  log('upstream', { ...context, host: finalUrl.hostname, status: response.status, type: response.headers.get('Content-Type') || '' });
++  const forget = () => env.DB.prepare('UPDATE episode_servers SET resolved_url = NULL, resolved_at = NULL WHERE anime_id = ? AND episode_number = ? AND server_type = ? AND quality = ? AND original_url = ?')
++    .bind(animeId, episode, serverType, quality, row.original_url).run().catch(() => {});
++  if (expired) {
++    await forget();
++    throw streamError('upstream', 502, 'رابط MediaFire المباشر منتهٍ أو أعاد التوجيه إلى صفحة الملف', { code: 'mediafire_link_expired', viewerUrl });
+   }
+   if (![200, 206, 416].includes(response.status)) {
+-    // نص الرفض (مثلاً حد تنزيل Pixeldrain أو تحدي كابتشا) يظهر في الرسالة ليعرف المستخدم السبب الحقيقي.
+-    const detail = (await response.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 160);
+-    throw streamError('upstream', response.status === 403 ? 502 : response.status, 'مصدر الفيديو رفض طلب التشغيل (HTTP ' + response.status + ')' + (detail ? ': ' + detail : ''));
++    const body = (await response.text().catch(() => '')).slice(0, 2000);
++    let value = '';
++    try { value = String(JSON.parse(body).value || ''); } catch {}
++    if (serverType === 'PD' && Object.hasOwn(PIXELDRAIN_LIMITS, value)) throw streamError('upstream', 403, PIXELDRAIN_LIMITS[value] + ' (' + value + ')', { code: value, viewerUrl });
++    // نص الرفض يظهر في الرسالة ليعرف المستخدم السبب الحقيقي، دون صفحات HTML كاملة.
++    const detail = /^\s*</.test(body) ? '' : body.replace(/\s+/g, ' ').slice(0, 160);
++    throw streamError('upstream', response.status === 403 ? 502 : response.status, 'مصدر الفيديو رفض طلب التشغيل (HTTP ' + response.status + ')' + (detail ? ': ' + detail : ''), { code: 'upstream_rejected', viewerUrl });
++  }
++  // صفحة HTML أو JSON ليست فيديو مهما كانت حالتها: لا نعرض 200 لها.
++  if (response.status !== 416 && /^(text\/|application\/(json|xhtml))/i.test(response.headers.get('Content-Type') || '')) {
++    response.body?.cancel?.();
++    await forget();
++    throw streamError('verify', 502, 'المصدر أرسل صفحة ويب بدل ملف الفيديو', { code: 'not_video', viewerUrl });
++  }
++  let filePath = finalUrl.pathname;
++  try { filePath = decodeURIComponent(filePath); } catch {}
++  if (ARCHIVE_FILE.test(filePath)) {
++    response.body?.cancel?.();
++    throw streamError('verify', 415, 'الملف أرشيف مضغوط وليس فيديو قابلاً للتشغيل', { code: 'archive_file', viewerUrl });
+   }
++  log('stream', { ...context, status: response.status, length: response.headers.get('Content-Length') || '' });
+   const out = new Headers({
+     'Access-Control-Allow-Origin': '*',
+     'Access-Control-Allow-Methods': 'GET,HEAD,OPTIONS',
+@@ -644,8 +706,9 @@ export default {
+       throw fail(405, 'طريقة غير مدعومة');
+     } catch (error) {
+       if (!error.status) console.error(error.stack || error.message);
++      if (error.stage) log('failed', { stage: error.stage, status: error.status, code: error.code || '' });
+       // 503 يشمل بلوغ حدود D1 اليومية: الخادم يكمل دون كاش.
+-      return json({ error: error.status ? error.message : 'الكاش غير متاح', ...(error.stage ? { stage: error.stage } : {}) }, error.status || 503);
++      return json({ error: error.status ? error.message : 'الكاش غير متاح', ...(error.stage ? { stage: error.stage } : {}), ...(error.code && error.stage ? { code: error.code } : {}), ...(error.viewerUrl ? { viewerUrl: error.viewerUrl } : {}) }, error.status || 503);
+     }
+   }
+ };
+-- 
+2.43.0
+

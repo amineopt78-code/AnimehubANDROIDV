@@ -47,6 +47,10 @@ jobs:
         working-directory: AnimeHub-Android
         run: npx cap add android
 
+      - name: Install native header proxy plugin
+        working-directory: AnimeHub-Android
+        run: node scripts/add-native-plugins.mjs
+
       - name: Build web app and sync Capacitor
         working-directory: AnimeHub-Android
         env:

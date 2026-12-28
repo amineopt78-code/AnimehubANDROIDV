@@ -1,7 +1,8 @@
 import './style.css';
 import Hls from 'hls.js';
-import { Capacitor, CapacitorHttp } from '@capacitor/core';
+import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
 import { createNativeLoader } from './native-hls.js';
+import { deliverToPlayer, sanitizeHeaders } from './playback.js';
 import { discoverSources, isArabicTrack, listEpisodes, seedEpisodeLists } from './anivexa.js';
 import { allRecords, saveRecord, isFresh, serverRecord, publishRecord } from './records.js';
 import { resolveAniListId, searchAniList, preferLocal, browseAniList, fetchAnime } from './anilist.js';
@@ -393,7 +394,7 @@ function playEpisode(a, number) {
 
   const candidates = () => [
     ...(url ? [{ key: 'library', url, referer: DEFAULT_REFERER, provider: 'library', type: url.includes('.m3u8') ? 'hls' : 'mp4' }] : []),
-    ...streams.map(x => ({ key: x.server ? `animehub:${x.server}:${x.quality || ''}` : x.provider, url: x.url, originalUrl: x.originalUrl || x.url, quality: x.quality || '', referer: x.referer || DEFAULT_REFERERS[x.provider] || '', provider: x.provider, server: x.server, type: x.type }))
+    ...streams.map(x => ({ key: x.server ? `animehub:${x.server}:${x.quality || ''}` : x.provider, url: x.url, originalUrl: x.originalUrl || x.url, quality: x.quality || '', referer: x.referer || DEFAULT_REFERERS[x.provider] || '', provider: x.provider, server: x.server, type: x.type, headers: x.headers }))
   ];
 
   // اعرض السيرفرات بنفس أولوية التشغيل، مع إبقاء قيمة الخيار مرتبطة بالرابط لا بترتيب وصول الشبكة.
@@ -512,7 +513,9 @@ function playEpisode(a, number) {
       }
       return;
     }
-    if (alive() && generation === candidateGeneration) playSource(candidate.url, resumeAt, candidate.referer);
+    // روابط المصادر المستقلة تحمل ترويساتها من الـResolver؛ لا تُختزل إلى Referer ولا تسقط عند التسليم.
+    const delivery = candidate.headers && Object.keys(candidate.headers).length ? { headers: candidate.headers, strict: true } : candidate.referer;
+    if (alive() && generation === candidateGeneration) playSource(candidate.url, resumeAt, delivery);
   }
 
   // الطريق المسموح حين يرفض المزود التشغيل الخارجي: صفحته الرسمية في متصفح الهاتف.
@@ -611,17 +614,30 @@ function playEpisode(a, number) {
     try { localStorage.setItem('animehub:quality', String(index < 0 ? 0 : state.hls.levels[index].height)); } catch {}
   });
 
+  // الوسيط الأصلي الذي يضيف الترويسات لروابط الملفات؛ غير متوفر في المتصفح أو قبل تثبيت الإضافة.
+  const headerProxy = Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('HeaderProxy') ? registerPlugin('HeaderProxy') : null;
+  let deliveryToken = 0;
+  let deliverySession = null;
+  let deliveredSrc = ''; // العنوان الذي وُضع فعلاً في <video> (قد يكون عنوان الوسيط المحلي)
+
+  // delivery: نص Referer قديم (أفضل جهد)، أو { headers, strict } قادم من Resolver (إلزامي).
   function playSource(source, resumeAt = 0, referer = currentReferer) {
     currentUrl = source;
     currentReferer = referer;
+    const delivery = referer && typeof referer === 'object' && referer.headers
+      ? { headers: sanitizeHeaders(referer.headers), strict: referer.strict !== false }
+      : { headers: referer ? (typeof referer === 'string' ? { Referer: referer } : sanitizeHeaders(referer)) : {}, strict: false };
     errorBox.classList.add('hidden');
     errorBox.querySelector('.official-page')?.remove();
     if (state.hls) { state.hls.destroy(); state.hls = null; }
+    deliverySession?.close();
+    deliverySession = null;
+    deliveredSrc = '';
     showQualities([]);
     if (resumeAt > 0) video.addEventListener('loadedmetadata', () => { video.currentTime = resumeAt; }, { once: true });
-    if (source.includes('.m3u8') && Hls.isSupported()) {
+    const startHls = link => {
       // مخزن مسبق أكبر حتى لا يتقطع العرض على الشبكات المتذبذبة.
-      const hls = new Hls({ maxBufferLength: 60, ...(Capacitor.isNativePlatform() ? { loader: createNativeLoader(CapacitorHttp, referer) } : {}) });
+      const hls = new Hls({ maxBufferLength: 60, ...(Capacitor.isNativePlatform() ? { loader: createNativeLoader(CapacitorHttp, link.headers) } : {}) });
       let networkRetries = 0;
       let mediaRecovered = false;
       hls.on(Hls.Events.ERROR, (_, data) => {
@@ -641,12 +657,22 @@ function playEpisode(a, number) {
         status.textContent = 'الترجمة: العربية المضمنة في الفيديو';
       });
       hls.on(Hls.Events.MANIFEST_PARSED, () => showQualities(hls.levels));
-      hls.loadSource(source);
+      hls.loadSource(link.url);
       hls.attachMedia(video);
       state.hls = hls;
-    } else {
-      video.src = source;
-    }
+    };
+    const link = { url: source, kind: source.includes('.m3u8') && Hls.isSupported() ? 'hls' : 'direct', headers: delivery.headers };
+    const token = ++deliveryToken;
+    // التسليم الفعلي للمشغّل: HLS عبر المحمّل الأصلي، الملفات عبر الوسيط الأصلي إن لزمت ترويسات.
+    // إن لم توجد طبقة تمرر الترويسات يفشل التشغيل بسبب صريح بدل طلب بلا ترويسات.
+    deliverToPlayer(link, { video, proxy: headerProxy, startHls, strict: delivery.strict }).then(result => {
+      if (token !== deliveryToken) { result.close(); return; }
+      deliverySession = result;
+      deliveredSrc = result.playUrl;
+      video.play().catch(() => {});
+    }).catch(error => {
+      if (token === deliveryToken) fail(error.message || 'تعذر تسليم الرابط للمشغّل');
+    });
     video.play().catch(() => {});
     clearTimeout(watchdog);
     const startedAt = Date.now();
@@ -664,7 +690,7 @@ function playEpisode(a, number) {
     if (!alive() || state.hls) return;
     // خطأ متأخر من مصدر سبق استبداله لا يخص التشغيل الحالي.
     const attribute = video.getAttribute('src');
-    if (attribute && currentUrl && attribute !== currentUrl) return;
+    if (attribute && currentUrl && attribute !== currentUrl && attribute !== deliveredSrc) return;
     const detail = String(video.error?.message || '').slice(0, 120);
     fail(`تعذر تشغيل هذا المصدر (video ${video.error?.code || '?'}${detail ? ': ' + detail : ''}). اختر مصدراً آخر.`);
   });
