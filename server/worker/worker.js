@@ -209,7 +209,15 @@ async function fetchWitcherEpisode(env, animeId, episode, suppliedTitles = []) {
     if (best?.score === 1) break;
   }
   if (!best || best.score < .72) return { items: [], animePath: '', sourceEpisodeId: '', miss: true };
-  const raw = String(best.hit.doc_ref || best.hit.path || best.hit.objectID || '').trim();
+
+  // Match the test app's details() flow: resolve the selected Algolia object by
+  // its exact objectID, then use doc_ref/path, falling back to anime_list/{objectID}.
+  const objectId = String(best.hit.objectID || '').trim();
+  if (!objectId || objectId.includes('/')) throw fail(502, 'معرّف الأنمي في مصدر السيرفرات غير صالح');
+  const detailParams = new URLSearchParams({ filters: 'objectID:"' + objectId.replace(/["\\\\]/g, '') + '"' });
+  const detailResult = await searchAlgolia(detailParams);
+  const detailHit = (detailResult.hits || []).find(hit => String(hit.objectID || '') === objectId) || best.hit;
+  const raw = String(detailHit.doc_ref || detailHit.path || ('anime_list/' + objectId)).trim();
   const animePath = raw.includes('anime_list/') ? raw.slice(raw.indexOf('anime_list/') + 'anime_list/'.length) : raw;
   if (!animePath || animePath.split('/').some(x => !x || x === '.' || x === '..')) throw fail(502, 'مسار الأنمي غير صالح');
   const summary = await firestore('anime_list/' + animePath + '/episodes_summery/summery');
@@ -219,11 +227,13 @@ async function fetchWitcherEpisode(env, animeId, episode, suppliedTitles = []) {
   const sourceEpisodeId = witcherText(match, 'doc_id').trim();
   if (!sourceEpisodeId || sourceEpisodeId.includes('/')) throw fail(502, 'معرّف الحلقة غير صالح');
   const base = 'anime_list/' + animePath + '/episodes/' + sourceEpisodeId;
-  const parse = docs => {
+  const parse = (docs, respectVisible = false) => {
     const out = [];
     for (const doc of docs || []) {
       const f = doc?.fields || doc?.mapValue?.fields;
-      if (!f || f.visible?.booleanValue === false) continue;
+      // The modern all_servers array in the test app is parsed without a
+      // visibility filter; only the legacy collection honors visible=false.
+      if (!f || (respectVisible && f.visible?.booleanValue === false)) continue;
       const serverType = witcherText(f, 'name').trim().toUpperCase();
       if (!['PD', 'MF', 'MF2'].includes(serverType)) continue;
       const originalUrl = witcherText(f, 'link').trim();
@@ -244,7 +254,7 @@ async function fetchWitcherEpisode(env, animeId, episode, suppliedTitles = []) {
   let items = parse(modern?.fields?.servers?.arrayValue?.values || []);
   if (!items.length) {
     const legacy = await firestore(base + '/servers');
-    items = parse(legacy?.documents || []);
+    items = parse(legacy?.documents || [], true);
   }
   return { items, animePath, sourceEpisodeId, miss: false };
 }
