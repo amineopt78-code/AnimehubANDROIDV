@@ -11,6 +11,7 @@ import { createCatalog } from '../../server/catalog.js';
 import { toAnime, preferLocal } from '../src/anilist.js';
 import { translateSubtitle } from '../src/translate.js';
 import { nextCandidate } from '../src/failover.js';
+import { discoverSubDLTrack } from '../../server/subdl.js';
 
 const SRT = '1\n00:00:01,000 --> 00:00:02,000\nHi\n';
 const track = (provider, language = 'en') => ({ provider, language, label: language, url: 'https://x/' + provider });
@@ -133,4 +134,70 @@ test('الوضع السريع يبدأ بنموذج flash-lite', async () => {
   } finally { globalThis.fetch = original; }
   assert.match(used[0], /gemini-3\.8-flash/);
   assert.match(used.at(-1), /flash-lite/);
+});
+
+
+test('SubDL يختار ملفاً عربياً للحلقة المطلوبة فقط', async () => {
+  const original = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async url => {
+    calls.push(String(url));
+    if (calls.length === 1) return new Response(JSON.stringify({
+      results: [{ type: 'tv', name: 'Dragon Ball', original_name: 'Dragon Ball', sd_id: 'sd1300029' }]
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    return new Response(JSON.stringify({
+      status: true,
+      subtitles: [{ unpack_files: [
+        { language: 'AR', episode: 23, format: 'ass', url: '/subtitle/a/old', name: 'old.ass' },
+        { language: 'Arabic', episode: 24, format: 'ass', url: '/subtitle/b/right', name: 'Dragon.Ball.E24.ass' },
+        { language: 'EN', episode: 24, format: 'srt', url: '/subtitle/c/english', name: 'english.srt' }
+      ] }]
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    const found = await discoverSubDLTrack('Dragon Ball', 24, { apiKey: 'test-key' });
+    assert.equal(found.provider, 'SubDL');
+    assert.equal(found.language, 'ar');
+    assert.equal(found.format, 'ass');
+    assert.equal(found.url, 'https://dl.subdl.com/subtitle/b/right');
+    assert.match(calls[1], /episode=24/);
+    assert.match(calls[1], /languages=ar/);
+  } finally { globalThis.fetch = original; }
+});
+
+test('SubDL لا يخمّن عند وجود أكثر من عنوان مطابق', async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return new Response(JSON.stringify({
+      results: [
+        { type: 'tv', name: 'Dragon Ball', sd_id: 'sd1' },
+        { type: 'tv', name: 'Dragon Ball', sd_id: 'sd2' }
+      ]
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    assert.equal(await discoverSubDLTrack('Dragon Ball', 24, { apiKey: 'test-key' }), null);
+    assert.equal(calls, 1);
+  } finally { globalThis.fetch = original; }
+});
+
+test('الترجمة العربية من SubDL تسبق Gemini بعد فشل ترجمة Anivexa العربية', async () => {
+  const store = createStore(dir());
+  let translated = false;
+  const queue = createQueue(store, {
+    subdlApiKey: 'test-key', delayMs: 1,
+    discover: async () => ({ results: [{ provider: 'Anivexa', state: 'done', tracks: [track('Anivexa', 'en')] }] }),
+    findSubDL: async () => ({ ...track('SubDL', 'ar'), format: 'srt' }),
+    download: async () => SRT.replace('Hi', 'أهلاً'),
+    translate: async () => { translated = true; throw new Error('يجب ألا نصل إلى Gemini'); }
+  });
+  try {
+    queue.add(11, 'Example Anime', [24]);
+    await until(() => store.data.jobs['11:24']?.status === 'completed');
+    assert.equal(store.getTranslation('11:24').provider, 'SubDL');
+    assert.equal(store.getTranslation('11:24').origin, 'provider');
+    assert.equal(translated, false);
+  } finally { queue.stop(); }
 });

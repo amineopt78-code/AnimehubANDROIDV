@@ -7,7 +7,7 @@ export function redact(text) {
   for (const [name, value] of Object.entries(process.env)) {
     if (/KEY|TOKEN|SECRET|PASSWORD/i.test(name) && value && value.length >= 6) out = out.split(value).join('***');
   }
-  return out.replace(/(AIza[\w-]{10,}|sk-[\w-]{10,}|(Bearer|DeepL-Auth-Key) +\S+)/g, '***').slice(0, 500);
+  return out.replace(/(AIza[\w-]{10,}|sk-[\w-]{10,}|[\da-f-]{36}:fx|(Bearer|DeepL-Auth-Key) +\S+)/g, '***').slice(0, 500);
 }
 
 function availableMb() {

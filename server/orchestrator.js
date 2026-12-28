@@ -147,7 +147,8 @@ export function createOrchestrator(engines, { settings = {}, onSettings = () => 
     ready: () => active().length > 0,
     status: () => engines.map(e => ({
       name: e.name, label: e.label, configured: e.configured, enabled: !config.disabled.includes(e.name),
-      parallel: config.parallel[e.name] || e.parallel, ...state[e.name], strikes: undefined,
+      parallel: config.parallel[e.name] || e.parallel, ...state[e.name],
+      retryInMs: Math.max(0, state[e.name].blockedUntil - Date.now()), strikes: undefined,
       available: e.configured && !config.disabled.includes(e.name) && state[e.name].blockedUntil <= Date.now()
     })),
     settings: () => config,

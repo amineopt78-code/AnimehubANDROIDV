@@ -22,8 +22,21 @@ export async function fetchJson(url, { signal, timeoutMs = 15000, ...options } =
     if (!response.ok || !data || typeof data !== 'object') {
       const error = new Error(response.ok ? 'رد غير متوقع من الخادم' : 'HTTP ' + response.status);
       error.status = response.status;
-      error.retryAfter = Number(response.headers?.get?.('retry-after')) || 0;
-      error.body = body.slice(0, 300);
+      const header = response.headers?.get?.('retry-after') || '';
+      const headerSeconds = Number(header);
+      const headerDate = Date.parse(header);
+      const fromHeader = Number.isFinite(headerSeconds) && header.trim() !== ''
+        ? headerSeconds
+        : Number.isFinite(headerDate) ? Math.max(0, (headerDate - Date.now()) / 1000) : 0;
+      const details = data?.error?.details || [];
+      const retryInfo = Array.isArray(details)
+        ? details.find(item => /RetryInfo/.test(String(item?.['@type'] || '')))
+        : null;
+      const retryText = String(retryInfo?.retryDelay || data?.error?.retryDelay || '');
+      const retryMatch = retryText.match(/^(\d+(?:\.\d+)?)s$/);
+      const fromBody = retryMatch ? Number(retryMatch[1]) : 0;
+      error.retryAfter = Math.max(fromHeader, fromBody);
+      error.body = body.slice(0, 1200);
       throw error;
     }
     return data;

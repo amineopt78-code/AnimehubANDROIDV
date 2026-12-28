@@ -11,6 +11,8 @@ import { geminiEngine, deeplEngine, qwenEngine } from './engines.js';
 import { createOrchestrator } from './orchestrator.js';
 import { createSupervisor } from './supervisor.js';
 import { createMonitor, redact } from './monitor.js';
+import { discoverSubDLTrack } from './subdl.js';
+import { decodeSubtitle, detectFormat } from '../AnimeHub-Android/src/subtitle-format.js';
 
 const MAX_REQUESTS = 3000;
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -18,15 +20,18 @@ const positive = value => { const n = Number(value); if (!Number.isInteger(n) ||
 const episodeNumber = value => { const n = Number(value); if (value === null || value === '' || !Number.isFinite(n) || n < 0 || n > 5000) throw fail(400, 'رقم حلقة غير صالح'); return n; };
 
 async function readBody(req) {
-  let body = '';
+  const chunks = [];
+  let size = 0;
+  // نجمع البايتات ثم نفك الترميز مرة واحدة حتى لا ينقسم الحرف العربي بين حزمتين.
   for await (const chunk of req) {
-    body += chunk;
-    if (body.length > 65536) throw fail(413, 'طلب كبير');
+    size += chunk.length;
+    if (size > 65536) throw fail(413, 'طلب كبير');
+    chunks.push(chunk);
   }
-  try { return JSON.parse(body || '{}') || {}; } catch { throw fail(400, 'JSON غير صالح'); }
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') || {}; } catch { throw fail(400, 'JSON غير صالح'); }
 }
 
-export function createApp({ store, queue, adminToken = '', episodesOf = listEpisodes, catalog = createCatalog(store), orchestrator = null, supervisor = null, monitor = createMonitor(), maxActive = 64 }) {
+export function createApp({ store, queue, adminToken = '', subdlApiKey = '', episodesOf = listEpisodes, catalog = createCatalog(store), orchestrator = null, supervisor = null, monitor = createMonitor(), maxActive = 64 }) {
   const { data } = store;
   const page = readFileSync(fileURLToPath(new URL('./admin.html', import.meta.url)));
 
@@ -56,6 +61,23 @@ export function createApp({ store, queue, adminToken = '', episodesOf = listEpis
       const found = store.getTranslation(jobKey(positive(a), episodeNumber(b)));
       if (!found) throw fail(404, 'لا توجد ترجمة');
       return found;
+    }
+    // بحث مباشر عن ترجمة عربية جاهزة، مع إبقاء مفتاح SubDL على الخادم.
+    if (req.method === 'POST' && resource === 'subdl') {
+      if (!subdlApiKey) throw fail(503, 'مفتاح SubDL غير مضبوط على الخادم');
+      const body = await readBody(req);
+      const title = String(body.title || '').trim().slice(0, 160);
+      if (!title) throw fail(400, 'اسم الأنمي مطلوب');
+      const episode = episodeNumber(body.episode);
+      const track = await discoverSubDLTrack(title, episode, { apiKey: subdlApiKey });
+      if (!track) throw fail(404, 'لم نعثر على ترجمة عربية مطابقة لهذه الحلقة');
+      const response = await fetch(track.url, { signal: AbortSignal.timeout(20000) });
+      if (!response.ok) throw fail(502, 'تعذر تنزيل ملف الترجمة من SubDL');
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (!bytes.length || bytes.length > 5 * 1024 * 1024) throw fail(502, 'حجم ملف الترجمة غير صالح');
+      const content = decodeSubtitle(bytes);
+      const format = detectFormat(content, track.format);
+      return { content, format, origin: 'provider', provider: 'SubDL' };
     }
     if (req.method === 'GET' && resource === 'requests') {
       const key = jobKey(positive(a), episodeNumber(b));
@@ -213,6 +235,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     canRestartNow: () => !queue?.discovering()
   });
   queue = createQueue(store, {
+    subdlApiKey: env.SUBDL_API_KEY,
     concurrency: Math.min(3, Math.max(1, Number(env.QUEUE_CONCURRENCY) || 1)),
     delayMs: Number(env.QUEUE_DELAY_MS) || 5000,
     translate: orchestrator.translate,
@@ -221,7 +244,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   });
   const port = Number(env.PORT) || 4002;
   const host = env.HOST || '127.0.0.1';
-  createApp({ store, queue, orchestrator, supervisor, monitor, adminToken: env.ADMIN_TOKEN || '' }).listen(port, host, async () => {
+  createApp({ store, queue, orchestrator, supervisor, monitor, adminToken: env.ADMIN_TOKEN || '', subdlApiKey: env.SUBDL_API_KEY || '' }).listen(port, host, async () => {
     console.log(`AnimeHub translation server: http://${host}:${port}/admin`);
     if (!env.ADMIN_TOKEN) console.log('تنبيه: ADMIN_TOKEN غير مضبوط، لوحة الإدارة معطلة');
     for (const engine of orchestrator.status()) console.log(`${engine.label}: ${engine.configured ? 'مضبوط' : 'غير مضبوط'}`);

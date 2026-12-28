@@ -5,11 +5,48 @@ import { watchPath, episodeList, parseWatch, isArabicTrack, discoverSources, PRO
 import { createNativeLoader } from '../src/native-hls.js';
 import { translateSubtitle, parseCues, pickSourceTrack } from '../src/translate.js';
 import { toVtt, detectFormat, decodeSubtitle } from '../src/subtitle-format.js';
+import { fetchJson } from '../src/net.js';
+import { rankCandidates, nextCandidate } from '../src/failover.js';
 
 const store = new Map();
 globalThis.localStorage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
 const reply = (body, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }));
 const media = (id, romaji, year, synonyms = []) => ({ id, seasonYear: year, synonyms, title: { romaji, english: null, native: null } });
+
+
+test('الشبكة: يقرأ Retry-After من ترويسة HTTP وتفاصيل Google RetryInfo', async () => {
+  const original = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => new Response(JSON.stringify({
+      error: { details: [{ '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '2.5s' }] }
+    }), { status: 429, headers: { 'Content-Type': 'application/json' } });
+    await assert.rejects(fetchJson('https://example.test'), error => error.status === 429 && error.retryAfter === 2.5);
+    globalThis.fetch = async () => new Response('{"error":"rate"}', {
+      status: 429, headers: { 'Retry-After': '4' }
+    });
+    await assert.rejects(fetchJson('https://example.test'), error => error.status === 429 && error.retryAfter === 4);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+
+test('أولوية سيرفرات Anime Witcher تحترم PD ثم MF/MF2 ثم GF ثم Anime3rb', () => {
+  const candidates = [
+    { key: 'other', url: 'other', provider: 'other', server: 'Other', type: 'mp4' },
+    { key: 'anime3rb', url: 'anime3rb', provider: 'other', server: 'Anime3rb', type: 'mp4' },
+    { key: 'gf', url: 'gf', provider: 'other', server: 'GF', type: 'mp4' },
+    { key: 'mf2', url: 'mf2', provider: 'other', server: 'MF2', type: 'mediafire' },
+    { key: 'mf', url: 'mf', provider: 'other', server: 'MF', type: 'mediafire' },
+    { key: 'pd', url: 'pd', provider: 'other', server: 'PD', type: 'mp4' },
+    { key: 'library', url: 'library', provider: 'library', type: 'mp4' }
+  ];
+  assert.deepEqual(rankCandidates(candidates).map(x => x.key), ['pd', 'mf2', 'mf', 'gf', 'anime3rb', 'library', 'other']);
+  assert.equal(nextCandidate(candidates, new Set(['pd'])).key, 'mf2');
+  assert.equal(rankCandidates(candidates, 'gf')[0].key, 'gf');
+  // أسماء السيرفرات مطابقة حرفياً كما في تحليل Anime Witcher.
+  assert.equal(rankCandidates([{ key: 'lower', url: 'lower', server: 'mf' }])[0].key, 'lower');
+});
 
 test('AniList: المعرف الموجود يستخدم دون أي طلب', async () => {
   globalThis.fetch = () => assert.fail('no network expected');
@@ -49,12 +86,17 @@ test('مسار المشاهدة يطابق خادم Anivexa (الخطأ الأس
   assert.deepEqual(episodeList({ meta: {}, episodes: { sub: [item], dub: [] } }), [item]);
 });
 
-test('استخراج الترجمة والبث من رد المشاهدة', () => {
+test('استخراج الترجمة والبث من رد المشاهدة مع إبقاء رابط MediaFire كمرشح قابل للحل', () => {
   const r = parseWatch({ streams: [
     { url: 'https://a/x.m3u8', type: 'hls', subtitles: [{ url: 'https://a/ar.ass', label: 'Arabic', srclang: 'ar' }, { url: 'https://a/t.vtt', kind: 'thumbnails' }] },
+    { url: 'https://www.mediafire.com/file/id/video', type: 'embed', server: 'MF' },
+    { url: '//m.mediafire.com/file/id/second', type: 'embed', server: 'MF2' },
     { url: 'https://a/embed', type: 'embed' }] }, 'anizone');
   assert.equal(r.tracks.length, 1);
-  assert.equal(r.streams.length, 1);
+  assert.equal(r.streams.length, 3);
+  assert.equal(r.streams.filter(x => x.type === 'mediafire').length, 2);
+  assert.equal(r.streams.find(x => x.server === 'MF')?.type, 'mediafire');
+  assert.equal(r.streams.find(x => x.server === 'MF2')?.url, 'https://m.mediafire.com/file/id/second');
   assert.ok(isArabicTrack(r.tracks[0]));
   assert.ok(!isArabicTrack({ language: 'en', label: 'English' }));
 });
