@@ -698,8 +698,10 @@ function playEpisode(a, number) {
             if (!alive() || controller.signal.aborted) return;
             reportWitcherStatus(error.message || 'تعذر الاتصال بخادم AnimeHub.');
           });
+      } else if (!anilistId) {
+        reportWitcherStatus('تعذر تحديد معرّف AniList لهذا الأنمي.');
       } else {
-        reportWitcherStatus('تعذر تحديد معرّف AniList لهذا الأنمي، لذلك لم يبدأ البحث عن الروابط.');
+        reportWitcherStatus('عنوان Cloudflare Worker غير مضبوط في إعدادات بناء التطبيق.');
       }
       // الكاش ثم المكتبة المركزية. أي فشل هنا لا يمنع المزودات ثم SubDL ثم Gemini.
       const stored = await resolveStored({
