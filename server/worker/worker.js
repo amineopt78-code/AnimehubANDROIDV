@@ -3,7 +3,7 @@ import { createStorage } from './storage.js';
 
 const RANK = { archive: 3, provider: 2, machine: 1 };
 const fail = (status, message) => Object.assign(new Error(message), { status });
-const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8' } });
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type,Authorization' } });
 const hex = buffer => Array.from(new Uint8Array(buffer), b => b.toString(16).padStart(2, '0')).join('');
 const sha256 = async text => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
 const limitOf = (value, fallback) => (Number(value) > 0 ? Number(value) : fallback);
@@ -232,6 +232,7 @@ async function cacheWitcherEpisode(env, animeId, episode, found) {
 export default {
   async fetch(request, env) {
     try {
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type,Authorization' } });
       const url = new URL(request.url);
       const [version, resource, raw] = url.pathname.split('/').filter(Boolean);
       const publicEpisodeRead = request.method === 'GET' && version === 'v1' && resource === 'episode-servers' && /^\\d+$/.test(raw || '') && /^\\d+(?:\\.\\d+)?$/.test(url.pathname.split('/').filter(Boolean)[3] || '');
