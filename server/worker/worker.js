@@ -128,7 +128,12 @@ async function authorized(request, env) {
 const WITCHER_PROJECT = 'animewitcher-1c66d';
 const WITCHER_FIRESTORE = 'https://firestore.googleapis.com/v1/projects/' + WITCHER_PROJECT + '/databases/(default)/documents/';
 const witcherText = (f, k) => f?.[k]?.stringValue ?? '';
-const witcherNumber = (f, k) => Number(f?.[k]?.integerValue ?? f?.[k]?.doubleValue ?? f?.[k]?.stringValue);
+const witcherNumber = (f, k) => {
+  const raw = f?.[k]?.integerValue ?? f?.[k]?.doubleValue ?? f?.[k]?.stringValue;
+  if (raw === undefined || raw === null || raw === '') return NaN;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : NaN;
+};
 const witcherNorm = value => String(value || '').normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9\u0600-\u06ff]+/g, ' ').trim();
 function witcherScore(a, b) {
   const x = witcherNorm(a), y = witcherNorm(b);
@@ -254,8 +259,32 @@ async function fetchWitcherEpisode(env, animeId, episode, suppliedTitles = [], t
   const values = summary?.fields?.episodes?.arrayValue?.values || [];
   trace.summaryEpisodes = values.length;
   if (!summary) throw stageError('SUMMARY_MISSING', animePath, 404);
-  const match = values.map(x => x?.mapValue?.fields).filter(Boolean).find(f => witcherNumber(f, 'number') === Number(episode));
-  if (!match) throw stageError('EPISODE_NOT_FOUND', 'رقم ' + episode + ' من ' + values.length, 404);
+
+  // Mirror AnimeWitcherSource.fetchEpisodes(): parse valid episode maps, sort
+  // numbered episodes first, and preserve the original Firestore doc_id.
+  const episodeRows = values
+    .map((entry, index) => ({ fields: entry?.mapValue?.fields, index }))
+    .filter(row => row.fields);
+  const sortedEpisodes = episodeRows.sort((a, b) => {
+    const an = witcherNumber(a.fields, 'number');
+    const bn = witcherNumber(b.fields, 'number');
+    const av = Number.isFinite(an) ? an : Number.POSITIVE_INFINITY;
+    const bv = Number.isFinite(bn) ? bn : Number.POSITIVE_INFINITY;
+    return av - bv || a.index - b.index;
+  });
+  const requestedEpisode = Number(episode);
+  let selected = sortedEpisodes.find(row => witcherNumber(row.fields, 'number') === requestedEpisode);
+  let matchMode = 'number';
+  // The test app exposes the sorted episode list position when the source omits
+  // a usable number. The main app only sends its selected episode number, so
+  // use the same 1-based list position as a compatibility fallback.
+  if (!selected && Number.isInteger(requestedEpisode) && requestedEpisode >= 1 && requestedEpisode <= sortedEpisodes.length) {
+    selected = sortedEpisodes[requestedEpisode - 1];
+    matchMode = 'list-index';
+  }
+  const match = selected?.fields;
+  if (!match) throw stageError('EPISODE_NOT_FOUND', 'رقم ' + episode + ' من ' + sortedEpisodes.length, 404);
+  trace.episodeMatch = { mode: matchMode, sourceNumber: Number.isFinite(witcherNumber(match, 'number')) ? witcherNumber(match, 'number') : null, summaryIndex: selected.index };
   const sourceEpisodeId = witcherText(match, 'doc_id').trim();
   if (!sourceEpisodeId || sourceEpisodeId.includes('/')) throw stageError('EPISODE_NOT_FOUND', 'doc_id غير صالح');
   trace.sourceEpisodeId = sourceEpisodeId;
