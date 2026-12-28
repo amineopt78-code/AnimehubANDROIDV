@@ -124,6 +124,111 @@ async function authorized(request, env) {
   return await sha256(given) === await sha256(env.CACHE_API_KEY);
 }
 
+
+const WITCHER_PROJECT = 'animewitcher-1c66d';
+const WITCHER_FIRESTORE = 'https://firestore.googleapis.com/v1/projects/' + WITCHER_PROJECT + '/databases/(default)/documents/';
+const witcherText = (f, k) => f?.[k]?.stringValue ?? '';
+const witcherNumber = (f, k) => Number(f?.[k]?.integerValue ?? f?.[k]?.doubleValue ?? f?.[k]?.stringValue);
+const witcherNorm = value => String(value || '').normalize('NFKD').toLowerCase().replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9\\u0600-\\u06ff]+/g, ' ').trim();
+function witcherScore(a, b) {
+  const x = witcherNorm(a), y = witcherNorm(b);
+  if (!x || !y) return 0;
+  if (x === y) return 1;
+  if (x.includes(y) || y.includes(x)) return .88;
+  const aa = new Set(x.split(/\\s+/).filter(v => v.length > 1)), bb = new Set(y.split(/\\s+/).filter(v => v.length > 1));
+  let n = 0; for (const v of aa) if (bb.has(v)) n++;
+  return n / Math.max(aa.size, bb.size);
+}
+async function witcherJson(url, init = {}) {
+  const response = await fetch(url, { ...init, signal: AbortSignal.timeout(15000) });
+  if (!response.ok) throw fail(response.status === 404 ? 404 : 502, 'تعذر جلب بيانات مصدر السيرفرات');
+  return response.json();
+}
+async function fetchWitcherEpisode(env, animeId, episode) {
+  const apiKey = env.ANIMEWITCHER_FIREBASE_API_KEY || 'AIzaSyAcbWRwfFNnCpoydDXlEALWnM_TYVcJOMU';
+  const ani = await witcherJson('https://graphql.anilist.co', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ query: 'query ($id: Int) { Media(id: $id, type: ANIME) { title { romaji english native } synonyms } }', variables: { id: animeId } })
+  });
+  const media = ani?.data?.Media;
+  if (!media) throw fail(404, 'الأنمي غير موجود في AniList');
+  const aliases = [...new Set([media.title?.romaji, media.title?.english, media.title?.native, ...(media.synonyms || [])].filter(Boolean))].slice(0, 8);
+  const firestore = async path => {
+    const encoded = path.split('/').map(encodeURIComponent).join('/');
+    const response = await fetch(WITCHER_FIRESTORE + encoded + '?key=' + encodeURIComponent(apiKey), { signal: AbortSignal.timeout(15000) });
+    if (response.status === 404) return null;
+    if (!response.ok) throw fail(502, 'تعذر قراءة بيانات مصدر السيرفرات');
+    return response.json();
+  };
+  const settings = await firestore('Settings/constants');
+  const sf = settings?.fields?.search_settings?.mapValue?.fields;
+  const appId = witcherText(sf, 'app_id_v3') || witcherText(sf, 'app_id') || witcherText(sf, 'app_id_v2');
+  const algoliaKey = witcherText(sf, 'api_key');
+  if (!appId || !algoliaKey) throw fail(503, 'إعدادات البحث عن السيرفرات غير متاحة');
+  let best = null;
+  for (const query of aliases) {
+    const params = new URLSearchParams({ query, hitsPerPage: '50', page: '0', attributesToRetrieve: 'objectID,name,english_title,doc_ref,path' });
+    const result = await witcherJson('https://' + appId + '-dsn.algolia.net/1/indexes/series/query', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Algolia-Application-Id': appId, 'X-Algolia-API-Key': algoliaKey },
+      body: JSON.stringify({ params: params.toString() })
+    });
+    for (const hit of result.hits || []) {
+      const score = Math.max(0, ...aliases.flatMap(a => [hit.name, hit.english_title].filter(Boolean).map(t => witcherScore(a, t))));
+      if (!best || score > best.score) best = { hit, score };
+    }
+    if (best?.score === 1) break;
+  }
+  if (!best || best.score < .72) return { items: [], animePath: '', sourceEpisodeId: '', miss: true };
+  const raw = String(best.hit.doc_ref || best.hit.path || best.hit.objectID || '').trim();
+  const animePath = raw.includes('anime_list/') ? raw.slice(raw.indexOf('anime_list/') + 'anime_list/'.length) : raw;
+  if (!animePath || animePath.split('/').some(x => !x || x === '.' || x === '..')) throw fail(502, 'مسار الأنمي غير صالح');
+  const summary = await firestore('anime_list/' + animePath + '/episodes_summery/summery');
+  const values = summary?.fields?.episodes?.arrayValue?.values || [];
+  const match = values.map(x => x?.mapValue?.fields).filter(Boolean).find(f => witcherNumber(f, 'number') === Number(episode));
+  if (!match) return { items: [], animePath, sourceEpisodeId: '', miss: true };
+  const sourceEpisodeId = witcherText(match, 'doc_id').trim();
+  if (!sourceEpisodeId || sourceEpisodeId.includes('/')) throw fail(502, 'معرّف الحلقة غير صالح');
+  const base = 'anime_list/' + animePath + '/episodes/' + sourceEpisodeId;
+  const parse = docs => {
+    const out = [];
+    for (const doc of docs || []) {
+      const f = doc?.fields || doc?.mapValue?.fields;
+      if (!f || f.visible?.booleanValue === false) continue;
+      const serverType = witcherText(f, 'name').trim().toUpperCase();
+      if (!['PD', 'MF', 'MF2'].includes(serverType)) continue;
+      const originalUrl = witcherText(f, 'link').trim();
+      let u; try { u = new URL(originalUrl); } catch { continue; }
+      if (u.protocol !== 'https:') continue;
+      const quality = witcherText(f, 'quality').trim().slice(0, 40);
+      let resolvedUrl = '';
+      if (serverType === 'PD' && /(^|\\.)pixeldrain\\.com$/i.test(u.hostname)) {
+        const id = u.pathname.match(/^\\/u\\/([A-Za-z0-9_-]+)\\/?$/)?.[1];
+        if (id) { u.pathname = '/api/file/' + id; u.search = ''; u.hash = ''; resolvedUrl = u.href; }
+      }
+      out.push({ serverType, quality, originalUrl, resolvedUrl });
+    }
+    const seen = new Set();
+    return out.filter(x => { const k = [x.serverType, x.quality, x.originalUrl].join('|'); if (seen.has(k)) return false; seen.add(k); return true; });
+  };
+  const modern = await firestore(base + '/servers2/all_servers');
+  let items = parse(modern?.fields?.servers?.arrayValue?.values || []);
+  if (!items.length) {
+    const legacy = await firestore(base + '/servers');
+    items = parse(legacy?.documents || []);
+  }
+  return { items, animePath, sourceEpisodeId, miss: false };
+}
+async function cacheWitcherEpisode(env, animeId, episode, found) {
+  const stamp = new Date().toISOString();
+  const statements = [env.DB.prepare('DELETE FROM episode_servers WHERE anime_id = ? AND episode_number = ?').bind(animeId, episode)];
+  for (const item of found.items) {
+    statements.push(env.DB.prepare('INSERT INTO episode_servers (anime_id,episode_number,server_type,quality,original_url,resolved_url,resolved_at,anime_path,source_episode_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)').bind(animeId, episode, item.serverType, item.quality, item.originalUrl, item.resolvedUrl || null, item.resolvedUrl ? stamp : null, found.animePath || '', found.sourceEpisodeId || '', stamp, stamp));
+  }
+  statements.push(env.DB.prepare('INSERT INTO episode_server_fetches (anime_id,episode_number,anime_path,source_episode_id,checked_at) VALUES (?,?,?,?,?) ON CONFLICT(anime_id,episode_number) DO UPDATE SET anime_path=excluded.anime_path,source_episode_id=excluded.source_episode_id,checked_at=excluded.checked_at').bind(animeId, episode, found.animePath || '', found.sourceEpisodeId || '', stamp));
+  await env.DB.batch(statements);
+  return stamp;
+}
+
 export default {
   async fetch(request, env) {
     try {
@@ -154,8 +259,21 @@ export default {
         if (request.method === 'GET') {
           const marker = await env.DB.prepare('SELECT * FROM episode_server_fetches WHERE anime_id = ? AND episode_number = ?').bind(animeId, episode).first();
           const rows = await env.DB.prepare("SELECT * FROM episode_servers WHERE anime_id = ? AND episode_number = ? ORDER BY CASE server_type WHEN 'PD' THEN 0 WHEN 'MF' THEN 1 ELSE 2 END, quality DESC").bind(animeId, episode).all();
+          const fresh = marker?.checked_at && Date.now() - Date.parse(marker.checked_at) < 86400000;
+          if (!fresh) {
+            try {
+              const found = await fetchWitcherEpisode(env, animeId, episode);
+              await cacheWitcherEpisode(env, animeId, episode, found);
+              const cachedRows = await env.DB.prepare("SELECT * FROM episode_servers WHERE anime_id = ? AND episode_number = ? ORDER BY CASE server_type WHEN 'PD' THEN 0 WHEN 'MF' THEN 1 ELSE 2 END, quality DESC").bind(animeId, episode).all();
+              const items = cachedRows.results.map(row => ({ serverType: row.server_type, quality: row.quality, originalUrl: row.original_url, resolvedUrl: row.resolved_url && row.resolved_at && Date.now() - Date.parse(row.resolved_at) < 600000 ? row.resolved_url : '', resolvedAt: row.resolved_at }));
+              return json({ items, checkedAt: new Date().toISOString(), animePath: found.animePath || '', sourceEpisodeId: found.sourceEpisodeId || '', cached: false });
+            } catch (error) {
+              if (!rows.results.length && error.status !== 404) return json({ items: [], sourceUnavailable: true, error: error.message }, 200);
+              if (!rows.results.length && error.status === 404) return json({ items: [], cached: false, notFound: true }, 200);
+            }
+          }
           const items = rows.results.map(row => ({ serverType: row.server_type, quality: row.quality, originalUrl: row.original_url, resolvedUrl: row.resolved_url && row.resolved_at && Date.now() - Date.parse(row.resolved_at) < 600000 ? row.resolved_url : '', resolvedAt: row.resolved_at, animePath: row.anime_path, sourceEpisodeId: row.source_episode_id, createdAt: row.created_at, updatedAt: row.updated_at }));
-          return json({ items, checkedAt: marker?.checked_at || '', animePath: marker?.anime_path || '', sourceEpisodeId: marker?.source_episode_id || '' });
+          return json({ items, checkedAt: marker?.checked_at || '', animePath: marker?.anime_path || '', sourceEpisodeId: marker?.source_episode_id || '', cached: true });
         }
         if (request.method === 'PUT') {
           const body = await request.json().catch(() => { throw fail(400, 'JSON غير صالح'); });
