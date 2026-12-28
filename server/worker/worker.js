@@ -502,8 +502,9 @@ async function streamEpisodeServer(request, env, url) {
     ({ response, url: finalUrl } = await attempt(upstream));
   }
   if (![200, 206, 416].includes(response.status)) {
-    response.body?.cancel?.();
-    throw streamError('upstream', response.status === 403 ? 502 : response.status, 'مصدر الفيديو رفض طلب التشغيل (HTTP ' + response.status + ')');
+    // نص الرفض (مثلاً حد تنزيل Pixeldrain أو تحدي كابتشا) يظهر في الرسالة ليعرف المستخدم السبب الحقيقي.
+    const detail = (await response.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 160);
+    throw streamError('upstream', response.status === 403 ? 502 : response.status, 'مصدر الفيديو رفض طلب التشغيل (HTTP ' + response.status + ')' + (detail ? ': ' + detail : ''));
   }
   const out = new Headers({
     'Access-Control-Allow-Origin': '*',
