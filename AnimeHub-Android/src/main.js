@@ -458,6 +458,29 @@ function playEpisode(a, number) {
     finally { clearTimeout(timer); controller.abort(); }
   }
 
+  // يقرأ أول 64 بايت من بث الوسيط ليعرف نوع الحاوية الفعلي: خطأ <video> لا يخبرنا بذلك.
+  async function describeStream(href) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    try {
+      const response = await fetch(href, { headers: { Range: 'bytes=0-63' }, signal: controller.signal });
+      const type = response.headers.get('Content-Type') || '?';
+      if (!response.ok && response.status !== 206) {
+        const data = await response.json().catch(() => ({}));
+        return `HTTP ${response.status}${data.stage ? ' · ' + data.stage : ''}${data.error ? ': ' + data.error : ''}`;
+      }
+      const total = (response.headers.get('Content-Range') || '').split('/')[1] || response.headers.get('Content-Length') || '?';
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      const ascii = String.fromCharCode(...bytes.slice(0, 64)).replace(/[^\x20-\x7e]/g, '.');
+      let container = 'غير معروفة';
+      if (ascii.slice(4, 8) === 'ftyp') container = 'MP4 (' + ascii.slice(8, 12) + ')';
+      else if (bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) container = ascii.includes('webm') ? 'WebM' : 'MKV';
+      else if (ascii.trimStart().startsWith('<')) container = 'صفحة HTML وليست فيديو';
+      return `HTTP ${response.status} · ${type} · الحجم ${total} · ${response.headers.get('Accept-Ranges') === 'bytes' ? 'يدعم Range' : 'بلا Range'} · الحاوية: ${container}`;
+    } catch (error) { return error.name === 'AbortError' ? 'انتهت مهلة التشخيص' : 'تعذر قراءة البث: ' + error.message; }
+    finally { clearTimeout(timer); controller.abort(); }
+  }
+
   async function playCandidate(candidate, resumeAt = 0, mode = 'worker') {
     const generation = ++candidateGeneration;
     const index = streams.findIndex(x => x.url === candidate.url);
@@ -504,8 +527,14 @@ function playEpisode(a, number) {
     failedGeneration = candidateGeneration;
     // لا تبديل ولا محاولة بديلة: نظهر الخطأ ونترك المصدر الحالي كما هو.
     if (holdCloud()) {
-      errorBox.querySelector('span').textContent = message;
+      const box = errorBox.querySelector('span');
+      const shown = currentUrl;
+      box.textContent = message;
       errorBox.classList.remove('hidden');
+      // نضيف نتيجة فحص البث الفعلي (نوع الملف وRange) ليظهر سبب الخطأ.
+      if (currentMode === 'worker' && shown.includes('/v1/episode-servers/stream')) {
+        describeStream(shown).then(info => { if (alive() && currentUrl === shown) box.textContent = `${message}\n[${info}]`; });
+      }
       return;
     }
     // فشل البث عبر Cloudflare: نسجل السبب الفعلي ثم نجرب التشغيل من الجهاز مرة واحدة قبل مصدر آخر.

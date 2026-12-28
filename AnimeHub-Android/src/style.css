@@ -122,3 +122,4 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .video-stage{box-shadow:0 12px 32px #0009}
 
 .stage-rotate{left:46px}
+.video-error span{white-space:pre-line;word-break:break-word}

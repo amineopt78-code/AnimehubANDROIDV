@@ -224,3 +224,11 @@ test('PD: رفض المصدر (حد التنزيل/كابتشا) يظهر نصه
   assert.equal(body.stage, 'upstream');
   assert.match(body.error, /file_rate_limited_captcha_required/);
 }));
+
+test('CORS: طلب Range من التطبيق يجتاز preflight', async () => {
+  const { env } = d1();
+  const response = await worker.fetch(new Request('https://w.test/v1/episode-servers/stream', { method: 'OPTIONS' }), env);
+  assert.equal(response.status, 204);
+  assert.match(response.headers.get('Access-Control-Allow-Headers'), /Range/);
+  assert.match(response.headers.get('Access-Control-Allow-Methods'), /GET/);
+});
