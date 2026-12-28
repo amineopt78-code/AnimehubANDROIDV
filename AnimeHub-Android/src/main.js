@@ -420,7 +420,7 @@ function playEpisode(a, number) {
     if (candidate.type === 'mediafire') {
       currentUrl = candidate.url;
       try {
-        const workerUrl = String(import.meta.env?.VITE_CACHE_WORKER_URL || '').replace(/\\/+$/, '');
+        const workerUrl = String(import.meta.env?.VITE_CACHE_WORKER_URL || '').replace(/\/+$/, '');
         if (!workerUrl) throw new Error('عنوان Cloudflare Worker غير مضبوط في إعدادات بناء التطبيق');
         const response = await fetch(workerUrl + '/v1/episode-servers/resolve', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
