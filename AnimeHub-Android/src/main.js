@@ -979,3 +979,5 @@ document.querySelectorAll('.nav-item').forEach(btn => btn.addEventListener('clic
 }));
 watchFullscreen();
 loadLibrary();
+
+// Keep the Android build workflow exercised alongside Worker streaming fixes.
