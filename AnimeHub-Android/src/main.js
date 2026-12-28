@@ -622,10 +622,25 @@ function playEpisode(a, number) {
     }
     video.play().catch(() => {});
     clearTimeout(watchdog);
-    watchdog = setTimeout(() => { if (alive() && video.readyState < 1 && !holdCloud()) fail('المصدر لم يستجب. اختر مصدراً آخر.'); }, 25000);
+    const startedAt = Date.now();
+    const arm = wait => { watchdog = setTimeout(() => {
+      if (!alive() || video.readyState >= 1) return;
+      if (holdCloud()) return; // لا نقطع مصدراً بطيئاً بينما التبديل التلقائي متوقف
+      // ملفات PD/MF كبيرة: نمهل المصدر ما دام يحمّل بيانات، حتى 90 ثانية.
+      const loading = currentCandidate && isCloudServer(currentCandidate) && video.networkState === 2 && Date.now() - startedAt < 90000;
+      if (loading) arm(10000); else fail('المصدر لم يستجب. اختر مصدراً آخر.');
+    }, wait); };
+    arm(25000);
   }
 
-  video.addEventListener('error', () => { if (alive() && !state.hls) fail(`تعذر تشغيل هذا المصدر (video ${video.error?.code || '?'}). اختر مصدراً آخر.`); });
+  video.addEventListener('error', () => {
+    if (!alive() || state.hls) return;
+    // خطأ متأخر من مصدر سبق استبداله لا يخص التشغيل الحالي.
+    const attribute = video.getAttribute('src');
+    if (attribute && currentUrl && attribute !== currentUrl) return;
+    const detail = String(video.error?.message || '').slice(0, 120);
+    fail(`تعذر تشغيل هذا المصدر (video ${video.error?.code || '?'}${detail ? ': ' + detail : ''}). اختر مصدراً آخر.`);
+  });
   $('#video-retry').addEventListener('click', () => {
     failedSources.clear();
     const next = nextCandidate(candidates(), failedSources, preferred);
@@ -1012,4 +1027,3 @@ document.querySelectorAll('.nav-item').forEach(btn => btn.addEventListener('clic
 watchFullscreen();
 loadLibrary();
 
-// Keep the Android build workflow exercised alongside Worker streaming fixes.
