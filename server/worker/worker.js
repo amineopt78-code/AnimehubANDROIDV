@@ -425,8 +425,49 @@ export default {
       const [version, resource, raw] = url.pathname.split('/').filter(Boolean);
       const publicEpisodeRead = request.method === 'GET' && version === 'v1' && resource === 'episode-servers' && /^\d+$/.test(raw || '') && /^\d+(?:\.\d+)?$/.test(url.pathname.split('/').filter(Boolean)[3] || '');
       const publicEpisodeResolve = request.method === 'POST' && version === 'v1' && resource === 'episode-servers' && raw === 'resolve';
-      if (!publicEpisodeRead && !publicEpisodeResolve && !await authorized(request, env)) throw fail(401, 'غير مصرح');
+      const publicEpisodeStream = version === 'v1' && resource === 'episode-servers' && raw === 'stream' && ['GET','HEAD'].includes(request.method);
+      if (!publicEpisodeRead && !publicEpisodeResolve && !publicEpisodeStream && !await authorized(request, env)) throw fail(401, 'غير مصرح');
       const storage = createStorage(env);
+      if (publicEpisodeStream) {
+        const animeId = Number(url.searchParams.get('animeId')), episode = Number(url.searchParams.get('episode'));
+        const serverType = String(url.searchParams.get('serverType') || '').toUpperCase();
+        const quality = String(url.searchParams.get('quality') || '').slice(0, 40);
+        if (!Number.isInteger(animeId) || animeId <= 0 || !Number.isFinite(episode) || episode < 0 || !['PD','MF','MF2'].includes(serverType)) throw fail(400, 'بيانات البث غير صالحة');
+        const row = await env.DB.prepare('SELECT original_url, resolved_url, resolved_at FROM episode_servers WHERE anime_id = ? AND episode_number = ? AND server_type = ? AND quality = ? ORDER BY updated_at DESC LIMIT 1').bind(animeId, episode, serverType, quality).first();
+        if (!row) throw fail(404, 'رابط السيرفر غير موجود في الكاش');
+        let upstream = row.resolved_url && row.resolved_at && Date.now() - Date.parse(row.resolved_at) < 600000 ? row.resolved_url : '';
+        if (!upstream) {
+          upstream = serverType === 'PD' ? normalizeWitcherPixeldrain(row.original_url) : await resolveWitcherMediaFire(row.original_url);
+          const stamp = new Date().toISOString();
+          await env.DB.prepare('UPDATE episode_servers SET resolved_url = ?, resolved_at = ?, updated_at = ? WHERE anime_id = ? AND episode_number = ? AND server_type = ? AND quality = ? AND original_url = ?').bind(upstream, stamp, stamp, animeId, episode, serverType, quality, row.original_url).run();
+        }
+        const upstreamUrl = safeWitcherHttps(upstream);
+        const isPdHost = value => /(^|\\.)pixeldrain\\.com$/i.test(value);
+        if (!upstreamUrl || (serverType === 'PD' && !isPdHost(upstreamUrl.hostname)) || (serverType !== 'PD' && !mediafireDirectHost.test(upstreamUrl.hostname))) throw fail(502, 'نطاق ملف الفيديو غير موثوق');
+        const range = request.headers.get('Range');
+        const headers = new Headers({ Accept: '*/*' });
+        if (range && /^bytes=\\d*-\\d*(,\\d*-\\d*)*$/.test(range)) headers.set('Range', range);
+        let upstreamResponse;
+        try { upstreamResponse = await fetch(upstreamUrl.href, { method: request.method, headers, redirect: 'follow', signal: AbortSignal.timeout(30000) }); }
+        catch { throw fail(502, 'تعذر جلب ملف الفيديو من المصدر'); }
+        const finalUrl = safeWitcherHttps(upstreamResponse.url || upstreamUrl.href);
+        if (!finalUrl || (serverType === 'PD' && !isPdHost(finalUrl.hostname)) || (serverType !== 'PD' && !mediafireDirectHost.test(finalUrl.hostname))) throw fail(502, 'حوّل مصدر الفيديو إلى نطاق غير موثوق');
+        if (![200,206,416].includes(upstreamResponse.status)) throw fail(upstreamResponse.status === 403 ? 502 : upstreamResponse.status, 'مصدر الفيديو رفض طلب التشغيل (HTTP ' + upstreamResponse.status + ')');
+        const outHeaders = new Headers({
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Methods': 'GET,HEAD,OPTIONS',
+          'Access-Control-Allow-Headers': 'Range,Content-Type',
+          'Access-Control-Expose-Headers': 'Accept-Ranges,Content-Length,Content-Range,Content-Type',
+          'Cache-Control': 'no-store',
+          'Accept-Ranges': upstreamResponse.headers.get('Accept-Ranges') || 'bytes',
+          'Content-Type': upstreamResponse.headers.get('Content-Type') || 'application/octet-stream'
+        });
+        for (const name of ['Content-Length','Content-Range']) {
+          const value = upstreamResponse.headers.get(name);
+          if (value) outHeaders.set(name, value);
+        }
+        return new Response(request.method === 'HEAD' ? null : upstreamResponse.body, { status: upstreamResponse.status, headers: outHeaders });
+      }
       if (version === 'v1' && resource === 'stats' && request.method === 'GET') return json(await stats(env, storage));
       if (version === 'v1' && resource === 'episode-servers' && raw === 'resolve') {
         if (request.method !== 'POST') throw fail(405, 'طريقة غير مدعومة');
