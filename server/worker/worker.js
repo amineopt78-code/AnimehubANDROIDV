@@ -218,6 +218,81 @@ async function fetchWitcherEpisode(env, animeId, episode) {
   }
   return { items, animePath, sourceEpisodeId, miss: false };
 }
+
+function safeWitcherHttps(value) {
+  try { const u = new URL(String(value || '').trim()); return u.protocol === 'https:' && !u.username && !u.password ? u : null; }
+  catch { return null; }
+}
+const mediafirePageHosts = new Set(['mediafire.com', 'www.mediafire.com', 'm.mediafire.com']);
+const mediafireDirectHost = /^download\\d+\\.mediafire\\.com$/i;
+function trustedMediafireUrl(u) {
+  return mediafirePageHosts.has(u.hostname.toLowerCase()) ||
+    (mediafireDirectHost.test(u.hostname.toLowerCase()) && u.pathname.length > 1);
+}
+function decodeMediafireHtml(value) {
+  return String(value).replace(/&amp;/gi, '&').replace(/&#0*38;/gi, '&')
+    .replace(/&quot;/gi, '"').replace(/&#0*39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, '<').replace(/&gt;/gi, '>');
+}
+async function resolveWitcherMediaFire(input) {
+  let current = safeWitcherHttps(input);
+  if (!current || !trustedMediafireUrl(current)) throw fail(400, 'رابط MediaFire غير صالح');
+  if (mediafireDirectHost.test(current.hostname) && current.pathname.length > 1) return current.href;
+  const seen = new Set();
+  for (let hop = 0; hop < 6; hop++) {
+    if (seen.has(current.href)) throw fail(502, 'حلقة تحويل في MediaFire');
+    seen.add(current.href);
+    let response;
+    try {
+      response = await fetch(current.href, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(12000), headers: { Accept: 'text/html,application/xhtml+xml' } });
+    } catch (error) {
+      throw fail(504, error?.name === 'TimeoutError' ? 'انتهت مهلة MediaFire' : 'تعذر الاتصال بـ MediaFire');
+    }
+    if ([301,302,303,307,308].includes(response.status)) {
+      const location = response.headers.get('Location');
+      if (!location) throw fail(502, 'تحويل MediaFire بلا عنوان');
+      const next = safeWitcherHttps(new URL(location, current).href);
+      if (!next || !trustedMediafireUrl(next)) throw fail(502, 'رفض تحويل MediaFire إلى نطاق غير مسموح');
+      if (mediafireDirectHost.test(next.hostname)) return next.href;
+      current = next; continue;
+    }
+    if (response.status === 403 || response.status === 503) throw fail(503, 'MediaFire يرفض الطلب أو يعرض تحدي حماية؛ لن نحاول تجاوزه');
+    if (!response.ok) throw fail(502, 'تعذر فتح صفحة MediaFire (HTTP ' + response.status + ')');
+    const length = Number(response.headers.get('content-length') || 0);
+    if (length > 3000000) throw fail(413, 'صفحة MediaFire أكبر من الحد المسموح');
+    const html = await response.text();
+    if (html.length > 3000000) throw fail(413, 'صفحة MediaFire أكبر من الحد المسموح');
+    const candidates = [];
+    for (const match of html.matchAll(/<a\\b([^>]*)>/gi)) {
+      const attrs = match[1], href = attrs.match(/\\bhref\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))/i);
+      if (!href) continue;
+      const id = attrs.match(/\\bid\\s*=\\s*["']([^"']+)["']/i)?.[1] || '';
+      const aria = attrs.match(/\\baria-label\\s*=\\s*["']([^"']+)["']/i)?.[1] || '';
+      if (id === 'downloadButton' || aria === 'Download file' || /download/i.test(attrs)) candidates.push(href[1] || href[2] || href[3]);
+    }
+    for (const raw of candidates) {
+      const next = safeWitcherHttps(new URL(decodeMediafireHtml(raw), current).href);
+      if (next && mediafireDirectHost.test(next.hostname) && next.pathname.length > 1) return next.href;
+    }
+    const fallback = html.match(/(?:https?:)?\\/\\/download\\d+\\.mediafire\\.com\\/[^\\s"'<>\\\\]+/i)?.[0];
+    if (fallback) {
+      const next = safeWitcherHttps(new URL(decodeMediafireHtml(fallback), current).href);
+      if (next && mediafireDirectHost.test(next.hostname) && next.pathname.length > 1) return next.href;
+    }
+    throw fail(404, 'لم يظهر رابط تنزيل مباشر في صفحة MediaFire');
+  }
+  throw fail(502, 'تجاوز MediaFire عدد التحويلات المسموح');
+}
+function normalizeWitcherPixeldrain(input) {
+  const u = safeWitcherHttps(input);
+  if (!u) throw fail(400, 'رابط Pixeldrain غير صالح');
+  if (/(^|\\.)pixeldrain\\.com$/i.test(u.hostname)) {
+    const id = u.pathname.match(/^\\/u\\/([A-Za-z0-9_-]+)\\/?$/)?.[1];
+    if (id) { u.pathname = '/api/file/' + id; u.search = ''; u.hash = ''; }
+  }
+  return u.href;
+}
+
 async function cacheWitcherEpisode(env, animeId, episode, found) {
   const stamp = new Date().toISOString();
   const statements = [env.DB.prepare('DELETE FROM episode_servers WHERE anime_id = ? AND episode_number = ?').bind(animeId, episode)];
@@ -235,8 +310,9 @@ export default {
       if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type,Authorization' } });
       const url = new URL(request.url);
       const [version, resource, raw] = url.pathname.split('/').filter(Boolean);
-      const publicEpisodeRead = request.method === 'GET' && version === 'v1' && resource === 'episode-servers' && /^\d+$/.test(raw || '') && /^\d+(?:\.\d+)?$/.test(url.pathname.split('/').filter(Boolean)[3] || '');
-      if (!publicEpisodeRead && !await authorized(request, env)) throw fail(401, 'غير مصرح');
+      const publicEpisodeRead = request.method === 'GET' && version === 'v1' && resource === 'episode-servers' && /^\\d+$/.test(raw || '') && /^\\d+(?:\\.\\d+)?$/.test(url.pathname.split('/').filter(Boolean)[3] || '');
+      const publicEpisodeResolve = request.method === 'POST' && version === 'v1' && resource === 'episode-servers' && raw === 'resolve';
+      if (!publicEpisodeRead && !publicEpisodeResolve && !await authorized(request, env)) throw fail(401, 'غير مصرح');
       const storage = createStorage(env);
       if (version === 'v1' && resource === 'stats' && request.method === 'GET') return json(await stats(env, storage));
       if (version === 'v1' && resource === 'episode-servers' && raw === 'resolve') {
@@ -244,11 +320,15 @@ export default {
         const body = await request.json().catch(() => { throw fail(400, 'JSON غير صالح'); });
         const animeId = Number(body.animeId), episode = Number(body.episode);
         const serverType = String(body.serverType || '').toUpperCase(), quality = String(body.quality || '').slice(0, 40);
-        const originalUrl = String(body.originalUrl || ''), resolvedUrl = String(body.resolvedUrl || '');
-        if (!Number.isInteger(animeId) || animeId <= 0 || !Number.isFinite(episode) || episode < 0 || !['MF','MF2','PD'].includes(serverType) || !/^https:\/\//i.test(originalUrl) || !/^https:\/\//i.test(resolvedUrl)) throw fail(400, 'بيانات رابط السيرفر غير صالحة');
+        const originalUrl = String(body.originalUrl || '');
+        if (!Number.isInteger(animeId) || animeId <= 0 || animeId > 100000000 || !Number.isFinite(episode) || episode < 0 || episode > 5000 || !['MF','MF2','PD'].includes(serverType) || !safeWitcherHttps(originalUrl)) throw fail(400, 'بيانات رابط السيرفر غير صالحة');
+        const row = await env.DB.prepare('SELECT original_url, resolved_url, resolved_at FROM episode_servers WHERE anime_id = ? AND episode_number = ? AND server_type = ? AND quality = ? AND original_url = ?').bind(animeId, episode, serverType, quality, originalUrl).first();
+        if (!row) throw fail(404, 'رابط السيرفر غير موجود في كاش الحلقة');
+        if (row.resolved_url && row.resolved_at && Date.now() - Date.parse(row.resolved_at) < 600000) return json({ resolvedUrl: row.resolved_url, resolvedAt: row.resolved_at, cached: true });
+        const resolvedUrl = serverType === 'PD' ? normalizeWitcherPixeldrain(originalUrl) : await resolveWitcherMediaFire(originalUrl);
         const stamp = new Date().toISOString();
         await env.DB.prepare('UPDATE episode_servers SET resolved_url = ?, resolved_at = ?, updated_at = ? WHERE anime_id = ? AND episode_number = ? AND server_type = ? AND quality = ? AND original_url = ?').bind(resolvedUrl, stamp, stamp, animeId, episode, serverType, quality, originalUrl).run();
-        return json({ resolvedUrl, resolvedAt: stamp });
+        return json({ resolvedUrl, resolvedAt: stamp, cached: false });
       }
       if (version === 'v1' && resource === 'episode-servers' && !raw && request.method === 'GET') {
         const limit = Math.min(500, Math.max(1, Number(url.searchParams.get('limit')) || 200));
