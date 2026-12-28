@@ -693,7 +693,7 @@ function playEpisode(a, number) {
               const next = nextCandidate(candidates(), failedSources, preferred);
               if (next) playCandidate(next);
             }
-            if (data.sourceUnavailable) reportWitcherStatus('تعذر الوصول إلى خدمة السيرفرات السحابية.');
+            if (data.sourceUnavailable) reportWitcherStatus(data.error || 'تعذر الوصول إلى خدمة السيرفرات السحابية.');
             else if (!(data.items || []).length) reportWitcherStatus('لم تُعثر روابط PD أو MF أو MF2 لهذه الحلقة.');
           })
           .catch(error => {
