@@ -144,26 +144,50 @@ async function witcherJson(url, init = {}) {
   if (!response.ok) throw fail(response.status === 404 ? 404 : 502, 'تعذر جلب بيانات مصدر السيرفرات');
   return response.json();
 }
-async function fetchWitcherEpisode(env, animeId, episode, suppliedTitles = []) {
+// Every failure carries a stage code so that "no links" is never the only answer.
+const WITCHER_MESSAGES = {
+  ANILIST_FAILED: 'تعذر جلب أسماء الأنمي من AniList',
+  ALGOLIA_FAILED: 'فشل البحث في Algolia',
+  ANIME_NOT_FOUND: 'لم يُعثر على الأنمي في المصدر',
+  BAD_PATH: 'تعذر تحديد مسار مستند الأنمي',
+  SUMMARY_MISSING: 'لا يوجد ملخص حلقات لهذا الأنمي في المصدر',
+  EPISODE_NOT_FOUND: 'الحلقة غير موجودة في ملخص المصدر',
+  FIRESTORE_FAILED: 'فشلت القراءة من Firestore',
+  NAME_MISMATCH: 'توجد سيرفرات لكن ليس بينها PD أو MF أو MF2',
+  UNUSABLE_LINKS: 'توجد PD/MF/MF2 لكنها مخفية أو روابطها غير صالحة',
+  NO_SERVERS: 'لا توجد أي بيانات سيرفرات لهذه الحلقة في المصدر',
+  D1_FAILED: 'فشل التخزين أو القراءة من D1'
+};
+const stageError = (code, detail = '', status = 502) =>
+  Object.assign(fail(status, WITCHER_MESSAGES[code] + (detail ? ' (' + detail + ')' : '')), { code });
+
+async function fetchWitcherEpisode(env, animeId, episode, suppliedTitles = [], trace = {}) {
   const apiKey = env.ANIMEWITCHER_FIREBASE_API_KEY || 'AIzaSyAcbWRwfFNnCpoydDXlEALWnM_TYVcJOMU';
   // Use titles already known by the Android app first. This avoids a second
   // AniList request from the Worker for every episode.
   let aliases = [...new Set((Array.isArray(suppliedTitles) ? suppliedTitles : [])
     .map(value => String(value || '').trim()).filter(Boolean))].slice(0, 8);
   if (!aliases.length) {
-    const ani = await witcherJson('https://graphql.anilist.co', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ query: 'query ($id: Int) { Media(id: $id, type: ANIME) { title { romaji english native } synonyms } }', variables: { id: animeId } })
-    });
+    let ani;
+    try {
+      ani = await witcherJson('https://graphql.anilist.co', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ query: 'query ($id: Int) { Media(id: $id, type: ANIME) { title { romaji english native } synonyms } }', variables: { id: animeId } })
+      });
+    } catch (error) { throw stageError('ANILIST_FAILED', error.message); }
     const media = ani?.data?.Media;
-    if (!media) throw fail(404, 'الأنمي غير موجود في AniList');
+    if (!media) throw stageError('ANILIST_FAILED', 'id ' + animeId);
     aliases = [...new Set([media.title?.romaji, media.title?.english, media.title?.native, ...(media.synonyms || [])].filter(Boolean))].slice(0, 8);
   }
+  trace.titles = aliases;
   const firestore = async path => {
     const encoded = path.split('/').map(encodeURIComponent).join('/');
-    const response = await fetch(WITCHER_FIRESTORE + encoded + '?key=' + encodeURIComponent(apiKey), { signal: AbortSignal.timeout(15000) });
+    let response;
+    try { response = await fetch(WITCHER_FIRESTORE + encoded + '?key=' + encodeURIComponent(apiKey), { signal: AbortSignal.timeout(15000) }); }
+    catch (error) { throw stageError('FIRESTORE_FAILED', error.name + ' ' + path); }
+    (trace.firestore ||= []).push({ path, status: response.status });
     if (response.status === 404) return null;
-    if (!response.ok) throw fail(502, 'تعذر قراءة بيانات مصدر السيرفرات');
+    if (!response.ok) throw stageError('FIRESTORE_FAILED', 'HTTP ' + response.status + ' ' + path);
     return response.json();
   };
   // Match AnimeWitcherSource.kt: start with its shipped public Algolia client keys.
@@ -178,7 +202,11 @@ async function fetchWitcherEpisode(env, animeId, episode, suppliedTitles = []) {
       body: JSON.stringify({ params: params.toString() }),
       signal: AbortSignal.timeout(15000)
     });
-    let response = await send();
+    const safeSend = async () => {
+      try { return await send(); }
+      catch (error) { throw stageError('ALGOLIA_FAILED', error.name); }
+    };
+    let response = await safeSend();
     if ([401, 403, 404].includes(response.status) && !refreshedAlgoliaKeys) {
       refreshedAlgoliaKeys = true;
       try {
@@ -189,13 +217,13 @@ async function fetchWitcherEpisode(env, animeId, episode, suppliedTitles = []) {
         if (nextAppId && nextKey && (nextAppId !== appId || nextKey !== algoliaKey)) {
           appId = nextAppId;
           algoliaKey = nextKey;
-          response = await send();
+          response = await safeSend();
         }
       } catch {
         // Keep the original Algolia failure; settings refresh is only a fallback.
       }
     }
-    if (!response.ok) throw fail(502, 'تعذر البحث في مصدر السيرفرات (Algolia HTTP ' + response.status + ')');
+    if (!response.ok) throw stageError('ALGOLIA_FAILED', 'HTTP ' + response.status);
     return response.json();
   };
   let best = null;
@@ -208,29 +236,36 @@ async function fetchWitcherEpisode(env, animeId, episode, suppliedTitles = []) {
     }
     if (best?.score === 1) break;
   }
-  if (!best || best.score < .72) return { items: [], animePath: '', sourceEpisodeId: '', miss: true };
+  if (best) trace.algolia = { objectID: best.hit.objectID, name: best.hit.name, score: Number(best.score.toFixed(2)) };
+  if (!best || best.score < .72) throw stageError('ANIME_NOT_FOUND', '', 404);
 
   // Match the test app's details() flow: resolve the selected Algolia object by
   // its exact objectID, then use doc_ref/path, falling back to anime_list/{objectID}.
   const objectId = String(best.hit.objectID || '').trim();
-  if (!objectId || objectId.includes('/')) throw fail(502, 'معرّف الأنمي في مصدر السيرفرات غير صالح');
+  if (!objectId || objectId.includes('/')) throw stageError('BAD_PATH', 'objectID');
   const detailParams = new URLSearchParams({ filters: 'objectID:"' + objectId.replace(/["\\\\]/g, '') + '"' });
   const detailResult = await searchAlgolia(detailParams);
   const detailHit = (detailResult.hits || []).find(hit => String(hit.objectID || '') === objectId) || best.hit;
   const raw = String(detailHit.doc_ref || detailHit.path || ('anime_list/' + objectId)).trim();
   const animePath = raw.includes('anime_list/') ? raw.slice(raw.indexOf('anime_list/') + 'anime_list/'.length) : raw;
-  if (!animePath || animePath.split('/').some(x => !x || x === '.' || x === '..')) throw fail(502, 'مسار الأنمي غير صالح');
+  if (!animePath || animePath.split('/').some(x => !x || x === '.' || x === '..')) throw stageError('BAD_PATH', raw);
+  trace.animePath = animePath;
   const summary = await firestore('anime_list/' + animePath + '/episodes_summery/summery');
   const values = summary?.fields?.episodes?.arrayValue?.values || [];
+  trace.summaryEpisodes = values.length;
+  if (!summary) throw stageError('SUMMARY_MISSING', animePath, 404);
   const match = values.map(x => x?.mapValue?.fields).filter(Boolean).find(f => witcherNumber(f, 'number') === Number(episode));
-  if (!match) return { items: [], animePath, sourceEpisodeId: '', miss: true };
+  if (!match) throw stageError('EPISODE_NOT_FOUND', 'رقم ' + episode + ' من ' + values.length, 404);
   const sourceEpisodeId = witcherText(match, 'doc_id').trim();
-  if (!sourceEpisodeId || sourceEpisodeId.includes('/')) throw fail(502, 'معرّف الحلقة غير صالح');
+  if (!sourceEpisodeId || sourceEpisodeId.includes('/')) throw stageError('EPISODE_NOT_FOUND', 'doc_id غير صالح');
+  trace.sourceEpisodeId = sourceEpisodeId;
   const base = 'anime_list/' + animePath + '/episodes/' + sourceEpisodeId;
+  const seenNames = new Set();
   const parse = (docs, respectVisible = false) => {
     const out = [];
     for (const doc of docs || []) {
       const f = doc?.fields || doc?.mapValue?.fields;
+      if (f) seenNames.add(witcherText(f, 'name').trim().toUpperCase().slice(0, 12));
       // The modern all_servers array in the test app is parsed without a
       // visibility filter; only the legacy collection honors visible=false.
       if (!f || (respectVisible && f.visible?.booleanValue === false)) continue;
@@ -251,12 +286,21 @@ async function fetchWitcherEpisode(env, animeId, episode, suppliedTitles = []) {
     return out.filter(x => { const k = [x.serverType, x.quality, x.originalUrl].join('|'); if (seen.has(k)) return false; seen.add(k); return true; });
   };
   const modern = await firestore(base + '/servers2/all_servers');
-  let items = parse(modern?.fields?.servers?.arrayValue?.values || []);
+  const modernDocs = modern?.fields?.servers?.arrayValue?.values || [];
+  trace.modernServers = modernDocs.length;
+  let items = parse(modernDocs);
   if (!items.length) {
     const legacy = await firestore(base + '/servers');
+    trace.legacyServers = legacy?.documents?.length || 0;
     items = parse(legacy?.documents || [], true);
   }
-  return { items, animePath, sourceEpisodeId, miss: false };
+  trace.serverNames = [...seenNames];
+  if (!items.length) {
+    if (!seenNames.size) throw stageError('NO_SERVERS', '', 404);
+    if (trace.serverNames.some(name => ['PD', 'MF', 'MF2'].includes(name))) throw stageError('UNUSABLE_LINKS', '', 404);
+    throw stageError('NAME_MISMATCH', trace.serverNames.join(', '), 404);
+  }
+  return { items, animePath, sourceEpisodeId };
 }
 
 function safeWitcherHttps(value) {
@@ -379,28 +423,42 @@ export default {
         const animeId = Number(raw), episode = Number(url.pathname.split('/').filter(Boolean)[3]);
         if (!Number.isInteger(animeId) || animeId <= 0 || animeId > 100000000 || !Number.isFinite(episode) || episode < 0 || episode > 5000) throw fail(400, 'مفتاح الحلقة غير صالح');
         if (request.method === 'GET') {
-          const marker = await env.DB.prepare('SELECT * FROM episode_server_fetches WHERE anime_id = ? AND episode_number = ?').bind(animeId, episode).first();
-          const rows = await env.DB.prepare("SELECT * FROM episode_servers WHERE anime_id = ? AND episode_number = ? ORDER BY CASE server_type WHEN 'PD' THEN 0 WHEN 'MF' THEN 1 ELSE 2 END, quality DESC").bind(animeId, episode).all();
-          const fresh = marker?.checked_at && Date.now() - Date.parse(marker.checked_at) < 86400000;
-          if (!fresh) {
-            try {
-              let suppliedTitles = [];
-              try {
-                const parsed = JSON.parse(url.searchParams.get('titles') || '[]');
-                if (Array.isArray(parsed)) suppliedTitles = parsed.slice(0, 8).map(value => String(value || '').slice(0, 120));
-              } catch {}
-              const found = await fetchWitcherEpisode(env, animeId, episode, suppliedTitles);
-              await cacheWitcherEpisode(env, animeId, episode, found);
-              const cachedRows = await env.DB.prepare("SELECT * FROM episode_servers WHERE anime_id = ? AND episode_number = ? ORDER BY CASE server_type WHEN 'PD' THEN 0 WHEN 'MF' THEN 1 ELSE 2 END, quality DESC").bind(animeId, episode).all();
-              const items = cachedRows.results.map(row => ({ serverType: row.server_type, quality: row.quality, originalUrl: row.original_url, resolvedUrl: row.resolved_url && row.resolved_at && Date.now() - Date.parse(row.resolved_at) < 600000 ? row.resolved_url : '', resolvedAt: row.resolved_at }));
-              return json({ items, checkedAt: new Date().toISOString(), animePath: found.animePath || '', sourceEpisodeId: found.sourceEpisodeId || '', cached: false });
-            } catch (error) {
-              if (!rows.results.length && error.status !== 404) return json({ items: [], sourceUnavailable: true, error: error.message }, 200);
-              if (!rows.results.length && error.status === 404) return json({ items: [], cached: false, notFound: true }, 200);
-            }
+          const toItem = row => ({ serverType: row.server_type, quality: row.quality, originalUrl: row.original_url, resolvedUrl: row.resolved_url && row.resolved_at && Date.now() - Date.parse(row.resolved_at) < 600000 ? row.resolved_url : '', resolvedAt: row.resolved_at });
+          const trace = { animeId, episode };
+          let marker = null, rows = [];
+          try {
+            marker = await env.DB.prepare('SELECT * FROM episode_server_fetches WHERE anime_id = ? AND episode_number = ?').bind(animeId, episode).first();
+            rows = (await env.DB.prepare("SELECT * FROM episode_servers WHERE anime_id = ? AND episode_number = ? ORDER BY CASE server_type WHEN 'PD' THEN 0 WHEN 'MF' THEN 1 ELSE 2 END, quality DESC").bind(animeId, episode).all()).results;
+          } catch (error) {
+            trace.d1Read = String(error.message).slice(0, 200);
           }
-          const items = rows.results.map(row => ({ serverType: row.server_type, quality: row.quality, originalUrl: row.original_url, resolvedUrl: row.resolved_url && row.resolved_at && Date.now() - Date.parse(row.resolved_at) < 600000 ? row.resolved_url : '', resolvedAt: row.resolved_at, animePath: row.anime_path, sourceEpisodeId: row.source_episode_id, createdAt: row.created_at, updatedAt: row.updated_at }));
-          return json({ items, checkedAt: marker?.checked_at || '', animePath: marker?.anime_path || '', sourceEpisodeId: marker?.source_episode_id || '', cached: true });
+          const cachedBody = () => ({ items: rows.map(toItem), checkedAt: marker?.checked_at || '', animePath: marker?.anime_path || '', sourceEpisodeId: marker?.source_episode_id || '', cached: true });
+          // An empty marker (written by earlier versions) is never treated as fresh.
+          if (rows.length && marker?.checked_at && Date.now() - Date.parse(marker.checked_at) < 86400000) return json(cachedBody());
+          let found;
+          try {
+            let suppliedTitles = [];
+            try {
+              const parsed = JSON.parse(url.searchParams.get('titles') || '[]');
+              if (Array.isArray(parsed)) suppliedTitles = parsed.slice(0, 8).map(value => String(value || '').slice(0, 120));
+            } catch {}
+            found = await fetchWitcherEpisode(env, animeId, episode, suppliedTitles, trace);
+          } catch (error) {
+            const code = error.code || 'UNKNOWN';
+            console.error('witcher', code, error.message, JSON.stringify(trace));
+            if (rows.length) return json({ ...cachedBody(), stale: true, code });
+            return json({ items: [], sourceUnavailable: true, code, error: error.code ? error.message : 'خطأ غير متوقع في جلب السيرفرات', diagnostic: trace });
+          }
+          let checkedAt = new Date().toISOString(), storageError;
+          try {
+            checkedAt = await cacheWitcherEpisode(env, animeId, episode, found);
+          } catch (error) {
+            storageError = 'D1_FAILED';
+            console.error('witcher D1_FAILED', error.message);
+          }
+          console.log('witcher ok', found.items.length, JSON.stringify(trace));
+          const items = found.items.map(item => ({ serverType: item.serverType, quality: item.quality, originalUrl: item.originalUrl, resolvedUrl: item.resolvedUrl || '' }));
+          return json({ items, checkedAt, animePath: found.animePath, sourceEpisodeId: found.sourceEpisodeId, cached: false, ...(storageError ? { code: storageError } : {}), diagnostic: trace });
         }
         if (request.method === 'PUT') {
           const body = await request.json().catch(() => { throw fail(400, 'JSON غير صالح'); });
