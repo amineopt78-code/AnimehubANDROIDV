@@ -664,12 +664,13 @@ function playEpisode(a, number) {
         const item = document.createElement('li');
         item.className = 'error';
         const name = document.createElement('b');
-        name.textContent = 'AnimeWitcher';
+        name.textContent = 'سيرفرات الحلقة';
         item.append(name, document.createTextNode(' ' + message));
         list.appendChild(item);
       };
-      if (anilistId) {
-        fetch(getServerUrl() + '/api/episode-servers/' + anilistId + '/' + encodeURIComponent(number), { signal: controller.signal })
+      const cacheWorkerUrl = String(import.meta.env?.VITE_CACHE_WORKER_URL || '').replace(/\\/+$/, '');
+      if (anilistId && cacheWorkerUrl) {
+        fetch(cacheWorkerUrl + '/v1/episode-servers/' + anilistId + '/' + encodeURIComponent(number), { signal: controller.signal })
           .then(async response => {
             const data = await response.json().catch(() => ({}));
             if (!response.ok) throw new Error(data.error || 'تعذر جلب سيرفرات الحلقة');
@@ -690,7 +691,7 @@ function playEpisode(a, number) {
               const next = nextCandidate(candidates(), failedSources, preferred);
               if (next) playCandidate(next);
             }
-            if (data.sourceUnavailable) reportWitcherStatus('تعذر الوصول إلى مصدر الروابط؛ تحقق من تشغيل خادم AnimeHub وإعداداته.');
+            if (data.sourceUnavailable) reportWitcherStatus('تعذر الوصول إلى خدمة السيرفرات السحابية.');
             else if (!(data.items || []).length) reportWitcherStatus('لم تُعثر روابط PD أو MF أو MF2 لهذه الحلقة.');
           })
           .catch(error => {
