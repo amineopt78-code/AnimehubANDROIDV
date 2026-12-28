@@ -3,7 +3,7 @@ import { createStorage } from './storage.js';
 
 const RANK = { archive: 3, provider: 2, machine: 1 };
 const fail = (status, message) => Object.assign(new Error(message), { status });
-const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type,Authorization' } });
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,HEAD,POST,PUT,DELETE,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type,Authorization,Range' } });
 const hex = buffer => Array.from(new Uint8Array(buffer), b => b.toString(16).padStart(2, '0')).join('');
 const sha256 = async text => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
 const limitOf = (value, fallback) => (Number(value) > 0 ? Number(value) : fallback);
@@ -376,6 +376,10 @@ async function resolveWitcherMediaFire(input) {
     const html = await response.text();
     if (html.length > 3000000) throw fail(413, 'صفحة MediaFire أكبر من الحد المسموح');
     const candidates = [];
+    // صفحات MediaFire الحديثة تضع الرابط الحقيقي مشفراً بـ base64 في data-scrambled-url والـ href فارغ.
+    for (const match of html.matchAll(/data-scrambled-url\\s*=\\s*["']([^"']+)["']/gi)) {
+      try { candidates.push(atob(match[1].trim())); } catch { /* قيمة غير base64: نتجاهلها */ }
+    }
     for (const match of html.matchAll(/<a\b([^>]*)>/gi)) {
       const attrs = match[1], href = attrs.match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
       if (!href) continue;
@@ -423,7 +427,7 @@ const PIXELDRAIN_FILE_HOST = /^(?:[a-z0-9-]+\.)*(?:pixeldrain\.(?:com|net|dev)|p
 export const isAllowedFileHost = (serverType, hostname) =>
   serverType === 'PD' ? PIXELDRAIN_FILE_HOST.test(hostname) : mediafireDirectHost.test(hostname);
 const SINGLE_RANGE = /^bytes=\d*-\d*$/;
-const VIDEO_TYPES = { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mkv: 'video/x-matroska', mov: 'video/quicktime' };
+const VIDEO_TYPES = { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm' }; // غيرها يبقى كما أرسله المصدر ليقرره المتصفح بالفحص
 
 function videoContentType(upstreamType, pathname) {
   if (upstreamType && !/^(application\/octet-stream|binary\/octet-stream|text\/html)/i.test(upstreamType)) return upstreamType;
