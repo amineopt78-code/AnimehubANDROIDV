@@ -668,7 +668,7 @@ function playEpisode(a, number) {
         item.append(name, document.createTextNode(' ' + message));
         list.appendChild(item);
       };
-      const cacheWorkerUrl = String(import.meta.env?.VITE_CACHE_WORKER_URL || '').replace(/\\/+$/, '');
+      const cacheWorkerUrl = String(import.meta.env?.VITE_CACHE_WORKER_URL || '').replace(/\/+$/, '');
       if (anilistId && cacheWorkerUrl) {
         fetch(cacheWorkerUrl + '/v1/episode-servers/' + anilistId + '/' + encodeURIComponent(number), { signal: controller.signal })
           .then(async response => {
