@@ -658,11 +658,24 @@ function playEpisode(a, number) {
     try {
       try { anilistId = await resolveAniListId(a, { signal: controller.signal }); } catch {}
       if (!alive() || controller.signal.aborted) return;
+      const reportWitcherStatus = message => {
+        const list = $('#provider-status');
+        const item = document.createElement('li');
+        item.className = 'error';
+        const name = document.createElement('b');
+        name.textContent = 'AnimeWitcher';
+        item.append(name, document.createTextNode(' ' + message));
+        list.appendChild(item);
+      };
       if (anilistId) {
         fetch(getServerUrl() + '/api/episode-servers/' + anilistId + '/' + encodeURIComponent(number), { signal: controller.signal })
-          .then(response => response.ok ? response.json() : null)
+          .then(async response => {
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.error || 'تعذر جلب سيرفرات الحلقة');
+            return data;
+          })
           .then(data => {
-            if (!data || !alive() || controller.signal.aborted) return;
+            if (!alive() || controller.signal.aborted) return;
             for (const item of data.items || []) {
               const server = String(item.serverType || '').toUpperCase();
               if (!['PD','MF','MF2'].includes(server)) continue;
@@ -676,7 +689,15 @@ function playEpisode(a, number) {
               const next = nextCandidate(candidates(), failedSources, preferred);
               if (next) playCandidate(next);
             }
-          }).catch(() => {});
+            if (data.sourceUnavailable) reportWitcherStatus('تعذر الوصول إلى مصدر الروابط؛ تحقق من تشغيل خادم AnimeHub وإعداداته.');
+            else if (!(data.items || []).length) reportWitcherStatus('لم تُعثر روابط PD أو MF أو MF2 لهذه الحلقة.');
+          })
+          .catch(error => {
+            if (!alive() || controller.signal.aborted) return;
+            reportWitcherStatus(error.message || 'تعذر الاتصال بخادم AnimeHub.');
+          });
+      } else {
+        reportWitcherStatus('تعذر تحديد معرّف AniList لهذا الأنمي، لذلك لم يبدأ البحث عن الروابط.');
       }
       // الكاش ثم المكتبة المركزية. أي فشل هنا لا يمنع المزودات ثم SubDL ثم Gemini.
       const stored = await resolveStored({
