@@ -224,7 +224,7 @@ function safeWitcherHttps(value) {
   catch { return null; }
 }
 const mediafirePageHosts = new Set(['mediafire.com', 'www.mediafire.com', 'm.mediafire.com']);
-const mediafireDirectHost = /^download\\d+\\.mediafire\\.com$/i;
+const mediafireDirectHost = /^download\d+\.mediafire\.com$/i;
 function trustedMediafireUrl(u) {
   return mediafirePageHosts.has(u.hostname.toLowerCase()) ||
     (mediafireDirectHost.test(u.hostname.toLowerCase()) && u.pathname.length > 1);
@@ -263,18 +263,18 @@ async function resolveWitcherMediaFire(input) {
     const html = await response.text();
     if (html.length > 3000000) throw fail(413, 'صفحة MediaFire أكبر من الحد المسموح');
     const candidates = [];
-    for (const match of html.matchAll(/<a\\b([^>]*)>/gi)) {
-      const attrs = match[1], href = attrs.match(/\\bhref\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))/i);
+    for (const match of html.matchAll(/<a\b([^>]*)>/gi)) {
+      const attrs = match[1], href = attrs.match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
       if (!href) continue;
-      const id = attrs.match(/\\bid\\s*=\\s*["']([^"']+)["']/i)?.[1] || '';
-      const aria = attrs.match(/\\baria-label\\s*=\\s*["']([^"']+)["']/i)?.[1] || '';
+      const id = attrs.match(/\bid\s*=\s*["']([^"']+)["']/i)?.[1] || '';
+      const aria = attrs.match(/\baria-label\s*=\s*["']([^"']+)["']/i)?.[1] || '';
       if (id === 'downloadButton' || aria === 'Download file' || /download/i.test(attrs)) candidates.push(href[1] || href[2] || href[3]);
     }
     for (const raw of candidates) {
       const next = safeWitcherHttps(new URL(decodeMediafireHtml(raw), current).href);
       if (next && mediafireDirectHost.test(next.hostname) && next.pathname.length > 1) return next.href;
     }
-    const fallback = html.match(/(?:https?:)?\\/\\/download\\d+\\.mediafire\\.com\\/[^\\s"'<>\\\\]+/i)?.[0];
+    const fallback = html.match(/(?:https?:)?\/\/download\d+\.mediafire\.com\/[^\s"'<>\\]+/i)?.[0];
     if (fallback) {
       const next = safeWitcherHttps(new URL(decodeMediafireHtml(fallback), current).href);
       if (next && mediafireDirectHost.test(next.hostname) && next.pathname.length > 1) return next.href;
@@ -286,8 +286,8 @@ async function resolveWitcherMediaFire(input) {
 function normalizeWitcherPixeldrain(input) {
   const u = safeWitcherHttps(input);
   if (!u) throw fail(400, 'رابط Pixeldrain غير صالح');
-  if (/(^|\\.)pixeldrain\\.com$/i.test(u.hostname)) {
-    const id = u.pathname.match(/^\\/u\\/([A-Za-z0-9_-]+)\\/?$/)?.[1];
+  if (/(^|\.)pixeldrain\.com$/i.test(u.hostname)) {
+    const id = u.pathname.match(/^\/u\/([A-Za-z0-9_-]+)\/?$/)?.[1];
     if (id) { u.pathname = '/api/file/' + id; u.search = ''; u.hash = ''; }
   }
   return u.href;
