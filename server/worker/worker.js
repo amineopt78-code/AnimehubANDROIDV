@@ -310,7 +310,7 @@ export default {
       if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type,Authorization' } });
       const url = new URL(request.url);
       const [version, resource, raw] = url.pathname.split('/').filter(Boolean);
-      const publicEpisodeRead = request.method === 'GET' && version === 'v1' && resource === 'episode-servers' && /^\\d+$/.test(raw || '') && /^\\d+(?:\\.\\d+)?$/.test(url.pathname.split('/').filter(Boolean)[3] || '');
+      const publicEpisodeRead = request.method === 'GET' && version === 'v1' && resource === 'episode-servers' && /^\d+$/.test(raw || '') && /^\d+(?:\.\d+)?$/.test(url.pathname.split('/').filter(Boolean)[3] || '');
       const publicEpisodeResolve = request.method === 'POST' && version === 'v1' && resource === 'episode-servers' && raw === 'resolve';
       if (!publicEpisodeRead && !publicEpisodeResolve && !await authorized(request, env)) throw fail(401, 'غير مصرح');
       const storage = createStorage(env);
