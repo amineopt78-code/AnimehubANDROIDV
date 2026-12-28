@@ -144,15 +144,21 @@ async function witcherJson(url, init = {}) {
   if (!response.ok) throw fail(response.status === 404 ? 404 : 502, 'تعذر جلب بيانات مصدر السيرفرات');
   return response.json();
 }
-async function fetchWitcherEpisode(env, animeId, episode) {
+async function fetchWitcherEpisode(env, animeId, episode, suppliedTitles = []) {
   const apiKey = env.ANIMEWITCHER_FIREBASE_API_KEY || 'AIzaSyAcbWRwfFNnCpoydDXlEALWnM_TYVcJOMU';
-  const ani = await witcherJson('https://graphql.anilist.co', {
-    method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ query: 'query ($id: Int) { Media(id: $id, type: ANIME) { title { romaji english native } synonyms } }', variables: { id: animeId } })
-  });
-  const media = ani?.data?.Media;
-  if (!media) throw fail(404, 'الأنمي غير موجود في AniList');
-  const aliases = [...new Set([media.title?.romaji, media.title?.english, media.title?.native, ...(media.synonyms || [])].filter(Boolean))].slice(0, 8);
+  // Use titles already known by the Android app first. This avoids a second
+  // AniList request from the Worker for every episode.
+  let aliases = [...new Set((Array.isArray(suppliedTitles) ? suppliedTitles : [])
+    .map(value => String(value || '').trim()).filter(Boolean))].slice(0, 8);
+  if (!aliases.length) {
+    const ani = await witcherJson('https://graphql.anilist.co', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ query: 'query ($id: Int) { Media(id: $id, type: ANIME) { title { romaji english native } synonyms } }', variables: { id: animeId } })
+    });
+    const media = ani?.data?.Media;
+    if (!media) throw fail(404, 'الأنمي غير موجود في AniList');
+    aliases = [...new Set([media.title?.romaji, media.title?.english, media.title?.native, ...(media.synonyms || [])].filter(Boolean))].slice(0, 8);
+  }
   const firestore = async path => {
     const encoded = path.split('/').map(encodeURIComponent).join('/');
     const response = await fetch(WITCHER_FIRESTORE + encoded + '?key=' + encodeURIComponent(apiKey), { signal: AbortSignal.timeout(15000) });
@@ -368,7 +374,12 @@ export default {
           const fresh = marker?.checked_at && Date.now() - Date.parse(marker.checked_at) < 86400000;
           if (!fresh) {
             try {
-              const found = await fetchWitcherEpisode(env, animeId, episode);
+              let suppliedTitles = [];
+              try {
+                const parsed = JSON.parse(url.searchParams.get('titles') || '[]');
+                if (Array.isArray(parsed)) suppliedTitles = parsed.slice(0, 8).map(value => String(value || '').slice(0, 120));
+              } catch {}
+              const found = await fetchWitcherEpisode(env, animeId, episode, suppliedTitles);
               await cacheWitcherEpisode(env, animeId, episode, found);
               const cachedRows = await env.DB.prepare("SELECT * FROM episode_servers WHERE anime_id = ? AND episode_number = ? ORDER BY CASE server_type WHEN 'PD' THEN 0 WHEN 'MF' THEN 1 ELSE 2 END, quality DESC").bind(animeId, episode).all();
               const items = cachedRows.results.map(row => ({ serverType: row.server_type, quality: row.quality, originalUrl: row.original_url, resolvedUrl: row.resolved_url && row.resolved_at && Date.now() - Date.parse(row.resolved_at) < 600000 ? row.resolved_url : '', resolvedAt: row.resolved_at }));
