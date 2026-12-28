@@ -4,11 +4,20 @@ import { fetchJson } from './net.js';
 const URL_KEY = 'animehub:server-url';
 // عنوان الخادم العام يُثبّت وقت البناء (VITE_SERVER_URL) حتى يعمل لكل المستخدمين دون إعداد.
 const env = import.meta.env || {};
-export const DEFAULT_SERVER = String(env.VITE_SERVER_URL || 'http://127.0.0.1:4002').replace(/\/+$/, '');
+export const DEFAULT_SERVER = String(env.VITE_SERVER_URL || 'http://127.0.0.1:4001').replace(/\/+$/, '');
 const read = key => { try { return localStorage.getItem(key); } catch { return null; } };
 const write = (key, value) => { try { value ? localStorage.setItem(key, value) : localStorage.removeItem(key); } catch {} };
 
-export const getServerUrl = () => read(URL_KEY) || DEFAULT_SERVER;
+export const getServerUrl = () => {
+  const saved = read(URL_KEY);
+  // 4002 مخصص للوحة الإدارة؛ خادم AnimeHub API يعمل على 4001.
+  if (saved && /^https?:\/\/(127\.0\.0\.1|localhost):4002$/i.test(saved)) {
+    const migrated = saved.replace(/:4002$/i, ':4001');
+    write(URL_KEY, migrated);
+    return migrated;
+  }
+  return saved || DEFAULT_SERVER;
+};
 export const setServerUrl = url => write(URL_KEY, /^https?:\/\//i.test(url) ? url.replace(/\/+$/, '') : '');
 
 export function clientId() {
