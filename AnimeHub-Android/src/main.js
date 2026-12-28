@@ -672,7 +672,10 @@ function playEpisode(a, number) {
       };
       const cacheWorkerUrl = String(import.meta.env?.VITE_CACHE_WORKER_URL || '').replace(/\/+$/, '');
       if (anilistId && cacheWorkerUrl) {
-        fetch(cacheWorkerUrl + '/v1/episode-servers/' + anilistId + '/' + encodeURIComponent(number), { signal: controller.signal })
+        const witcherTitles = [...new Set([a.title, a.titleJa, ...(Array.isArray(a.names) ? a.names : []), ...String(a.keywords || '').split(/[،,|;]/)]
+          .map(value => String(value || '').trim()).filter(Boolean))].slice(0, 8);
+        const witcherQuery = '?titles=' + encodeURIComponent(JSON.stringify(witcherTitles));
+        fetch(cacheWorkerUrl + '/v1/episode-servers/' + anilistId + '/' + encodeURIComponent(number) + witcherQuery, { signal: controller.signal })
           .then(async response => {
             const data = await response.json().catch(() => ({}));
             if (!response.ok) throw new Error(data.error || 'تعذر جلب سيرفرات الحلقة');
