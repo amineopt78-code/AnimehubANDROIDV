@@ -3,7 +3,7 @@ name: Build AnimeHub Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [main, fix/subdl-auto-arabic]
+    branches: [main, fix/subdl-auto-arabic, integrate/pd-mf-mf2-sources]
     paths:
       - "AnimeHub-Android/**"
       - ".github/workflows/android-build.yml"
