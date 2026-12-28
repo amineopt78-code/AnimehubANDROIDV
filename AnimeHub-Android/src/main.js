@@ -501,7 +501,8 @@ function playEpisode(a, number) {
       const reason = currentUrl.includes('/v1/episode-servers/stream') ? await probeWorker(currentUrl) : '';
       if (!alive() || generation !== candidateGeneration) return;
       if (reason) message = `${failing.server}: ${reason}`;
-      toast(reason ? 'تعذر البث عبر Cloudflare، نجرب التشغيل المباشر' : 'نجرب التشغيل المباشر');
+      toast(reason ? `تعذر البث عبر Cloudflare (${reason}). نجرب التشغيل المباشر` : 'نجرب التشغيل المباشر');
+      status.textContent = reason ? `Cloudflare ${failing.server}: ${reason}` : status.textContent;
       playCandidate(failing, video.currentTime, 'device');
       return;
     }
