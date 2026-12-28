@@ -204,3 +204,11 @@ test('أخطاء واضحة بمرحلة الفشل: سجل غير موجود، 
   assert.equal(response.status, 400);
   assert.equal((await stream(env, { animeId: 'x' })).status, 400);
 });
+
+test('CORS: طلب Range من التطبيق يجتاز preflight', async () => {
+  const { env } = d1();
+  const response = await worker.fetch(new Request('https://w.test/v1/episode-servers/stream', { method: 'OPTIONS' }), env);
+  assert.equal(response.status, 204);
+  assert.match(response.headers.get('Access-Control-Allow-Headers'), /Range/);
+  assert.match(response.headers.get('Access-Control-Allow-Methods'), /GET/);
+});
