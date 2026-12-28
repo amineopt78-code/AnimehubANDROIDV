@@ -417,22 +417,28 @@ function playEpisode(a, number) {
     const index = streams.findIndex(x => x.url === candidate.url);
     sourceSelect.value = candidate.key === 'library' || index < 0 ? '' : String(index);
     currentCandidateUrl = candidate.url;
-    if (candidate.type === 'mediafire') {
-      currentUrl = candidate.url;
+    const serverType = String(candidate.server || '').toUpperCase();
+    // Resolve every Witcher-hosted file through the Worker. PD needs URL
+    // normalization; MF/MF2 need the MediaFire page-to-download resolver.
+    if (['PD', 'MF', 'MF2'].includes(serverType)) {
+      const originalUrl = candidate.originalUrl || candidate.url;
+      currentUrl = originalUrl;
       try {
         const workerUrl = String(import.meta.env?.VITE_CACHE_WORKER_URL || '').replace(/\/+$/, '');
         if (!workerUrl) throw new Error('عنوان Cloudflare Worker غير مضبوط في إعدادات بناء التطبيق');
         const response = await fetch(workerUrl + '/v1/episode-servers/resolve', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ animeId: anilistId, episode: Number(number), serverType: candidate.server, quality: candidate.quality, originalUrl: candidate.originalUrl || candidate.url })
+          body: JSON.stringify({ animeId: anilistId, episode: Number(number), serverType, quality: candidate.quality, originalUrl })
         });
-        const data = await response.json();
-        if (!response.ok || !data.resolvedUrl) throw new Error(data.error || 'تعذر استخراج رابط التنزيل');
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.resolvedUrl) throw new Error(data.error || 'تعذر استخراج رابط التشغيل');
+        const resolved = new URL(data.resolvedUrl);
+        if (resolved.protocol !== 'https:') throw new Error('رفض رابط تشغيل غير آمن');
         if (!alive() || generation !== candidateGeneration) return;
-        playSource(data.resolvedUrl, resumeAt, candidate.referer || '');
+        playSource(resolved.href, resumeAt, candidate.referer || '');
       } catch (error) {
         if (!alive() || generation !== candidateGeneration) return;
-        fail('تعذر حل رابط MediaFire: ' + (error.message || 'خطأ غير معروف'));
+        fail('تعذر تجهيز سيرفر ' + serverType + ': ' + (error.message || 'خطأ غير معروف'));
       }
       return;
     }
