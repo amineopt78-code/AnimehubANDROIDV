@@ -273,6 +273,7 @@ function playEpisode(a, number) {
         <button id="discover-retry" class="secondary-btn hidden">إعادة البحث</button>
       </div>
       <ul id="provider-status" class="provider-status"></ul>
+      <ul id="witcher-status" class="provider-status"></ul>
       <div class="episode-nav"><button id="prev-episode" class="secondary-btn">الحلقة السابقة</button><strong>الحلقة ${escapeHtml(number)}</strong><button id="next-episode" class="secondary-btn">الحلقة التالية</button></div>
     </div>`;
   const video = $('#video');
@@ -659,7 +660,7 @@ function playEpisode(a, number) {
       try { anilistId = await resolveAniListId(a, { signal: controller.signal }); } catch {}
       if (!alive() || controller.signal.aborted) return;
       const reportWitcherStatus = message => {
-        const list = $('#provider-status');
+        const list = $('#witcher-status');
         const item = document.createElement('li');
         item.className = 'error';
         const name = document.createElement('b');
