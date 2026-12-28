@@ -160,18 +160,42 @@ async function fetchWitcherEpisode(env, animeId, episode) {
     if (!response.ok) throw fail(502, 'تعذر قراءة بيانات مصدر السيرفرات');
     return response.json();
   };
-  const settings = await firestore('Settings/constants');
-  const sf = settings?.fields?.search_settings?.mapValue?.fields;
-  const appId = witcherText(sf, 'app_id_v3') || witcherText(sf, 'app_id') || witcherText(sf, 'app_id_v2');
-  const algoliaKey = witcherText(sf, 'api_key');
-  if (!appId || !algoliaKey) throw fail(503, 'إعدادات البحث عن السيرفرات غير متاحة');
+  // Match AnimeWitcherSource.kt: start with its shipped public Algolia client keys.
+  // Read Settings/constants only if Algolia rejects those keys, then retry once.
+  let appId = 'TVNESH8OZY';
+  let algoliaKey = 'b56c01ef52540ef334bcdbaa00ded9e4';
+  let refreshedAlgoliaKeys = false;
+  const searchAlgolia = async params => {
+    const send = () => fetch('https://' + appId + '-dsn.algolia.net/1/indexes/series/query', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Algolia-Application-Id': appId, 'X-Algolia-API-Key': algoliaKey },
+      body: JSON.stringify({ params: params.toString() }),
+      signal: AbortSignal.timeout(15000)
+    });
+    let response = await send();
+    if ([401, 403, 404].includes(response.status) && !refreshedAlgoliaKeys) {
+      refreshedAlgoliaKeys = true;
+      try {
+        const settings = await firestore('Settings/constants');
+        const sf = settings?.fields?.search_settings?.mapValue?.fields;
+        const nextAppId = witcherText(sf, 'app_id_v3') || witcherText(sf, 'app_id') || witcherText(sf, 'app_id_v2');
+        const nextKey = witcherText(sf, 'api_key');
+        if (nextAppId && nextKey && (nextAppId !== appId || nextKey !== algoliaKey)) {
+          appId = nextAppId;
+          algoliaKey = nextKey;
+          response = await send();
+        }
+      } catch {
+        // Keep the original Algolia failure; settings refresh is only a fallback.
+      }
+    }
+    if (!response.ok) throw fail(502, 'تعذر البحث في مصدر السيرفرات (Algolia HTTP ' + response.status + ')');
+    return response.json();
+  };
   let best = null;
   for (const query of aliases) {
     const params = new URLSearchParams({ query, hitsPerPage: '50', page: '0', attributesToRetrieve: 'objectID,name,english_title,doc_ref,path' });
-    const result = await witcherJson('https://' + appId + '-dsn.algolia.net/1/indexes/series/query', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Algolia-Application-Id': appId, 'X-Algolia-API-Key': algoliaKey },
-      body: JSON.stringify({ params: params.toString() })
-    });
+    const result = await searchAlgolia(params);
     for (const hit of result.hits || []) {
       const score = Math.max(0, ...aliases.flatMap(a => [hit.name, hit.english_title].filter(Boolean).map(t => witcherScore(a, t))));
       if (!best || score > best.score) best = { hit, score };
