@@ -3,7 +3,7 @@ name: Build AnimeHub Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, fix/subdl-auto-arabic, integrate/pd-mf-mf2-sources]
     paths:
       - "AnimeHub-Android/**"
       - ".github/workflows/android-build.yml"
@@ -49,6 +49,8 @@ jobs:
 
       - name: Build web app and sync Capacitor
         working-directory: AnimeHub-Android
+        env:
+          VITE_CACHE_WORKER_URL: ${{ vars.CACHE_WORKER_URL }}
         run: npm run android:sync
 
       - name: Build debug APK
@@ -64,3 +66,5 @@ jobs:
           path: AnimeHub-Android/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+# Rebuild APK when the workflow is updated.

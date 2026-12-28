@@ -1,0 +1,646 @@
+// واجهة الكاش المركزي. لا يتصل بها إلا خادم AnimeHub (سر CACHE_API_KEY). لا مفاتيح R2 أو D1: الربط داخل Cloudflare.
+import { createStorage } from './storage.js';
+
+const RANK = { archive: 3, provider: 2, machine: 1 };
+const fail = (status, message) => Object.assign(new Error(message), { status });
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type,Authorization' } });
+const hex = buffer => Array.from(new Uint8Array(buffer), b => b.toString(16).padStart(2, '0')).join('');
+const sha256 = async text => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+const limitOf = (value, fallback) => (Number(value) > 0 ? Number(value) : fallback);
+
+function parseKey(value) {
+  const match = String(value).match(/^([1-9]\d{0,8}):(\d{1,4}(?:\.\d{1,2})?)$/);
+  if (!match) throw fail(400, 'مفتاح غير صالح');
+  return { key: match[0], animeId: Number(match[1]), episode: Number(match[2]) };
+}
+
+const describe = row => ({
+  ...JSON.parse(row.meta), animeId: row.anime_id, episodeNumber: row.episode, language: 'ar', format: row.format,
+  checksum: row.checksum, storagePath: row.path, size: row.size, createdAt: row.created_at, updatedAt: row.updated_at
+});
+
+const find = (env, key) => env.DB.prepare('SELECT * FROM subtitles WHERE key = ?').bind(key).first();
+
+/** يحذف الملف إن لم يعد مستعملاً. إن فشل الحذف يبقى محسوباً من المساحة (الجانب الآمن). */
+async function drop(env, storage, path) {
+  if (await env.DB.prepare('SELECT 1 FROM subtitles WHERE path = ?').bind(path).first()) return;
+  await storage.remove(path);
+  await env.DB.prepare('DELETE FROM blobs WHERE path = ?').bind(path).run();
+}
+
+async function read(env, storage, key, have) {
+  const row = await find(env, key);
+  if (!row) throw fail(404, 'لا توجد ترجمة');
+  if (have && have === row.checksum) return { unchanged: true, checksum: row.checksum, origin: describe(row).origin };
+  const bytes = await storage.get(row.path);
+  const content = bytes && new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
+  if (!content) {
+    await env.DB.prepare('DELETE FROM subtitles WHERE key = ? AND path = ?').bind(key, row.path).run();
+    await drop(env, storage, row.path);
+    throw fail(404, 'لا توجد ترجمة');
+  }
+  return { ...describe(row), content };
+}
+
+// تبديل المزود وفيه ملفات يضيع الفهرس ويفسد عدّ المساحة: نرفضه.
+async function checkProvider(env, storage) {
+  await env.DB.prepare('UPDATE totals SET storage = ?1 WHERE id = 1 AND (storage IS NULL OR (storage <> ?1 AND bytes = 0))').bind(storage.name).run();
+  const { storage: used } = await env.DB.prepare('SELECT storage FROM totals WHERE id = 1').first();
+  if (used !== storage.name) throw fail(409, `الملفات محفوظة في ${used}: أعد CACHE_STORAGE إليه`);
+}
+
+async function write(env, storage, id, body, createOnly, force) {
+  const { content, format, checksum } = body;
+  if (typeof content !== 'string' || !content.trim()) throw fail(400, 'ملف فارغ');
+  if (!['ass', 'srt', 'vtt'].includes(format)) throw fail(400, 'صيغة غير مدعومة');
+  const bytes = new TextEncoder().encode(content);
+  if (bytes.length > storage.maxFile) throw fail(413, 'الملف كبير جداً');
+  const normalized = content.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
+  if (checksum !== await sha256(normalized)) throw fail(400, 'checksum غير مطابق');
+
+  const meta = {};
+  for (const name of ['origin', 'source', 'provider', 'translator', 'release', 'title', 'sourceFile']) meta[name] = String(body[name] || '').slice(0, 240);
+  if (!RANK[meta.origin]) throw fail(400, 'origin غير صالح');
+  if (Array.isArray(body.engines)) meta.engines = body.engines.slice(0, 5).map(v => String(v).slice(0, 40));
+  meta.cues = Number(body.cues) || 0;
+  meta.importedAt = String(body.importedAt || new Date().toISOString()).slice(0, 30);
+  const rank = RANK[meta.origin];
+  // الأعلى رتبة لا يُستبدل بالأدنى، ونسخة المدير الأقدم لا تمحو الأحدث.
+  const imported = meta.importedAt; // نقارن توقيت الخادم بتوقيته، لا بساعة Cloudflare.
+  const before = await find(env, id.key);
+  if (before?.checksum === checksum) return { skipped: 'duplicate' };
+  if (before && !force && (createOnly || before.rank > rank || (before.rank === 3 && rank === 3 && imported < describe(before).importedAt))) return { skipped: 'protected' };
+
+  const data = await storage.encode(bytes);
+  const path = `subtitles/${id.animeId}/${id.episode}/ar/${checksum}.${format}`;
+  const month = new Date().toISOString().slice(0, 7);
+  const maxBytes = limitOf(env.MAX_STORAGE_BYTES, storage.defaultLimit);
+  const maxUploads = limitOf(env.MAX_UPLOADS_MONTH, 100000); // من مليون عملية Class A المجانية
+
+  const allowed = await env.DB.prepare(
+    'INSERT INTO uploads (month, n) VALUES (?1, 1) ON CONFLICT(month) DO UPDATE SET n = n + 1 WHERE n < ?2 RETURNING n'
+  ).bind(month, maxUploads).first();
+  if (!allowed) throw fail(507, 'بلغ الرفع الحد الشهري');
+  // الحجز عبارة SQL واحدة، فلا يتجاوز رفعان متزامنان الحد.
+  await env.DB.prepare('INSERT OR IGNORE INTO blobs (path, size) SELECT ?1, ?2 WHERE (SELECT bytes FROM totals WHERE id = 1) + ?2 <= ?3')
+    .bind(path, data.length, maxBytes).run();
+  if (!await env.DB.prepare('SELECT 1 FROM blobs WHERE path = ?').bind(path).first()) throw fail(507, 'بلغ التخزين الحد الآمن');
+
+  await storage.put(path, data);
+  const stamp = new Date().toISOString();
+  // batch في D1 معاملة واحدة: نعرف بدقة ما الذي استُبدل.
+  const [old, , now] = await env.DB.batch([
+    env.DB.prepare('SELECT path FROM subtitles WHERE key = ?').bind(id.key),
+    env.DB.prepare(`INSERT INTO subtitles (key, anime_id, episode, format, checksum, path, size, rank, meta, created_at, updated_at)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)
+      ON CONFLICT(key) DO UPDATE SET format = ?4, checksum = ?5, path = ?6, size = ?7, rank = ?8, meta = ?9, updated_at = ?10
+      WHERE subtitles.checksum <> ?5 AND (?11 = 1 OR (?12 = 0 AND (subtitles.rank < ?8
+        OR (subtitles.rank = ?8 AND (?8 <> 3 OR ?13 >= json_extract(subtitles.meta, '$.importedAt'))))))`)
+      .bind(id.key, id.animeId, id.episode, format, checksum, path, data.length, rank, JSON.stringify(meta), stamp, force ? 1 : 0, createOnly ? 1 : 0, imported),
+    env.DB.prepare('SELECT path FROM subtitles WHERE key = ?').bind(id.key)
+  ]);
+  const current = now.results[0].path;
+  for (const unused of new Set([old.results[0]?.path, path])) if (unused && unused !== current) await drop(env, storage, unused);
+  return current === path ? { stored: true } : { skipped: 'protected' };
+}
+
+async function stats(env, storage) {
+  const { results } = await env.DB.prepare('SELECT format, COUNT(*) AS n FROM subtitles GROUP BY format').all();
+  const count = format => results.find(row => row.format === format)?.n || 0;
+  const { bytes } = await env.DB.prepare('SELECT bytes FROM totals WHERE id = 1').first();
+  const uploads = (await env.DB.prepare('SELECT n FROM uploads WHERE month = ?').bind(new Date().toISOString().slice(0, 7)).first())?.n || 0;
+  const maxBytes = limitOf(env.MAX_STORAGE_BYTES, storage.defaultLimit);
+  const maxUploads = limitOf(env.MAX_UPLOADS_MONTH, 100000);
+  return {
+    provider: storage.name, files: results.reduce((sum, row) => sum + row.n, 0), ass: count('ass'), srt: count('srt'),
+    bytes, maxBytes, uploads, maxUploads,
+    warning: bytes >= maxBytes * 0.8 || uploads >= maxUploads * 0.8, full: bytes >= maxBytes * 0.99 || uploads >= maxUploads
+  };
+}
+
+async function authorized(request, env) {
+  if (!env.CACHE_API_KEY) return false;
+  const given = String(request.headers.get('Authorization') || '').replace(/^Bearer /, '');
+  return await sha256(given) === await sha256(env.CACHE_API_KEY);
+}
+
+
+const WITCHER_PROJECT = 'animewitcher-1c66d';
+const WITCHER_FIRESTORE = 'https://firestore.googleapis.com/v1/projects/' + WITCHER_PROJECT + '/databases/(default)/documents/';
+const witcherText = (f, k) => f?.[k]?.stringValue ?? '';
+const witcherNumber = (f, k) => {
+  const raw = f?.[k]?.integerValue ?? f?.[k]?.doubleValue ?? f?.[k]?.stringValue;
+  if (raw === undefined || raw === null || raw === '') return NaN;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : NaN;
+};
+const witcherNorm = value => String(value || '').normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9\u0600-\u06ff]+/g, ' ').trim();
+function witcherScore(a, b) {
+  const x = witcherNorm(a), y = witcherNorm(b);
+  if (!x || !y) return 0;
+  if (x === y) return 1;
+  if (x.includes(y) || y.includes(x)) return .88;
+  const aa = new Set(x.split(/\s+/).filter(v => v.length > 1)), bb = new Set(y.split(/\s+/).filter(v => v.length > 1));
+  let n = 0; for (const v of aa) if (bb.has(v)) n++;
+  return n / Math.max(aa.size, bb.size);
+}
+async function witcherJson(url, init = {}) {
+  const response = await fetch(url, { ...init, signal: AbortSignal.timeout(15000) });
+  if (!response.ok) throw fail(response.status === 404 ? 404 : 502, 'تعذر جلب بيانات مصدر السيرفرات');
+  return response.json();
+}
+// Every failure carries a stage code so that "no links" is never the only answer.
+const WITCHER_MESSAGES = {
+  ANILIST_FAILED: 'تعذر جلب أسماء الأنمي من AniList',
+  ALGOLIA_FAILED: 'فشل البحث في Algolia',
+  ANIME_NOT_FOUND: 'لم يُعثر على الأنمي في المصدر',
+  BAD_PATH: 'تعذر تحديد مسار مستند الأنمي',
+  SUMMARY_MISSING: 'لا يوجد ملخص حلقات لهذا الأنمي في المصدر',
+  EPISODE_NOT_FOUND: 'الحلقة غير موجودة في ملخص المصدر',
+  FIRESTORE_FAILED: 'فشلت القراءة من Firestore',
+  NAME_MISMATCH: 'توجد سيرفرات لكن ليس بينها PD أو MF أو MF2',
+  UNUSABLE_LINKS: 'توجد PD/MF/MF2 لكنها مخفية أو روابطها غير صالحة',
+  NO_SERVERS: 'لا توجد أي بيانات سيرفرات لهذه الحلقة في المصدر',
+  D1_FAILED: 'فشل التخزين أو القراءة من D1'
+};
+const stageError = (code, detail = '', status = 502) =>
+  Object.assign(fail(status, WITCHER_MESSAGES[code] + (detail ? ' (' + detail + ')' : '')), { code });
+
+async function fetchWitcherEpisode(env, animeId, episode, suppliedTitles = [], trace = {}) {
+  const apiKey = env.ANIMEWITCHER_FIREBASE_API_KEY || 'AIzaSyAcbWRwfFNnCpoydDXlEALWnM_TYVcJOMU';
+  // Use titles already known by the Android app first. This avoids a second
+  // AniList request from the Worker for every episode.
+  let aliases = [...new Set((Array.isArray(suppliedTitles) ? suppliedTitles : [])
+    .map(value => String(value || '').trim()).filter(Boolean))].slice(0, 8);
+  if (!aliases.length) {
+    let ani;
+    try {
+      ani = await witcherJson('https://graphql.anilist.co', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ query: 'query ($id: Int) { Media(id: $id, type: ANIME) { title { romaji english native } synonyms } }', variables: { id: animeId } })
+      });
+    } catch (error) { throw stageError('ANILIST_FAILED', error.message); }
+    const media = ani?.data?.Media;
+    if (!media) throw stageError('ANILIST_FAILED', 'id ' + animeId);
+    aliases = [...new Set([media.title?.romaji, media.title?.english, media.title?.native, ...(media.synonyms || [])].filter(Boolean))].slice(0, 8);
+  }
+  trace.titles = aliases;
+  const firestore = async path => {
+    const encoded = path.split('/').map(encodeURIComponent).join('/');
+    let response;
+    try { response = await fetch(WITCHER_FIRESTORE + encoded + '?key=' + encodeURIComponent(apiKey), { signal: AbortSignal.timeout(15000) }); }
+    catch (error) { throw stageError('FIRESTORE_FAILED', error.name + ' ' + path); }
+    (trace.firestore ||= []).push({ path, status: response.status });
+    if (response.status === 404) return null;
+    if (!response.ok) throw stageError('FIRESTORE_FAILED', 'HTTP ' + response.status + ' ' + path);
+    return response.json();
+  };
+  // Match AnimeWitcherSource.kt: start with its shipped public Algolia client keys.
+  // Read Settings/constants only if Algolia rejects those keys, then retry once.
+  let appId = 'TVNESH8OZY';
+  let algoliaKey = 'b56c01ef52540ef334bcdbaa00ded9e4';
+  let refreshedAlgoliaKeys = false;
+  const searchAlgolia = async params => {
+    const send = () => fetch('https://' + appId + '-dsn.algolia.net/1/indexes/series/query', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Algolia-Application-Id': appId, 'X-Algolia-API-Key': algoliaKey },
+      body: JSON.stringify({ params: params.toString() }),
+      signal: AbortSignal.timeout(15000)
+    });
+    const safeSend = async () => {
+      try { return await send(); }
+      catch (error) { throw stageError('ALGOLIA_FAILED', error.name); }
+    };
+    let response = await safeSend();
+    if ([401, 403, 404].includes(response.status) && !refreshedAlgoliaKeys) {
+      refreshedAlgoliaKeys = true;
+      try {
+        const settings = await firestore('Settings/constants');
+        const sf = settings?.fields?.search_settings?.mapValue?.fields;
+        const nextAppId = witcherText(sf, 'app_id_v3') || witcherText(sf, 'app_id') || witcherText(sf, 'app_id_v2');
+        const nextKey = witcherText(sf, 'api_key');
+        if (nextAppId && nextKey && (nextAppId !== appId || nextKey !== algoliaKey)) {
+          appId = nextAppId;
+          algoliaKey = nextKey;
+          response = await safeSend();
+        }
+      } catch {
+        // Keep the original Algolia failure; settings refresh is only a fallback.
+      }
+    }
+    if (!response.ok) throw stageError('ALGOLIA_FAILED', 'HTTP ' + response.status);
+    return response.json();
+  };
+  let best = null;
+  for (const query of aliases) {
+    const params = new URLSearchParams({ query, hitsPerPage: '50', page: '0', attributesToRetrieve: 'objectID,name,english_title,doc_ref,path' });
+    const result = await searchAlgolia(params);
+    for (const hit of result.hits || []) {
+      const score = Math.max(0, ...aliases.flatMap(a => [hit.name, hit.english_title].filter(Boolean).map(t => witcherScore(a, t))));
+      if (!best || score > best.score) best = { hit, score };
+    }
+    if (best?.score === 1) break;
+  }
+  if (best) trace.algolia = { objectID: best.hit.objectID, name: best.hit.name, score: Number(best.score.toFixed(2)) };
+  if (!best || best.score < .72) throw stageError('ANIME_NOT_FOUND', '', 404);
+
+  // Match the test app's details() flow: resolve the selected Algolia object by
+  // its exact objectID, then use doc_ref/path, falling back to anime_list/{objectID}.
+  const objectId = String(best.hit.objectID || '').trim();
+  if (!objectId || objectId.includes('/')) throw stageError('BAD_PATH', 'objectID');
+  const detailParams = new URLSearchParams({ filters: 'objectID:"' + objectId.replace(/["\\\\]/g, '') + '"' });
+  const detailResult = await searchAlgolia(detailParams);
+  const detailHit = (detailResult.hits || []).find(hit => String(hit.objectID || '') === objectId) || best.hit;
+  const raw = String(detailHit.doc_ref || detailHit.path || ('anime_list/' + objectId)).trim();
+  const animePath = raw.includes('anime_list/') ? raw.slice(raw.indexOf('anime_list/') + 'anime_list/'.length) : raw;
+  if (!animePath || animePath.split('/').some(x => !x || x === '.' || x === '..')) throw stageError('BAD_PATH', raw);
+  trace.animePath = animePath;
+  const summary = await firestore('anime_list/' + animePath + '/episodes_summery/summery');
+  const values = summary?.fields?.episodes?.arrayValue?.values || [];
+  trace.summaryEpisodes = values.length;
+  if (!summary) throw stageError('SUMMARY_MISSING', animePath, 404);
+
+  // Mirror AnimeWitcherSource.fetchEpisodes(): parse valid episode maps, sort
+  // numbered episodes first, and preserve the original Firestore doc_id.
+  const episodeRows = values
+    .map((entry, index) => ({ fields: entry?.mapValue?.fields, index }))
+    .filter(row => row.fields);
+  const sortedEpisodes = episodeRows.sort((a, b) => {
+    const an = witcherNumber(a.fields, 'number');
+    const bn = witcherNumber(b.fields, 'number');
+    const av = Number.isFinite(an) ? an : Number.POSITIVE_INFINITY;
+    const bv = Number.isFinite(bn) ? bn : Number.POSITIVE_INFINITY;
+    return av - bv || a.index - b.index;
+  });
+  const requestedEpisode = Number(episode);
+  let selected = sortedEpisodes.find(row => witcherNumber(row.fields, 'number') === requestedEpisode);
+  let matchMode = 'number';
+  // The test app exposes the sorted episode list position when the source omits
+  // a usable number. The main app only sends its selected episode number, so
+  // use the same 1-based list position as a compatibility fallback.
+  if (!selected && Number.isInteger(requestedEpisode) && requestedEpisode >= 1 && requestedEpisode <= sortedEpisodes.length) {
+    selected = sortedEpisodes[requestedEpisode - 1];
+    matchMode = 'list-index';
+  }
+  const match = selected?.fields;
+  if (!match) throw stageError('EPISODE_NOT_FOUND', 'رقم ' + episode + ' من ' + sortedEpisodes.length, 404);
+  trace.episodeMatch = { mode: matchMode, sourceNumber: Number.isFinite(witcherNumber(match, 'number')) ? witcherNumber(match, 'number') : null, summaryIndex: selected.index };
+  const sourceEpisodeId = witcherText(match, 'doc_id').trim();
+  if (!sourceEpisodeId || sourceEpisodeId.includes('/')) throw stageError('EPISODE_NOT_FOUND', 'doc_id غير صالح');
+  trace.sourceEpisodeId = sourceEpisodeId;
+  const base = 'anime_list/' + animePath + '/episodes/' + sourceEpisodeId;
+  const seenNames = new Set();
+  const parse = (docs, respectVisible = false) => {
+    const out = [];
+    for (const doc of docs || []) {
+      const f = doc?.fields || doc?.mapValue?.fields;
+      if (f) seenNames.add(witcherText(f, 'name').trim().toUpperCase().slice(0, 12));
+      // The modern all_servers array in the test app is parsed without a
+      // visibility filter; only the legacy collection honors visible=false.
+      if (!f || (respectVisible && f.visible?.booleanValue === false)) continue;
+      const serverType = witcherText(f, 'name').trim().toUpperCase();
+      if (!['PD', 'MF', 'MF2'].includes(serverType)) continue;
+      const originalUrl = witcherText(f, 'link').trim();
+      let u; try { u = new URL(originalUrl); } catch { continue; }
+      if (u.protocol !== 'https:') continue;
+      const quality = witcherText(f, 'quality').trim().slice(0, 40);
+      let resolvedUrl = '';
+      if (serverType === 'PD' && /(^|\.)pixeldrain\.com$/i.test(u.hostname)) {
+        const id = u.pathname.match(/^\/u\/([A-Za-z0-9_-]+)\/?$/)?.[1];
+        if (id) { u.pathname = '/api/file/' + id; u.search = ''; u.hash = ''; resolvedUrl = u.href; }
+      }
+      out.push({ serverType, quality, originalUrl, resolvedUrl });
+    }
+    const seen = new Set();
+    return out.filter(x => { const k = [x.serverType, x.quality, x.originalUrl].join('|'); if (seen.has(k)) return false; seen.add(k); return true; });
+  };
+  const modern = await firestore(base + '/servers2/all_servers');
+  const modernDocs = modern?.fields?.servers?.arrayValue?.values || [];
+  trace.modernServers = modernDocs.length;
+  let items = parse(modernDocs);
+  if (!items.length) {
+    const legacy = await firestore(base + '/servers');
+    trace.legacyServers = legacy?.documents?.length || 0;
+    items = parse(legacy?.documents || [], true);
+  }
+  trace.serverNames = [...seenNames];
+  if (!items.length) {
+    if (!seenNames.size) throw stageError('NO_SERVERS', '', 404);
+    if (trace.serverNames.some(name => ['PD', 'MF', 'MF2'].includes(name))) throw stageError('UNUSABLE_LINKS', '', 404);
+    throw stageError('NAME_MISMATCH', trace.serverNames.join(', '), 404);
+  }
+  return { items, animePath, sourceEpisodeId };
+}
+
+function safeWitcherHttps(value) {
+  try { const u = new URL(String(value || '').trim()); return u.protocol === 'https:' && !u.username && !u.password ? u : null; }
+  catch { return null; }
+}
+const mediafirePageHosts = new Set(['mediafire.com', 'www.mediafire.com', 'm.mediafire.com']);
+const mediafireDirectHost = /^download\d+\.mediafire\.com$/i;
+function trustedMediafireUrl(u) {
+  return mediafirePageHosts.has(u.hostname.toLowerCase()) ||
+    (mediafireDirectHost.test(u.hostname.toLowerCase()) && u.pathname.length > 1);
+}
+function decodeMediafireHtml(value) {
+  return String(value).replace(/&amp;/gi, '&').replace(/&#0*38;/gi, '&')
+    .replace(/&quot;/gi, '"').replace(/&#0*39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, '<').replace(/&gt;/gi, '>');
+}
+async function resolveWitcherMediaFire(input) {
+  let current = safeWitcherHttps(input);
+  if (!current || !trustedMediafireUrl(current)) throw fail(400, 'رابط MediaFire غير صالح');
+  if (mediafireDirectHost.test(current.hostname) && current.pathname.length > 1) return current.href;
+  const seen = new Set();
+  for (let hop = 0; hop < 6; hop++) {
+    if (seen.has(current.href)) throw fail(502, 'حلقة تحويل في MediaFire');
+    seen.add(current.href);
+    let response;
+    try {
+      response = await fetch(current.href, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(12000), headers: { Accept: 'text/html,application/xhtml+xml' } });
+    } catch (error) {
+      throw fail(504, error?.name === 'TimeoutError' ? 'انتهت مهلة MediaFire' : 'تعذر الاتصال بـ MediaFire');
+    }
+    if ([301,302,303,307,308].includes(response.status)) {
+      const location = response.headers.get('Location');
+      if (!location) throw fail(502, 'تحويل MediaFire بلا عنوان');
+      const next = safeWitcherHttps(new URL(location, current).href);
+      if (!next || !trustedMediafireUrl(next)) throw fail(502, 'رفض تحويل MediaFire إلى نطاق غير مسموح');
+      if (mediafireDirectHost.test(next.hostname)) return next.href;
+      current = next; continue;
+    }
+    if (response.status === 403 || response.status === 503) throw fail(503, 'MediaFire يرفض الطلب أو يعرض تحدي حماية؛ لن نحاول تجاوزه');
+    if (!response.ok) throw fail(502, 'تعذر فتح صفحة MediaFire (HTTP ' + response.status + ')');
+    const length = Number(response.headers.get('content-length') || 0);
+    if (length > 3000000) throw fail(413, 'صفحة MediaFire أكبر من الحد المسموح');
+    const html = await response.text();
+    if (html.length > 3000000) throw fail(413, 'صفحة MediaFire أكبر من الحد المسموح');
+    const candidates = [];
+    for (const match of html.matchAll(/<a\b([^>]*)>/gi)) {
+      const attrs = match[1], href = attrs.match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+      if (!href) continue;
+      const id = attrs.match(/\bid\s*=\s*["']([^"']+)["']/i)?.[1] || '';
+      const aria = attrs.match(/\baria-label\s*=\s*["']([^"']+)["']/i)?.[1] || '';
+      if (id === 'downloadButton' || aria === 'Download file' || /download/i.test(attrs)) candidates.push(href[1] || href[2] || href[3]);
+    }
+    for (const raw of candidates) {
+      const next = safeWitcherHttps(new URL(decodeMediafireHtml(raw), current).href);
+      if (next && mediafireDirectHost.test(next.hostname) && next.pathname.length > 1) return next.href;
+    }
+    const fallback = html.match(/(?:https?:)?\/\/download\d+\.mediafire\.com\/[^\s"'<>\\]+/i)?.[0];
+    if (fallback) {
+      const next = safeWitcherHttps(new URL(decodeMediafireHtml(fallback), current).href);
+      if (next && mediafireDirectHost.test(next.hostname) && next.pathname.length > 1) return next.href;
+    }
+    throw fail(404, 'لم يظهر رابط تنزيل مباشر في صفحة MediaFire');
+  }
+  throw fail(502, 'تجاوز MediaFire عدد التحويلات المسموح');
+}
+function normalizeWitcherPixeldrain(input) {
+  const u = safeWitcherHttps(input);
+  if (!u) throw fail(400, 'رابط Pixeldrain غير صالح');
+  if (/(^|\.)pixeldrain\.com$/i.test(u.hostname)) {
+    const id = u.pathname.match(/^\/u\/([A-Za-z0-9_-]+)\/?$/)?.[1];
+    if (id) { u.pathname = '/api/file/' + id; u.search = ''; u.hash = ''; }
+  }
+  return u.href;
+}
+
+async function cacheWitcherEpisode(env, animeId, episode, found) {
+  const stamp = new Date().toISOString();
+  const statements = [env.DB.prepare('DELETE FROM episode_servers WHERE anime_id = ? AND episode_number = ?').bind(animeId, episode)];
+  for (const item of found.items) {
+    statements.push(env.DB.prepare('INSERT INTO episode_servers (anime_id,episode_number,server_type,quality,original_url,resolved_url,resolved_at,anime_path,source_episode_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)').bind(animeId, episode, item.serverType, item.quality, item.originalUrl, item.resolvedUrl || null, item.resolvedUrl ? stamp : null, found.animePath || '', found.sourceEpisodeId || '', stamp, stamp));
+  }
+  statements.push(env.DB.prepare('INSERT INTO episode_server_fetches (anime_id,episode_number,anime_path,source_episode_id,checked_at) VALUES (?,?,?,?,?) ON CONFLICT(anime_id,episode_number) DO UPDATE SET anime_path=excluded.anime_path,source_episode_id=excluded.source_episode_id,checked_at=excluded.checked_at').bind(animeId, episode, found.animePath || '', found.sourceEpisodeId || '', stamp));
+  await env.DB.batch(statements);
+  return stamp;
+}
+
+// ---------- وسيط بث PD / MF / MF2 ----------
+// نطاقات الملف الفعلية المسموحة (بعد كل تحويل). أي نطاق آخر يُرفض قبل أن نطلب منه شيئاً (منع SSRF).
+const PIXELDRAIN_FILE_HOST = /^(?:[a-z0-9-]+\.)*(?:pixeldrain\.(?:com|net|dev)|pixeldra\.in)$/i;
+export const isAllowedFileHost = (serverType, hostname) =>
+  serverType === 'PD' ? PIXELDRAIN_FILE_HOST.test(hostname) : mediafireDirectHost.test(hostname);
+const SINGLE_RANGE = /^bytes=\d*-\d*$/;
+const VIDEO_TYPES = { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mkv: 'video/x-matroska', mov: 'video/quicktime' };
+
+function videoContentType(upstreamType, pathname) {
+  if (upstreamType && !/^(application\/octet-stream|binary\/octet-stream|text\/html)/i.test(upstreamType)) return upstreamType;
+  const ext = decodeURIComponent(pathname).split('.').pop().toLowerCase();
+  return VIDEO_TYPES[ext] || upstreamType || 'application/octet-stream';
+}
+
+const streamError = (stage, status, message) => Object.assign(fail(status, message), { stage });
+
+/** يطلب الملف مع تتبع التحويلات يدوياً: كل قفزة يجب أن تبقى ضمن النطاقات المسموحة. */
+async function fetchAllowed(serverType, startUrl, method, headers) {
+  let current = startUrl;
+  for (let hop = 0; hop < 5; hop++) {
+    if (!isAllowedFileHost(serverType, current.hostname)) throw streamError('redirect', 502, 'حوّل مصدر الفيديو إلى نطاق غير مسموح: ' + current.hostname);
+    let response;
+    try { response = await fetch(current.href, { method, headers, redirect: 'manual', signal: AbortSignal.timeout(30000) }); }
+    catch { throw streamError('upstream', 502, 'تعذر جلب ملف الفيديو من المصدر'); }
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      const location = response.headers.get('Location');
+      const next = location && safeWitcherHttps(new URL(location, current).href);
+      if (!next) throw streamError('redirect', 502, 'تحويل غير صالح من مصدر الفيديو');
+      response.body?.cancel?.();
+      current = next;
+      continue;
+    }
+    return { response, url: current };
+  }
+  throw streamError('redirect', 502, 'تحويلات كثيرة من مصدر الفيديو');
+}
+
+async function streamEpisodeServer(request, env, url) {
+  const animeId = Number(url.searchParams.get('animeId')), episode = Number(url.searchParams.get('episode'));
+  const serverType = String(url.searchParams.get('serverType') || '').toUpperCase();
+  const quality = String(url.searchParams.get('quality') || '').slice(0, 40);
+  if (!Number.isInteger(animeId) || animeId <= 0 || !Number.isFinite(episode) || episode < 0 || !['PD', 'MF', 'MF2'].includes(serverType)) throw streamError('request', 400, 'بيانات البث غير صالحة');
+  let row;
+  try {
+    row = await env.DB.prepare('SELECT original_url, resolved_url, resolved_at FROM episode_servers WHERE anime_id = ? AND episode_number = ? AND server_type = ? AND quality = ? ORDER BY updated_at DESC LIMIT 1').bind(animeId, episode, serverType, quality).first();
+  } catch { throw streamError('d1', 500, 'فشل القراءة من D1'); }
+  if (!row) throw streamError('lookup', 404, 'رابط السيرفر غير موجود في الكاش');
+
+  const resolve = async () => {
+    const resolved = serverType === 'PD' ? normalizeWitcherPixeldrain(row.original_url) : await resolveWitcherMediaFire(row.original_url);
+    const stamp = new Date().toISOString();
+    await env.DB.prepare('UPDATE episode_servers SET resolved_url = ?, resolved_at = ?, updated_at = ? WHERE anime_id = ? AND episode_number = ? AND server_type = ? AND quality = ? AND original_url = ?')
+      .bind(resolved, stamp, stamp, animeId, episode, serverType, quality, row.original_url).run().catch(() => {});
+    return resolved;
+  };
+  const fresh = row.resolved_url && row.resolved_at && Date.now() - Date.parse(row.resolved_at) < 600000;
+  let upstream = fresh ? row.resolved_url : '';
+  let fromCache = Boolean(upstream);
+  if (!upstream) {
+    try { upstream = await resolve(); }
+    catch (error) { throw streamError('resolve', error.status || 502, error.message); }
+  }
+
+  const headers = new Headers({ Accept: '*/*' });
+  const range = request.headers.get('Range');
+  if (range && SINGLE_RANGE.test(range.trim())) headers.set('Range', range.trim());
+  const attempt = async link => {
+    const target = safeWitcherHttps(link);
+    if (!target) throw streamError('resolve', 502, 'رابط الملف غير صالح');
+    let result = await fetchAllowed(serverType, target, request.method, headers);
+    // بعض المضيفين لا يدعمون HEAD: نطلب GET ونتجاهل الجسم.
+    if (request.method === 'HEAD' && [405, 501].includes(result.response.status)) result = await fetchAllowed(serverType, target, 'GET', headers);
+    return result;
+  };
+  let { response, url: finalUrl } = await attempt(upstream);
+  // الرابط المحفوظ انتهت صلاحيته: نعيد الحل مرة واحدة ولا نخزن الفاشل.
+  if (fromCache && [401, 403, 404, 410].includes(response.status)) {
+    response.body?.cancel?.();
+    await env.DB.prepare('UPDATE episode_servers SET resolved_url = NULL, resolved_at = NULL WHERE anime_id = ? AND episode_number = ? AND server_type = ? AND quality = ? AND original_url = ?')
+      .bind(animeId, episode, serverType, quality, row.original_url).run().catch(() => {});
+    try { upstream = await resolve(); }
+    catch (error) { throw streamError('resolve', error.status || 502, error.message); }
+    ({ response, url: finalUrl } = await attempt(upstream));
+  }
+  if (![200, 206, 416].includes(response.status)) {
+    response.body?.cancel?.();
+    throw streamError('upstream', response.status === 403 ? 502 : response.status, 'مصدر الفيديو رفض طلب التشغيل (HTTP ' + response.status + ')');
+  }
+  const out = new Headers({
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET,HEAD,OPTIONS',
+    'Access-Control-Allow-Headers': 'Range,Content-Type',
+    'Access-Control-Expose-Headers': 'Accept-Ranges,Content-Length,Content-Range,Content-Type',
+    'Cache-Control': 'no-store',
+    'Accept-Ranges': response.headers.get('Accept-Ranges') || 'bytes',
+    'Content-Type': videoContentType(response.headers.get('Content-Type'), finalUrl.pathname)
+  });
+  for (const name of ['Content-Length', 'Content-Range']) {
+    const value = response.headers.get(name);
+    if (value) out.set(name, value);
+  }
+  return new Response(request.method === 'HEAD' ? null : response.body, { status: response.status, headers: out });
+}
+
+export default {
+  async fetch(request, env) {
+    try {
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,HEAD,POST,PUT,DELETE,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type,Authorization,Range' } });
+      const url = new URL(request.url);
+      const [version, resource, raw] = url.pathname.split('/').filter(Boolean);
+      const publicEpisodeRead = request.method === 'GET' && version === 'v1' && resource === 'episode-servers' && /^\d+$/.test(raw || '') && /^\d+(?:\.\d+)?$/.test(url.pathname.split('/').filter(Boolean)[3] || '');
+      const publicEpisodeResolve = request.method === 'POST' && version === 'v1' && resource === 'episode-servers' && raw === 'resolve';
+      const publicEpisodeStream = version === 'v1' && resource === 'episode-servers' && raw === 'stream' && ['GET','HEAD'].includes(request.method);
+      if (!publicEpisodeRead && !publicEpisodeResolve && !publicEpisodeStream && !await authorized(request, env)) throw fail(401, 'غير مصرح');
+      const storage = createStorage(env);
+      if (publicEpisodeStream) return await streamEpisodeServer(request, env, url);
+      if (version === 'v1' && resource === 'stats' && request.method === 'GET') return json(await stats(env, storage));
+      if (version === 'v1' && resource === 'episode-servers' && raw === 'resolve') {
+        if (request.method !== 'POST') throw fail(405, 'طريقة غير مدعومة');
+        const body = await request.json().catch(() => { throw fail(400, 'JSON غير صالح'); });
+        const animeId = Number(body.animeId), episode = Number(body.episode);
+        const serverType = String(body.serverType || '').toUpperCase(), quality = String(body.quality || '').slice(0, 40);
+        const originalUrl = String(body.originalUrl || '');
+        if (!Number.isInteger(animeId) || animeId <= 0 || animeId > 100000000 || !Number.isFinite(episode) || episode < 0 || episode > 5000 || !['MF','MF2','PD'].includes(serverType) || !safeWitcherHttps(originalUrl)) throw fail(400, 'بيانات رابط السيرفر غير صالحة');
+        const row = await env.DB.prepare('SELECT original_url, resolved_url, resolved_at FROM episode_servers WHERE anime_id = ? AND episode_number = ? AND server_type = ? AND quality = ? AND original_url = ?').bind(animeId, episode, serverType, quality, originalUrl).first();
+        if (!row) throw fail(404, 'رابط السيرفر غير موجود في كاش الحلقة');
+        if (row.resolved_url && row.resolved_at && Date.now() - Date.parse(row.resolved_at) < 600000) return json({ resolvedUrl: row.resolved_url, resolvedAt: row.resolved_at, cached: true });
+        const resolvedUrl = serverType === 'PD' ? normalizeWitcherPixeldrain(originalUrl) : await resolveWitcherMediaFire(originalUrl);
+        const stamp = new Date().toISOString();
+        await env.DB.prepare('UPDATE episode_servers SET resolved_url = ?, resolved_at = ?, updated_at = ? WHERE anime_id = ? AND episode_number = ? AND server_type = ? AND quality = ? AND original_url = ?').bind(resolvedUrl, stamp, stamp, animeId, episode, serverType, quality, originalUrl).run();
+        return json({ resolvedUrl, resolvedAt: stamp, cached: false });
+      }
+      if (version === 'v1' && resource === 'episode-servers' && !raw && request.method === 'GET') {
+        const limit = Math.min(500, Math.max(1, Number(url.searchParams.get('limit')) || 200));
+        const rows = await env.DB.prepare('SELECT * FROM episode_servers ORDER BY updated_at DESC LIMIT ?').bind(limit).all();
+        return json({ items: rows.results.map(row => ({ animeId: row.anime_id, episode: row.episode_number, serverType: row.server_type, quality: row.quality, originalUrl: row.original_url, resolvedAt: row.resolved_at, animePath: row.anime_path, sourceEpisodeId: row.source_episode_id, createdAt: row.created_at, updatedAt: row.updated_at })) });
+      }
+      if (version === 'v1' && resource === 'episode-servers' && raw) {
+        const animeId = Number(raw), episode = Number(url.pathname.split('/').filter(Boolean)[3]);
+        if (!Number.isInteger(animeId) || animeId <= 0 || animeId > 100000000 || !Number.isFinite(episode) || episode < 0 || episode > 5000) throw fail(400, 'مفتاح الحلقة غير صالح');
+        if (request.method === 'GET') {
+          const toItem = row => ({ serverType: row.server_type, quality: row.quality, originalUrl: row.original_url, resolvedUrl: row.resolved_url && row.resolved_at && Date.now() - Date.parse(row.resolved_at) < 600000 ? row.resolved_url : '', resolvedAt: row.resolved_at });
+          const trace = { animeId, episode };
+          let marker = null, rows = [];
+          try {
+            marker = await env.DB.prepare('SELECT * FROM episode_server_fetches WHERE anime_id = ? AND episode_number = ?').bind(animeId, episode).first();
+            rows = (await env.DB.prepare("SELECT * FROM episode_servers WHERE anime_id = ? AND episode_number = ? ORDER BY CASE server_type WHEN 'PD' THEN 0 WHEN 'MF' THEN 1 ELSE 2 END, quality DESC").bind(animeId, episode).all()).results;
+          } catch (error) {
+            trace.d1Read = String(error.message).slice(0, 200);
+          }
+          const cachedBody = () => ({ items: rows.map(toItem), checkedAt: marker?.checked_at || '', animePath: marker?.anime_path || '', sourceEpisodeId: marker?.source_episode_id || '', cached: true });
+          // An empty marker (written by earlier versions) is never treated as fresh.
+          if (rows.length && marker?.checked_at && Date.now() - Date.parse(marker.checked_at) < 86400000) return json(cachedBody());
+          let found;
+          try {
+            let suppliedTitles = [];
+            try {
+              const parsed = JSON.parse(url.searchParams.get('titles') || '[]');
+              if (Array.isArray(parsed)) suppliedTitles = parsed.slice(0, 8).map(value => String(value || '').slice(0, 120));
+            } catch {}
+            found = await fetchWitcherEpisode(env, animeId, episode, suppliedTitles, trace);
+          } catch (error) {
+            const code = error.code || 'UNKNOWN';
+            console.error('witcher', code, error.message, JSON.stringify(trace));
+            if (rows.length) return json({ ...cachedBody(), stale: true, code });
+            return json({ items: [], sourceUnavailable: true, code, error: error.code ? error.message : 'خطأ غير متوقع في جلب السيرفرات', diagnostic: trace });
+          }
+          let checkedAt = new Date().toISOString(), storageError;
+          try {
+            checkedAt = await cacheWitcherEpisode(env, animeId, episode, found);
+          } catch (error) {
+            storageError = 'D1_FAILED';
+            console.error('witcher D1_FAILED', error.message);
+          }
+          console.log('witcher ok', found.items.length, JSON.stringify(trace));
+          const items = found.items.map(item => ({ serverType: item.serverType, quality: item.quality, originalUrl: item.originalUrl, resolvedUrl: item.resolvedUrl || '' }));
+          return json({ items, checkedAt, animePath: found.animePath, sourceEpisodeId: found.sourceEpisodeId, cached: false, ...(storageError ? { code: storageError } : {}), diagnostic: trace });
+        }
+        if (request.method === 'PUT') {
+          const body = await request.json().catch(() => { throw fail(400, 'JSON غير صالح'); });
+          const animePath = String(body.animePath || '').slice(0, 300), sourceEpisodeId = String(body.sourceEpisodeId || '').slice(0, 160);
+          if (!animePath || !sourceEpisodeId) throw fail(400, 'بيانات الحلقة المصدرية ناقصة');
+          const items = Array.isArray(body.items) ? body.items.slice(0, 40) : [], stamp = new Date().toISOString();
+          const statements = [env.DB.prepare('DELETE FROM episode_servers WHERE anime_id = ? AND episode_number = ?').bind(animeId, episode)];
+          for (const item of items) {
+            const type = String(item.serverType || '').toUpperCase(), originalUrl = String(item.originalUrl || ''), quality = String(item.quality || '').slice(0, 40), resolvedUrl = String(item.resolvedUrl || '');
+            if (!['PD','MF','MF2'].includes(type) || !/^https:\/\//i.test(originalUrl)) continue;
+            statements.push(env.DB.prepare('INSERT INTO episode_servers (anime_id,episode_number,server_type,quality,original_url,resolved_url,resolved_at,anime_path,source_episode_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(anime_id,episode_number,server_type,quality,original_url) DO UPDATE SET resolved_url=excluded.resolved_url,resolved_at=excluded.resolved_at,anime_path=excluded.anime_path,source_episode_id=excluded.source_episode_id,updated_at=excluded.updated_at').bind(animeId,episode,type,quality,originalUrl,resolvedUrl||null,resolvedUrl?stamp:null,animePath,sourceEpisodeId,stamp,stamp));
+          }
+          statements.push(env.DB.prepare('INSERT INTO episode_server_fetches (anime_id,episode_number,anime_path,source_episode_id,checked_at) VALUES (?,?,?,?,?) ON CONFLICT(anime_id,episode_number) DO UPDATE SET anime_path=excluded.anime_path,source_episode_id=excluded.source_episode_id,checked_at=excluded.checked_at').bind(animeId,episode,animePath,sourceEpisodeId,stamp));
+          await env.DB.batch(statements);
+          return json({ stored: items.length, checkedAt: stamp });
+        }
+        throw fail(405, 'طريقة غير مدعومة');
+      }
+      if (version !== 'v1' || resource !== 'subtitles') throw fail(404, 'مسار غير معروف');
+      if (!raw) {
+        const anime = Number(url.searchParams.get('anilistId')) || 0;
+        const query = anime
+          ? env.DB.prepare('SELECT * FROM subtitles WHERE anime_id = ? ORDER BY episode LIMIT 500').bind(anime)
+          : env.DB.prepare('SELECT * FROM subtitles ORDER BY updated_at DESC LIMIT 100');
+        return json({ items: (await query.all()).results.map(describe) });
+      }
+      const id = parseKey(decodeURIComponent(raw));
+      await checkProvider(env, storage);
+      if (request.method === 'GET') return json(await read(env, storage, id.key, url.searchParams.get('have')));
+      if (request.method === 'PUT') {
+        if (Number(request.headers.get('Content-Length')) > 12 * 1024 * 1024) throw fail(413, 'طلب كبير');
+        const body = await request.json().catch(() => { throw fail(400, 'JSON غير صالح'); });
+        return json(await write(env, storage, id, body, url.searchParams.get('createOnly') === '1', url.searchParams.get('force') === '1'));
+      }
+      if (request.method === 'DELETE') {
+        const row = await find(env, id.key);
+        if (row) {
+          await env.DB.prepare('DELETE FROM subtitles WHERE key = ?').bind(id.key).run();
+          await drop(env, storage, row.path);
+        }
+        return json({ ok: true });
+      }
+      throw fail(405, 'طريقة غير مدعومة');
+    } catch (error) {
+      if (!error.status) console.error(error.stack || error.message);
+      // 503 يشمل بلوغ حدود D1 اليومية: الخادم يكمل دون كاش.
+      return json({ error: error.status ? error.message : 'الكاش غير متاح', ...(error.stage ? { stage: error.stage } : {}) }, error.status || 503);
+    }
+  }
+};

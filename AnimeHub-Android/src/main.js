@@ -1,9 +1,29 @@
 import './style.css';
 import Hls from 'hls.js';
+import { Capacitor, CapacitorHttp } from '@capacitor/core';
+import { createNativeLoader } from './native-hls.js';
+import { discoverSources, isArabicTrack, listEpisodes, seedEpisodeLists } from './anivexa.js';
+import { allRecords, saveRecord, isFresh, serverRecord, publishRecord } from './records.js';
+import { resolveAniListId, searchAniList, preferLocal, browseAniList, fetchAnime } from './anilist.js';
+import { resolveMediaFireUrl } from './mediafire-resolver.js';
+import { rankSources, findUsable } from './source-subtitle.js';
+import { nextCandidate, rankCandidates } from './failover.js';
+import { getServerUrl, setServerUrl, centralTranslation, searchSubDL, requestInfo, sendRequest } from './central.js';
+import { createSubtitleSession, fetchSubtitle } from './subtitles.js';
+import { applySubDL, subdlQuery, waitForProviders } from './subdl-player.js';
+import { getApiKey, setApiKey, translateSubtitle } from './translate.js';
+import { readSubtitle, saveSubtitle, deleteSubtitle } from './cache.js';
+import { resolveStored, centralTrack, isEmbeddedArabic } from './central-subtitle.js';
+import { fetchLibrary } from './library.js';
+import { rotate, watchFullscreen } from './screen.js';
+import { saveProgress, episodeState, readHistory, recentlyWatched } from './watch.js';
 
+// روابط المكتبة من شبكة AniZone، وخوادمها قد تشترط هذا الـReferer.
+const DEFAULT_REFERER = 'https://anizone.to/';
+const DEFAULT_REFERERS = { anizone: DEFAULT_REFERER };
 const LIBRARY_URL = 'https://raw.githubusercontent.com/amineopt78-code/Amine./main/library.json';
 const readSaved = () => { try { const value = JSON.parse(localStorage.getItem('animehub:saved') || '[]'); return new Set(Array.isArray(value) ? value : []); } catch { return new Set(); } };
-const state = { anime: [], filtered: [], saved: readSaved(), query: '', activeAnime: null, hls: null };
+const state = { anime: [], filtered: [], saved: readSaved(), query: '', activeAnime: null, hls: null, subtitleSession: null, discovery: null, listing: null, searchAbort: null, searchTimer: null, external: new Map(Object.values(allRecords()).map(r => [r.anime.id, r.anime])) };
 
 const $ = (s) => document.querySelector(s);
 const escapeHtml = (v='') => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -12,14 +32,16 @@ const episodesOf = a => a.links && typeof a.links === 'object' ? Object.entries(
 
 async function loadLibrary() {
   try {
-    const res = await fetch(`${LIBRARY_URL}?t=${Date.now()}`, { cache: 'no-store' });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    if (!Array.isArray(data)) throw new Error('صيغة library.json غير متوقعة');
+    const { data, offline } = await fetchLibrary(LIBRARY_URL);
+    if (offline) toast('لا يوجد اتصال، نعرض آخر نسخة محفوظة من المكتبة');
     state.anime = data;
     state.filtered = data;
     renderGrid();
+    renderGenres();
+    renderHome();
+    loadRows();
     const featured = data.find(a => a.poster) || data[0];
+    if (featured?.poster) $('#hero').style.setProperty('--hero-art', `url("${encodeURI(posterOf(featured))}")`);
     if (featured) {
       $('#hero-title').textContent = featured.title || 'اكتشف أنميك القادم';
       $('#hero-desc').textContent = featured.story || 'اكتشف عالم الأنمي.';
@@ -31,6 +53,63 @@ async function loadLibrary() {
   }
 }
 
+const findAnime = id => state.anime.find(x => String(x.id) === String(id)) || state.external.get(String(id));
+const genresOf = a => String(a.genres || '').split(/[،,|]/).map(v => v.trim()).filter(Boolean);
+function renderHome() {
+  const recent = recentlyWatched().map(item => ({ ...item, anime: findAnime(item.id) })).filter(item => item.anime);
+  $('#continue').classList.toggle('hidden', !recent.length);
+  $('#continue-list').innerHTML = recent.map(item => `
+    <button class="continue-card" data-id="${escapeHtml(item.id)}" data-episode="${escapeHtml(item.episode)}">
+      ${posterOf(item.anime) ? `<img src="${escapeHtml(posterOf(item.anime))}" loading="lazy" alt="">` : ''}
+      <span>${escapeHtml(item.anime.title || '')}<small>الحلقة ${escapeHtml(item.episode)}</small></span>
+      <i style="width:${Math.round((item.done ? 1 : item.ratio || 0) * 100)}%"></i>
+    </button>`).join('');
+  document.querySelectorAll('.continue-card').forEach(card => card.addEventListener('click', () => {
+    openAnime(card.dataset.id);
+    const a = findAnime(card.dataset.id);
+    if (a) playEpisode(a, card.dataset.episode);
+  }));
+}
+function renderGenres() {
+  const counts = new Map();
+  for (const a of state.anime) for (const g of genresOf(a)) counts.set(g, (counts.get(g) || 0) + 1);
+  const top = [...counts].sort((x, y) => y[1] - x[1]).slice(0, 12).map(([g]) => g);
+  $('#genres').innerHTML = top.length ? ['الكل', ...top].map((g, i) => `<button class="chip${i ? '' : ' active'}" data-genre="${i ? escapeHtml(g) : ''}">${escapeHtml(g)}</button>`).join('') : '';
+  document.querySelectorAll('.chip').forEach(chip => chip.addEventListener('click', () => {
+    cancelRemoteSearch();
+    document.querySelectorAll('.chip').forEach(x => x.classList.toggle('active', x === chip));
+    state.filtered = chip.dataset.genre ? state.anime.filter(a => genresOf(a).includes(chip.dataset.genre)) : state.anime;
+    renderGrid();
+  }));
+}
+// ملصق مفقود: نجرب غلاف AniList، وإلا نعرض البديل بدل أيقونة الصورة المكسورة.
+async function replacePoster(img, a) {
+  const placeholder = () => img.replaceWith(Object.assign(document.createElement('div'), { className: 'poster-placeholder', textContent: 'ANIME' }));
+  try {
+    const cover = (await fetchAnime(await resolveAniListId(a)))?.poster;
+    if (!cover) return placeholder();
+    a.poster = cover;
+    img.addEventListener('error', placeholder, { once: true });
+    img.src = cover;
+  } catch { placeholder(); }
+}
+async function loadRows() {
+  for (const [sort, id] of [['POPULARITY_DESC', 'popular'], ['SCORE_DESC', 'top']]) {
+    try {
+      const list = preferLocal(await browseAniList(sort), state.anime);
+      for (const a of list) if (a.external) state.external.set(a.id, a);
+      $(`#${id}-list`).innerHTML = list.map(a => `
+        <button class="row-card" data-id="${escapeHtml(a.id)}">
+          ${posterOf(a) ? `<img src="${escapeHtml(posterOf(a))}" loading="lazy" alt="">` : '<div class="poster-placeholder">ANIME</div>'}
+          <span dir="auto">${escapeHtml(a.title || '')}</span><small>${escapeHtml(String(a.info || a.year || '').split(' · ').find(part => part.startsWith('★')) || a.year || '')}</small>
+        </button>`).join('');
+      document.querySelectorAll(`#${id}-list .row-card`).forEach(card => card.addEventListener('click', () => openAnime(card.dataset.id)));
+      $(`#${id}`).classList.toggle('hidden', !list.length);
+    } catch {}
+  }
+}
+// صفوف الرئيسية تختفي أثناء البحث وفي "مكتبتي".
+const showHomeRows = show => $('#home-rows').classList.toggle('hidden', !show);
 function renderGrid() {
   const list = state.filtered;
   $('#count').textContent = `${list.length} أنمي`;
@@ -41,64 +120,864 @@ function renderGrid() {
         <span class="card-tag">${escapeHtml(a.year || 'Anime')}</span>
         <span class="save-mark">${state.saved.has(a.id) ? '♥' : '♡'}</span>
       </div>
-      <span class="card-title">${escapeHtml(a.title || 'بدون عنوان')}</span>
+      <span class="card-title" dir="auto">${escapeHtml(a.title || 'بدون عنوان')}</span>
       <span class="card-meta">${escapeHtml(a.status || a.genres || '')}</span>
     </button>`).join('');
+  document.querySelectorAll('.anime-card').forEach(card => { const img = card.querySelector('img'); img?.addEventListener('error', () => replacePoster(img, findAnime(card.dataset.id)), { once: true }); });
   document.querySelectorAll('.anime-card').forEach(card => card.addEventListener('click', () => openAnime(card.dataset.id)));
 }
 
 function openAnime(id) {
-  const a = state.anime.find(x => String(x.id) === String(id));
+  const a = state.anime.find(x => String(x.id) === String(id)) || state.external.get(String(id));
   if (!a) return;
+  destroyPlayer();
+  state.listing?.abort();
   state.activeAnime = a;
-  const eps = episodesOf(a);
+  const local = episodesOf(a).map(([n]) => n);
   $('#modal-body').innerHTML = `
     <div class="detail-layout">
       ${posterOf(a) ? `<img class="detail-poster" src="${escapeHtml(posterOf(a))}" alt="">` : ''}
       <div class="detail-info"><span class="eyebrow">${escapeHtml(a.year || 'Anime')}</span><h2>${escapeHtml(a.title || '')}</h2>
+      <div class="detail-meta">${escapeHtml([a.titleJa, a.external ? a.status : '', a.info].filter(Boolean).join(' · '))}</div>
       <p>${escapeHtml(a.story || 'لا توجد قصة متاحة حالياً.')}</p>
       <div class="detail-meta">${escapeHtml(a.genres || '')}</div>
-      <button id="save-toggle" class="secondary-btn">${state.saved.has(a.id) ? 'إزالة من مكتبتي' : 'أضف إلى مكتبتي'}</button></div>
+      ${a.external ? '<div class="muted">من AniList</div>' : ''}<button id="save-toggle" class="secondary-btn">${state.saved.has(a.id) ? 'إزالة من مكتبتي' : 'أضف إلى مكتبتي'}</button></div>
     </div>
-    <h3 class="episode-heading">الحلقات <small>${eps.length}</small></h3>
-    <div class="episode-list">${eps.length ? eps.map(([n]) => `<button class="episode-btn" data-episode="${escapeHtml(n)}">الحلقة ${escapeHtml(n)} <span>▶</span></button>`).join('') : '<p class="muted">لا توجد روابط حلقات متاحة لهذا العنوان حالياً.</p>'}</div>
-    <div id="player-area"></div>`;
+    <div id="player-area"></div>
+    <h3 class="episode-heading">الحلقات <small id="episode-count"></small></h3>
+    <p id="episode-note" class="muted"></p>
+    <ul id="anime-providers" class="provider-status"></ul>
+    <div class="episode-list"></div>`;
+  if (a.external) saveRecord(a);
   $('#save-toggle').onclick = () => toggleSaved(a.id);
-  document.querySelectorAll('.episode-btn').forEach(btn => btn.addEventListener('click', () => playEpisode(a, btn.dataset.episode)));
+  if ($('#modal').classList.contains('hidden')) history.pushState({ modal: true }, '');
   $('#modal').classList.remove('hidden');
+  if (local.length) renderEpisodes(a, local);
+  else loadProviderEpisodes(a);
+}
+function renderEpisodes(a, numbers) {
+  $('#episode-count').textContent = numbers.length;
+  state.numbers = numbers.map(String);
+  const last = readHistory()[a.id]?.episode;
+  $('.episode-list').innerHTML = numbers.map(n => {
+    const seen = episodeState(a.id, n);
+    return `<button class="episode-btn${seen?.done ? ' watched' : ''}${String(n) === last ? ' last' : ''}" data-episode="${escapeHtml(n)}">الحلقة ${escapeHtml(n)} <span>${seen?.done ? '✓' : '▶'}</span></button>`;
+  }).join('');
+  document.querySelectorAll('.episode-btn').forEach(btn => btn.addEventListener('click', () => playEpisode(a, btn.dataset.episode)));
+}
+async function loadProviderEpisodes(a) {
+  const controller = new AbortController();
+  state.listing = controller;
+  const note = $('#episode-note');
+  const box = $('#anime-providers');
+  const statuses = new Map();
+  const providers = {};
+  const alive = () => !controller.signal.aborted && note.isConnected;
+  const show = (name, text, kind) => {
+    statuses.set(name, `<li class="${kind}"><b>${escapeHtml(name)}</b> ${escapeHtml(text)}</li>`);
+    box.innerHTML = [...statuses.values()].join('');
+  };
+  const numbersOf = map => [...new Set(Object.values(map || {}).flatMap(list => list.map(e => e.number)))].sort((x, y) => x - y);
+  note.textContent = 'جارٍ البحث عن الحلقات لدى المزودات...';
+  try {
+    const anilistId = await resolveAniListId(a, { signal: controller.signal });
+    let record = allRecords()[a.id];
+    if (!isFresh(record)) {
+      const remote = await serverRecord(anilistId, controller.signal);
+      if (remote?.anime && a.external) saveRecord({ ...a, ...remote.anime, id: a.id });
+      if (isFresh(remote)) record = remote;
+    }
+    if (!alive()) return;
+    if (isFresh(record)) {
+      seedEpisodeLists(anilistId, record.providers);
+      for (const [name, list] of Object.entries(record.providers)) show(name, list.length + ' حلقة', 'done');
+      renderEpisodes(a, numbersOf(record.providers));
+      note.textContent = '';
+      if (a.external) saveRecord(a, { providers: record.providers, providersAt: record.providersAt });
+      return;
+    }
+    await listEpisodes(anilistId, {
+      signal: controller.signal,
+      onUpdate: list => { if (alive()) renderEpisodes(a, list); },
+      onProvider: (name, result) => {
+        if (!alive()) return;
+        if (result.list.length) providers[name] = result.list;
+        show(name, result.state === 'done' ? result.list.length + ' حلقة' : result.message || 'غير متوفر', result.state);
+      }
+    });
+    if (!alive()) return;
+    note.textContent = numbersOf(providers).length ? '' : 'لا توجد روابط حلقات متاحة لهذا العنوان حالياً.';
+    if (Object.keys(providers).length) {
+      if (a.external) saveRecord(a, { providers, providersAt: Date.now() });
+      publishRecord(anilistId);
+    }
+  } catch (error) {
+    if (alive()) note.textContent = error.message || 'تعذر جلب الحلقات';
+  }
 }
 function toggleSaved(id) {
   state.saved.has(id) ? state.saved.delete(id) : state.saved.add(id);
   localStorage.setItem('animehub:saved', JSON.stringify([...state.saved]));
+  if ($('.nav-item[data-tab="saved"]').classList.contains('active') && !state.saved.has(id)) state.filtered = state.filtered.filter(a => a.id !== id);
   renderGrid();
   if (state.activeAnime?.id === id) $('#save-toggle').textContent = state.saved.has(id) ? 'إزالة من مكتبتي' : 'أضف إلى مكتبتي';
   toast(state.saved.has(id) ? 'أضيف إلى مكتبتك' : 'أزيل من مكتبتك');
 }
 function playEpisode(a, number) {
-  const url = a.links?.[number];
-  if (!url) return;
+  const url = a.links?.[number] || '';
   destroyPlayer();
-  $('#player-area').innerHTML = `<div class="player-wrap"><video id="video" controls playsinline autoplay></video><p class="muted">الحلقة ${escapeHtml(number)}</p></div>`;
+  $('#player-area').innerHTML = `
+    <div class="player-wrap">
+      <div class="video-stage">
+        <video id="video" controls controlslist="nofullscreen" playsinline autoplay></video>
+        <button id="stage-full" class="stage-full" aria-label="ملء الشاشة">⛶</button>
+        <button id="stage-rotate" class="stage-full stage-rotate" aria-label="تدوير الشاشة">⟳</button>
+      </div>
+      <div id="video-error" class="video-error hidden" role="alert"><span></span><button id="video-retry" class="secondary-btn">إعادة المحاولة</button></div>
+      <div class="player-bar" dir="ltr">
+        <button id="seek-back" aria-label="رجوع 10 ثوان">−10</button>
+        <button id="seek-forward" aria-label="تقديم 10 ثوان">+10</button>
+        <button id="skip-intro">تخطي المقدمة</button>
+        <select id="speed-select" aria-label="سرعة التشغيل">${[0.75, 1, 1.25, 1.5, 2].map(v => `<option value="${v}"${v === 1 ? ' selected' : ''}>${v}×</option>`).join('')}</select>
+      </div>
+      <div class="subtitle-controls">
+        <label class="subtitle-toggle"><input id="subtitle-enabled" type="checkbox" checked> الترجمة</label>
+        <select id="subtitle-select" disabled><option value="">جارٍ البحث عن ترجمة عربية...</option></select>
+        <span id="subtitle-status" role="status">يتم البحث عن الترجمات المتاحة...</span>
+      </div>
+      <details class="ai-settings">
+        <summary>ضبط توقيت الترجمة</summary>
+        <div class="subtitle-controls">
+          <button id="sub-earlier" class="secondary-btn">تقديم الترجمة</button>
+          <span id="sub-offset"></span>
+          <button id="sub-later" class="secondary-btn">تأخير الترجمة</button>
+        </div>
+      </details>
+      <div id="request-box" class="subtitle-controls hidden">
+        <button id="request-btn" class="secondary-btn">طلب ترجمة</button>
+        <span id="request-status"></span>
+      </div>
+      <details class="ai-settings" id="ai-panel">
+        <summary>الترجمة الآلية (Gemini)</summary>
+        <div class="subtitle-controls">
+          <input id="api-key" type="password" autocomplete="off" placeholder="${getApiKey() ? 'المفتاح محفوظ ✓' : 'الصق مفتاح Gemini API'}">
+          <button id="api-key-save" class="secondary-btn">حفظ</button>
+          <button id="translate-now" class="secondary-btn" disabled>ترجم الآن</button>
+          <span>يُحفظ المفتاح على هاتفك فقط. ترسل نصوص الترجمة إلى Google.</span>
+          <input id="server-url" type="url" dir="ltr" value="${escapeHtml(getServerUrl())}" aria-label="عنوان خادم الترجمة">
+          <button id="server-save" class="secondary-btn">حفظ عنوان الخادم</button>
+        </div>
+      </details>
+      <div class="subtitle-controls">
+        <select id="source-select">${url ? '<option value="">رابط المكتبة</option>' : '<option value="">اختيار تلقائي</option>'}</select>
+        <select id="quality-select" aria-label="الجودة" disabled><option value="-1">الجودة: ثابتة</option></select>
+        <button id="discover-retry" class="secondary-btn hidden">إعادة البحث</button>
+      </div>
+      <ul id="provider-status" class="provider-status"></ul>
+      <ul id="witcher-status" class="provider-status"></ul>
+      <div class="episode-nav"><button id="prev-episode" class="secondary-btn">الحلقة السابقة</button><strong>الحلقة ${escapeHtml(number)}</strong><button id="next-episode" class="secondary-btn">الحلقة التالية</button></div>
+    </div>`;
   const video = $('#video');
-  if (url.includes('.m3u8')) {
-    if (video.canPlayType('application/vnd.apple.mpegurl')) { video.src = url; }
-    else if (Hls.isSupported()) { state.hls = new Hls(); state.hls.loadSource(url); state.hls.attachMedia(video); }
-    else { toast('هذا الجهاز لا يدعم تشغيل مصدر الفيديو.'); }
-  } else { video.src = url; }
-  video.play().catch(() => {});
-}
-function destroyPlayer() { if (state.hls) { state.hls.destroy(); state.hls = null; } }
-function toast(msg) { const el=$('#toast'); el.textContent=msg; el.classList.remove('hidden'); setTimeout(()=>el.classList.add('hidden'),2200); }
+  const stage = video.parentElement;
+  const numbers = state.numbers || [];
+  const seek = seconds => { video.currentTime = Math.max(0, Math.min(video.duration || Infinity, video.currentTime + seconds)); };
+  $('#seek-back').onclick = () => seek(-10);
+  $('#seek-forward').onclick = () => seek(10);
+  $('#skip-intro').onclick = () => seek(85);
+  const speed = $('#speed-select');
+  speed.onchange = () => { video.playbackRate = video.defaultPlaybackRate = Number(speed.value); };
+  const at = numbers.indexOf(String(number));
+  for (const [id, step] of [['#prev-episode', -1], ['#next-episode', 1]]) {
+    const target = at < 0 ? undefined : numbers[at + step];
+    $(id).disabled = target === undefined;
+    $(id).onclick = () => playEpisode(a, target);
+  }
+  const resume = episodeState(a.id, number)?.time || 0;
+  saveProgress(a.id, number, resume);
+  document.querySelectorAll('.episode-btn').forEach(btn => btn.classList.toggle('last', btn.dataset.episode === String(number)));
+  video.addEventListener('loadedmetadata', () => { if (resume > 10 && video.currentTime < 1) video.currentTime = resume; }, { once: true });
+  let savedAt = 0;
+  const remember = () => { if (video.currentTime > 0) saveProgress(a.id, number, video.currentTime, video.duration || 0); };
+  video.addEventListener('timeupdate', () => { if (Date.now() - savedAt > 5000) { savedAt = Date.now(); remember(); } });
+  video.addEventListener('pause', remember);
+  video.addEventListener('ended', () => { remember(); if ($('#video') === video && at >= 0 && numbers[at + 1] !== undefined) playEpisode(a, numbers[at + 1]); });
+  state.remember = remember;
+  $('#player-area').scrollIntoView({ block: 'start' });
+  const select = $('#subtitle-select');
+  const sourceSelect = $('#source-select');
+  const enabled = $('#subtitle-enabled');
+  const status = $('#subtitle-status');
+  const errorBox = $('#video-error');
+  const retry = $('#discover-retry');
+  const session = createSubtitleSession(video);
+  state.subtitleSession = session;
+  state.stopPlayer = () => clearTimeout(watchdog);
+  const tracks = [];
+  const streams = [];
+  let currentUrl = url;
+  let currentCandidateUrl = '';
+  let candidateGeneration = 0;
+  let anilistId = 0;
+  const failedSources = new Set();
+  const preferenceKey = 'animehub:source:' + a.id;
+  let preferred = '';
+  try { preferred = localStorage.getItem(preferenceKey) || ''; } catch {}
+  let watchdog = 0;
+  let userPicked = false;
+  let arabicLoaded = false;
+  let arabicAttempt = null;
+  let subdlMessage = '';
+  let embedded = false;
+  let notifyArabic = () => {};
+  let searched = false;
 
-$('#modal-close').onclick = () => { destroyPlayer(); $('#modal').classList.add('hidden'); $('#modal-body').innerHTML=''; };
+  const alive = () => $('#video') === video;
+  const cacheKey = `${a.id}:${number}`;
+  const translateButton = $('#translate-now');
+  let translating = false;
+
+  function addTrack(track, label) {
+    const index = tracks.push(track) - 1;
+    select.add(new Option(label, String(index)));
+    select.disabled = false;
+    return index;
+  }
+
+  async function translate() {
+    const sources = rankSources(tracks);
+    if (translating || !sources.length) return;
+    if (!getApiKey()) {
+      status.textContent = (subdlMessage ? 'SubDL: ' + subdlMessage + '. ' : '') + 'لا توجد ترجمة عربية. اطلبها، أو أضف مفتاح Gemini لترجمتها آلياً.';
+      $('#ai-panel').open = true;
+      return;
+    }
+    translating = true;
+    translateButton.disabled = true;
+    const signal = state.discovery.signal;
+    try {
+      status.textContent = 'جارٍ تنزيل الترجمة للترجمة الآلية...';
+      const source = await findUsable(sources, fetchSubtitle);
+      if (signal.aborted) return;
+      if (!source.track) throw new Error('تعذر استخراج ترجمة صالحة: ' + source.failures.join(' | '));
+      const partKey = cacheKey + ':part';
+      const result = await translateSubtitle(source.content, {
+        partial: await readSubtitle(partKey) || {},
+        onBatch: done => saveSubtitle(partKey, done).catch(() => {}),
+        apiKey: getApiKey(), title: a.title, signal,
+        onProgress: percent => { if (alive()) status.textContent = `جارٍ الترجمة إلى العربية... ${percent}%`; }
+      });
+      const track = { ...result, label: 'العربية (ترجمة آلية)', language: 'ar', provider: source.track.provider, machine: true };
+      let saved = true;
+      await saveSubtitle(cacheKey, track).catch(() => { saved = false; });
+      if (!alive() || signal.aborted) return;
+      userPicked = true;
+      select.value = String(addTrack(track, '★ ' + track.label));
+      await useTrack(track);
+      toast(saved ? 'تم حفظ الترجمة على الهاتف' : 'تعذر حفظ الترجمة على الهاتف');
+    } catch (error) {
+      if (alive() && !signal.aborted) status.textContent = error.message || 'فشلت الترجمة الآلية';
+    } finally {
+      translating = false;
+      translateButton.disabled = false;
+    }
+  }
+  translateButton.addEventListener('click', translate);
+  $('#api-key-save').addEventListener('click', () => {
+    const input = $('#api-key');
+    setApiKey(input.value.trim());
+    input.placeholder = getApiKey() ? 'المفتاح محفوظ ✓' : 'الصق مفتاح Gemini API';
+    input.value = '';
+    toast(getApiKey() ? 'تم حفظ المفتاح' : 'تم مسح المفتاح');
+    if (getApiKey() && !tracks.some(isArabicTrack)) translate();
+  });
+
+  const candidates = () => [
+    ...(url ? [{ key: 'library', url, referer: DEFAULT_REFERER, provider: 'library', type: url.includes('.m3u8') ? 'hls' : 'mp4' }] : []),
+    ...streams.map(x => ({ key: x.server ? `animehub:${x.server}:${x.quality || ''}` : x.provider, url: x.url, originalUrl: x.originalUrl || x.url, quality: x.quality || '', referer: x.referer || DEFAULT_REFERERS[x.provider] || '', provider: x.provider, server: x.server, type: x.type }))
+  ];
+
+  // اعرض السيرفرات بنفس أولوية التشغيل، مع إبقاء قيمة الخيار مرتبطة بالرابط لا بترتيب وصول الشبكة.
+  function renderSourceOptions() {
+    const selectedUrl = currentCandidateUrl || (sourceSelect.value === '' ? '' : streams[Number(sourceSelect.value)]?.url || '');
+    const ranked = rankCandidates(streams.map((stream, originalIndex) => ({
+      ...stream, key: stream.provider, originalIndex
+    })), preferred);
+    const ordered = ranked.map(candidate => streams[candidate.originalIndex]);
+    streams.splice(0, streams.length, ...ordered);
+    sourceSelect.length = 1;
+    sourceSelect.options[0].textContent = url ? 'رابط المكتبة / اختيار تلقائي' : 'اختيار تلقائي';
+    streams.forEach((stream, index) => {
+      sourceSelect.add(new Option(`${stream.server || stream.provider}${stream.quality ? ' · ' + stream.quality : ''}`, String(index)));
+    });
+    const selectedIndex = streams.findIndex(stream => stream.url === selectedUrl);
+    sourceSelect.value = selectedIndex >= 0 ? String(selectedIndex) : '';
+  }
+
+  // طلب صفحة MediaFire من الجهاز نفسه (احتياط إن تعذر الحل من Cloudflare).
+  async function requestMediaFirePage(pageUrl, { timeoutMs }) {
+    if (Capacitor.isNativePlatform()) {
+      const response = await CapacitorHttp.get({ url: pageUrl, responseType: 'text', connectTimeout: timeoutMs, readTimeout: timeoutMs });
+      return { status: response.status, data: response.data, url: response.url || pageUrl, headers: response.headers };
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetch(pageUrl, { redirect: 'follow', signal: controller.signal });
+      return { status: response.status, data: await response.text(), url: response.url || pageUrl, headers: response.headers };
+    } finally { clearTimeout(timer); }
+  }
+
+  // سيرفرات PD/MF/MF2 القادمة من الكاش السحابي فقط (provider = animehub). بقية مصادر Anivexa لا تمر من هنا.
+  const isCloudServer = candidate => candidate.provider === 'animehub' && ['PD', 'MF', 'MF2'].includes(String(candidate.server || '').toUpperCase());
+  const pixeldrainDirect = value => {
+    try {
+      const u = new URL(value);
+      const id = u.pathname.match(/^\/(?:u|api\/file)\/([A-Za-z0-9_-]+)\/?$/)?.[1];
+      return id && /(^|\.)pixeldrain\.(com|net|dev)$/i.test(u.hostname) ? `${u.origin}/api/file/${id}` : '';
+    } catch { return ''; }
+  };
+  // مؤقتاً: أوقف التبديل التلقائي لسيرفرات PD/MF/MF2 أثناء تشخيص انقطاع الفيديو.
+  // يمكن إعادته دون بناء جديد عبر localStorage.setItem('animehub:auto-failover', '1').
+  const autoFailover = () => { try { return localStorage.getItem('animehub:auto-failover') === '1'; } catch { return false; } };
+  const holdCloud = () => Boolean(currentCandidate && isCloudServer(currentCandidate) && !autoFailover());
+  const deviceTried = new Set();
+  let currentCandidate = null;
+  let currentMode = '';
+
+  // سبب فشل الوسيط (المرحلة والرسالة) من استجابته نفسها: <video> لا يعطي سوى رقم خطأ.
+  async function probeWorker(href) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const response = await fetch(href, { signal: controller.signal });
+      if (response.ok) return '';
+      const data = await response.json().catch(() => ({}));
+      return `${data.stage ? data.stage + ': ' : ''}${data.error || 'HTTP ' + response.status}`;
+    } catch (error) { return error.name === 'AbortError' ? '' : 'تعذر الوصول إلى Cloudflare Worker'; }
+    finally { clearTimeout(timer); controller.abort(); }
+  }
+
+  async function playCandidate(candidate, resumeAt = 0, mode = 'worker') {
+    const generation = ++candidateGeneration;
+    const index = streams.findIndex(x => x.url === candidate.url);
+    sourceSelect.value = candidate.key === 'library' || index < 0 ? '' : String(index);
+    currentCandidateUrl = candidate.url;
+    currentCandidate = candidate;
+    currentMode = mode;
+    const serverType = String(candidate.server || '').toUpperCase();
+    if (isCloudServer(candidate)) {
+      try {
+        if (mode === 'device') {
+          // احتياط: PD رابط الملف المباشر، وMF/MF2 يحلها معالج MediaFire على الجهاز.
+          const direct = serverType === 'PD' ? pixeldrainDirect(candidate.originalUrl || candidate.url)
+            : await resolveMediaFireUrl(candidate.originalUrl || candidate.url, { request: requestMediaFirePage });
+          if (!direct) throw new Error('رابط غير صالح');
+          if (!alive() || generation !== candidateGeneration) return;
+          playSource(direct, resumeAt, '');
+          return;
+        }
+        const workerUrl = String(import.meta.env?.VITE_CACHE_WORKER_URL || '').replace(/\/+$/, '');
+        if (!workerUrl) throw new Error('عنوان Cloudflare Worker غير مضبوط في إعدادات بناء التطبيق');
+        const playback = new URL(workerUrl + '/v1/episode-servers/stream');
+        playback.searchParams.set('animeId', String(anilistId));
+        playback.searchParams.set('episode', String(Number(number)));
+        playback.searchParams.set('serverType', serverType);
+        playback.searchParams.set('quality', candidate.quality || '');
+        if (!alive() || generation !== candidateGeneration) return;
+        playSource(playback.href, resumeAt, '');
+      } catch (error) {
+        if (!alive() || generation !== candidateGeneration) return;
+        fail('تعذر تجهيز سيرفر ' + serverType + ': ' + (error.message || 'خطأ غير معروف'));
+      }
+      return;
+    }
+    if (alive() && generation === candidateGeneration) playSource(candidate.url, resumeAt, candidate.referer);
+  }
+
+  async function fail(message) {
+    clearTimeout(watchdog);
+    if (!alive()) return;
+    if (holdCloud()) {
+      errorBox.querySelector('span').textContent = message;
+      errorBox.classList.remove('hidden');
+      return;
+    }
+    // فشل البث عبر Cloudflare: نسجل السبب الفعلي ثم نجرب التشغيل من الجهاز مرة واحدة قبل مصدر آخر.
+    const failing = currentCandidate;
+    if (failing && isCloudServer(failing) && currentMode === 'worker' && !deviceTried.has(failing.url)) {
+      deviceTried.add(failing.url);
+      const generation = candidateGeneration;
+      const reason = currentUrl.includes('/v1/episode-servers/stream') ? await probeWorker(currentUrl) : '';
+      if (!alive() || generation !== candidateGeneration) return;
+      if (reason) message = `${failing.server}: ${reason}`;
+      toast(reason ? 'تعذر البث عبر Cloudflare، نجرب التشغيل المباشر' : 'نجرب التشغيل المباشر');
+      playCandidate(failing, video.currentTime, 'device');
+      return;
+    }
+    if (currentUrl) failedSources.add(currentUrl);
+    if (currentCandidateUrl) failedSources.add(currentCandidateUrl);
+    const next = nextCandidate(candidates(), failedSources, preferred);
+    if (next) {
+      toast('المصدر لا يعمل، ننتقل إلى ' + (next.key === 'library' ? 'رابط المكتبة' : next.provider));
+      playCandidate(next, video.currentTime);
+      return;
+    }
+    currentUrl = '';
+    if (!searched) { discover(true); return; }
+    errorBox.querySelector('span').textContent = message;
+    errorBox.classList.remove('hidden');
+  }
+
+  let currentReferer = DEFAULT_REFERER;
+
+  // الجودات المتاحة في البث. نحفظ الارتفاع المختار ونطبقه على أقرب جودة في كل حلقة.
+  const qualitySelect = $('#quality-select');
+  function showQualities(levels) {
+    qualitySelect.length = 1;
+    const usable = levels.map((level, index) => ({ index, height: level.height || 0, bitrate: level.bitrate || 0 })).sort((x, y) => y.height - x.height || y.bitrate - x.bitrate);
+    qualitySelect.disabled = usable.length < 2;
+    qualitySelect.options[0].textContent = usable.length < 2 ? 'الجودة: ثابتة' : 'الجودة: تلقائي';
+    if (usable.length < 2) return;
+    for (const level of usable) qualitySelect.add(new Option(level.height ? level.height + 'p' : Math.round(level.bitrate / 1000) + ' kbps', String(level.index)));
+    let wanted = 0;
+    try { wanted = Number(localStorage.getItem('animehub:quality')) || 0; } catch {}
+    if (!wanted) return;
+    const best = usable.reduce((a, b) => Math.abs(b.height - wanted) < Math.abs(a.height - wanted) ? b : a);
+    qualitySelect.value = String(best.index);
+    state.hls.nextLevel = best.index;
+  }
+  qualitySelect.addEventListener('change', () => {
+    if (!state.hls) return;
+    const index = Number(qualitySelect.value);
+    state.hls.nextLevel = index;
+    try { localStorage.setItem('animehub:quality', String(index < 0 ? 0 : state.hls.levels[index].height)); } catch {}
+  });
+
+  function playSource(source, resumeAt = 0, referer = currentReferer) {
+    currentUrl = source;
+    currentReferer = referer;
+    errorBox.classList.add('hidden');
+    if (state.hls) { state.hls.destroy(); state.hls = null; }
+    showQualities([]);
+    if (resumeAt > 0) video.addEventListener('loadedmetadata', () => { video.currentTime = resumeAt; }, { once: true });
+    if (source.includes('.m3u8') && Hls.isSupported()) {
+      // مخزن مسبق أكبر حتى لا يتقطع العرض على الشبكات المتذبذبة.
+      const hls = new Hls({ maxBufferLength: 60, ...(Capacitor.isNativePlatform() ? { loader: createNativeLoader(CapacitorHttp, referer) } : {}) });
+      let networkRetries = 0;
+      let mediaRecovered = false;
+      hls.on(Hls.Events.ERROR, (_, data) => {
+        if (!data.fatal) return;
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && data.details !== 'manifestLoadError' && networkRetries++ < 2) hls.startLoad();
+        else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !mediaRecovered) { mediaRecovered = true; hls.recoverMediaError(); }
+        else fail(`تعذر تشغيل هذا المصدر (${data.details}${data.response?.code ? ' · HTTP ' + data.response.code : ''}). اختر مصدراً آخر.`);
+      });
+      hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, (_, data) => {
+        const found = data.subtitleTracks.findIndex(isEmbeddedArabic);
+        if (found < 0 || userPicked || !alive()) return;
+        embedded = arabicLoaded = true;
+        session.dispose();
+        hls.subtitleTrack = found;
+        hls.subtitleDisplay = enabled.checked;
+        select.value = '';
+        status.textContent = 'الترجمة: العربية المضمنة في الفيديو';
+      });
+      hls.on(Hls.Events.MANIFEST_PARSED, () => showQualities(hls.levels));
+      hls.loadSource(source);
+      hls.attachMedia(video);
+      state.hls = hls;
+    } else {
+      video.src = source;
+    }
+    video.play().catch(() => {});
+    clearTimeout(watchdog);
+    watchdog = setTimeout(() => { if (alive() && video.readyState < 1 && !holdCloud()) fail('المصدر لم يستجب. اختر مصدراً آخر.'); }, 25000);
+  }
+
+  video.addEventListener('error', () => { if (alive() && !state.hls) fail(`تعذر تشغيل هذا المصدر (video ${video.error?.code || '?'}). اختر مصدراً آخر.`); });
+  $('#video-retry').addEventListener('click', () => {
+    failedSources.clear();
+    const next = nextCandidate(candidates(), failedSources, preferred);
+    if (next) playCandidate(next, video.currentTime);
+  });
+  $('#stage-full').addEventListener('click', () => {
+    // نكبّر الحاوية لا الفيديو حتى تبقى ترجمة ASS ظاهرة.
+    if (document.fullscreenElement) document.exitFullscreen();
+    else stage.requestFullscreen?.().catch(() => toast('تعذر ملء الشاشة'));
+  });
+  $('#stage-rotate').addEventListener('click', () => {
+    // خارج ملء الشاشة: ندخله (بالعرض). داخله: نبدّل بين العرض والطول.
+    if (document.fullscreenElement) rotate();
+    else stage.requestFullscreen?.().catch(() => toast('تعذر ملء الشاشة'));
+  });
+  enabled.addEventListener('change', () => {
+    session.setEnabled(enabled.checked);
+    if (embedded && state.hls) state.hls.subtitleDisplay = enabled.checked;
+  });
+
+  // ضبط التوقيت يُحفظ لكل حلقة على الهاتف.
+  const offsetKey = 'animehub:sub-offset:' + cacheKey;
+  let offset = 0;
+  try { offset = Number(localStorage.getItem(offsetKey)) || 0; } catch {}
+  function applyOffset(value) {
+    offset = Math.round(value * 2) / 2;
+    session.setOffset(offset);
+    $('#sub-offset').textContent = offset ? `${offset > 0 ? 'متأخرة' : 'متقدمة'} ${Math.abs(offset)} ث` : 'التوقيت الأصلي';
+    try { localStorage.setItem(offsetKey, String(offset)); } catch {}
+  }
+  applyOffset(offset);
+  $('#sub-earlier').addEventListener('click', () => applyOffset(offset - 0.5));
+  $('#sub-later').addEventListener('click', () => applyOffset(offset + 0.5));
+
+  async function useTrack(track) {
+    status.textContent = 'جارٍ تحميل ' + track.label + '...';
+    if (embedded && state.hls) { embedded = false; state.hls.subtitleTrack = -1; }
+    if (!await session.load(track)) return false;
+    session.setEnabled(enabled.checked);
+    status.textContent = `الترجمة: ${track.label} · ${track.provider} (قد يختلف التوقيت بين المصادر)`;
+    return true;
+  }
+
+  select.addEventListener('change', async () => {
+    userPicked = true;
+    if (select.value === '') {
+      session.dispose();
+      status.textContent = 'الترجمة متوقفة';
+      return;
+    }
+    try {
+      const track = tracks[Number(select.value)];
+      // اختيارك اليدوي لترجمة عربية يصبح هو المحفوظ لهذه الحلقة.
+      if (await useTrack(track) && isArabicTrack(track)) fetchSubtitle(track)
+        .then(content => saveSubtitle(cacheKey, { ...track, url: undefined, content }))
+        .catch(() => {});
+    } catch (error) {
+      status.textContent = error.message || 'تعذر تشغيل الترجمة';
+      toast('تعذر تحميل ملف الترجمة');
+    }
+  });
+
+  sourceSelect.addEventListener('change', () => {
+    const stream = sourceSelect.value === '' ? null : streams[Number(sourceSelect.value)];
+    preferred = stream ? (stream.server ? `animehub:${stream.server}:${stream.quality || ''}` : stream.provider) : url ? 'library' : '';
+    try { localStorage.setItem(preferenceKey, preferred); } catch {}
+    failedSources.clear();
+    deviceTried.clear();
+    const chosen = stream ? candidates().find(c => c.url === stream.url) : nextCandidate(candidates(), failedSources, preferred);
+    if (chosen) playCandidate(chosen, video.currentTime);
+  });
+
+  async function tryArabic() {
+    if (arabicLoaded || userPicked) return;
+    arabicLoaded = true;
+    for (let index = 0; index < tracks.length && !userPicked && alive(); index += 1) {
+      if (!isArabicTrack(tracks[index])) continue;
+      select.value = String(index);
+      try {
+        await useTrack(tracks[index]);
+        const track = tracks[index];
+        fetchSubtitle(track).then(content => saveSubtitle(cacheKey, { ...track, url: undefined, content, label: 'العربية', language: 'ar' })).catch(() => {});
+        return;
+      }
+      catch (error) { status.textContent = error.message; }
+    }
+    arabicLoaded = false;
+  }
+
+  function showResult(result, results) {
+    if (!alive()) return;
+    $('#provider-status').innerHTML = results.map(r =>
+      `<li class="${r.state}"><b>${escapeHtml(r.provider)}</b> ${escapeHtml(r.message || (r.state === 'loading' ? 'جارٍ الفحص...' : ''))}</li>`).join('');
+    if (result.state !== 'done') return;
+    for (const stream of result.streams) {
+      if (!streams.some(existing => existing.url === stream.url)) streams.push(stream);
+    }
+    renderSourceOptions();
+    // لا يوجد مصدر يعمل حالياً: نبدأ بأول مصدر وصل.
+    if (!currentUrl && result.streams.length) {
+      const next = nextCandidate(candidates(), failedSources, preferred);
+      if (next) { errorBox.classList.add('hidden'); playCandidate(next); }
+    }
+    if (result.tracks.length) {
+      if (!tracks.length) select.options[0].textContent = 'بدون ترجمة';
+      translateButton.disabled = translating;
+      for (const track of result.tracks) {
+        const index = tracks.push(track) - 1;
+        const option = new Option(`${isArabicTrack(track) ? '★ ' : ''}${track.label} (${track.provider})`, String(index));
+        select.add(option);
+      }
+      select.disabled = false;
+      // لا ننتظر هنا، لكن نحتفظ بالوعد حتى ينتهي قبل قرار البحث في SubDL.
+      if (!arabicLoaded) arabicAttempt = tryArabic();
+      if (result.tracks.some(isArabicTrack)) notifyArabic();
+    }
+  }
+
+  async function discover(forceSearch = false) {
+    state.discovery?.abort();
+    const controller = new AbortController();
+    state.discovery = controller;
+    retry.classList.add('hidden');
+    tracks.length = 0;
+    streams.length = 0;
+    userPicked = false;
+    arabicLoaded = false;
+    arabicAttempt = null;
+    subdlMessage = '';
+    embedded = false;
+    session.dispose();
+    select.innerHTML = '<option value="">جارٍ البحث...</option>';
+    select.disabled = true;
+    sourceSelect.length = 1;
+    $('#provider-status').innerHTML = '';
+    translateButton.disabled = true;
+    $('#request-box').classList.add('hidden');
+    try {
+      try { anilistId = await resolveAniListId(a, { signal: controller.signal }); } catch {}
+      if (!alive() || controller.signal.aborted) return;
+      const reportWitcherStatus = message => {
+        const list = $('#witcher-status');
+        const item = document.createElement('li');
+        item.className = 'error';
+        const name = document.createElement('b');
+        name.textContent = 'سيرفرات الحلقة';
+        item.append(name, document.createTextNode(' ' + message));
+        list.appendChild(item);
+      };
+      const cacheWorkerUrl = String(import.meta.env?.VITE_CACHE_WORKER_URL || '').replace(/\/+$/, '');
+      if (anilistId && cacheWorkerUrl) {
+        const witcherTitles = [...new Set([a.title, a.titleJa, ...(Array.isArray(a.names) ? a.names : []), ...String(a.keywords || '').split(/[،,|;]/)]
+          .map(value => String(value || '').trim()).filter(Boolean))].slice(0, 8);
+        const witcherQuery = '?titles=' + encodeURIComponent(JSON.stringify(witcherTitles));
+        fetch(cacheWorkerUrl + '/v1/episode-servers/' + anilistId + '/' + encodeURIComponent(number) + witcherQuery, { signal: controller.signal })
+          .then(async response => {
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.error || 'تعذر جلب سيرفرات الحلقة');
+            return data;
+          })
+          .then(data => {
+            if (!alive() || controller.signal.aborted) return;
+            for (const item of data.items || []) {
+              const server = String(item.serverType || '').toUpperCase();
+              if (!['PD','MF','MF2'].includes(server)) continue;
+              const originalUrl = item.originalUrl;
+              const url = server === 'PD' ? (item.resolvedUrl || originalUrl) : originalUrl;
+              if (!url || streams.some(existing => existing.server === server && existing.quality === (item.quality || '') && existing.originalUrl === originalUrl)) continue;
+              streams.push({ url, originalUrl, quality: item.quality || '', type: server === 'PD' ? 'mp4' : 'mediafire', server, provider: 'animehub' });
+            }
+            renderSourceOptions();
+            if (!currentUrl) {
+              const next = nextCandidate(candidates(), failedSources, preferred);
+              if (next) playCandidate(next);
+            }
+            if (data.sourceUnavailable) reportWitcherStatus(data.error || 'تعذر الوصول إلى خدمة السيرفرات السحابية.');
+            else if (!(data.items || []).length) reportWitcherStatus('لم تُعثر روابط PD أو MF أو MF2 لهذه الحلقة.');
+          })
+          .catch(error => {
+            if (!alive() || controller.signal.aborted) return;
+            reportWitcherStatus(error.message || 'تعذر الاتصال بخادم AnimeHub.');
+          });
+      } else if (!anilistId) {
+        reportWitcherStatus('تعذر تحديد معرّف AniList لهذا الأنمي.');
+      } else {
+        reportWitcherStatus('عنوان Cloudflare Worker غير مضبوط في إعدادات بناء التطبيق.');
+      }
+      // الكاش ثم المكتبة المركزية. أي فشل هنا لا يمنع المزودات ثم SubDL ثم Gemini.
+      const stored = await resolveStored({
+        readCache: () => readSubtitle(cacheKey),
+        writeCache: track => saveSubtitle(cacheKey, track),
+        dropCache: () => deleteSubtitle(cacheKey),
+        lookup: async have => {
+          if (!anilistId) return { status: 'offline' };
+          // ترجمة محفوظة من SubDL أو Gemini: نسأل المكتبة مرة في اليوم على الأكثر.
+          if (!have && await readSubtitle(cacheKey)) {
+            const checkKey = 'animehub:checked:' + cacheKey;
+            if (Date.now() - Number(localStorage.getItem(checkKey) || 0) < 86400000) return { status: 'offline' };
+            localStorage.setItem(checkKey, String(Date.now()));
+          }
+          const result = await centralTranslation(anilistId, number, controller.signal, have);
+          return result.status === 'found' ? { status: 'found', track: centralTrack(result.data) } : result;
+        }
+      });
+      if (!alive() || controller.signal.aborted) return;
+      if (stored.track && !embedded && !userPicked) {
+        select.innerHTML = '<option value="">بدون ترجمة</option>';
+        arabicLoaded = true;
+        select.value = String(addTrack(stored.track, '★ ' + stored.track.label + (stored.from === 'cache' ? ' · محفوظة' : ' · من المكتبة')));
+        try { await useTrack(stored.track); }
+        catch (error) {
+          arabicLoaded = false;
+          tracks.length = 0;
+          select.length = 1;
+          select.value = '';
+          await deleteSubtitle(cacheKey).catch(() => {});
+          status.textContent = error.message || 'تعذر تشغيل الترجمة المحفوظة';
+        }
+      }
+      if (!alive() || controller.signal.aborted) return;
+      // الترجمة موجودة والفيديو من المكتبة: لا حاجة لأي بحث. زر السيرفرات يبحث عند الطلب.
+      if (arabicLoaded && url && !forceSearch) {
+        retry.textContent = 'بحث عن سيرفرات أخرى';
+        retry.classList.remove('hidden');
+        return;
+      }
+      searched = true;
+      // المزودات أولاً: ننتظر انتهاءها أو وصول ترجمة عربية. السقف 30 ثانية حتى لا يعلق SubDL على مزود بطيء.
+      const arabicArrived = new Promise(resolve => { notifyArabic = resolve; });
+      const providers = discoverSources(a, number, {
+        signal: controller.signal,
+        onStatus: message => { if (alive() && !arabicLoaded && !translating) status.textContent = message; },
+        onUpdate: showResult
+      }).then(() => null, error => error);
+      await waitForProviders(Promise.race([providers, arabicArrived]), 30000);
+      await arabicAttempt;
+      if (!alive() || controller.signal.aborted) return;
+      if (!arabicLoaded && !userPicked) {
+        status.textContent = 'جارٍ البحث عن ترجمة عربية في SubDL...';
+        const outcome = await applySubDL({
+          // معرف AniList يتيح للخادم البحث في الكاش المركزي وحفظ النتيجة للجميع.
+          query: { ...subdlQuery(a, number), ...(anilistId ? { anilistId } : {}) },
+          search: query => searchSubDL(query, controller.signal),
+          cancelled: () => !alive() || controller.signal.aborted,
+          canSelect: () => !arabicLoaded && !userPicked,
+          add: (track, select_) => {
+            select.options[0].textContent = 'بدون ترجمة';
+            const index = addTrack(track, '★ العربية · SubDL');
+            if (select_) { arabicLoaded = true; select.value = String(index); }
+          },
+          use: useTrack,
+          save: track => saveSubtitle(cacheKey, track)
+        });
+        subdlMessage = outcome.message;
+      }
+      const discoveryError = await providers;
+      await arabicAttempt;
+      if (!alive() || controller.signal.aborted) return;
+      if (discoveryError && !embedded && !tracks.some(isArabicTrack)) {
+        throw new Error([discoveryError.message, subdlMessage && 'SubDL: ' + subdlMessage].filter(Boolean).join(' · '));
+      }
+      if (!embedded && !tracks.some(isArabicTrack)) {
+        select.options[0].textContent = tracks.length ? 'بدون ترجمة' : 'لا توجد ترجمة';
+        status.textContent = (subdlMessage ? 'SubDL: ' + subdlMessage + '. ' : '')
+          + (tracks.length ? 'يمكنك اختيار ترجمة أخرى.' : 'لم نعثر على ملفات ترجمة لهذه الحلقة.');
+        retry.classList.remove('hidden');
+        showRequest(controller.signal);
+        if (tracks.length) await translate();
+      }
+    } catch (error) {
+      if (!alive() || controller.signal.aborted) return;
+      status.textContent = error.message || 'تعذر الاتصال بخدمة الترجمات';
+      select.options[0].textContent = 'لا توجد ترجمة';
+      retry.classList.remove('hidden');
+    }
+  }
+  retry.addEventListener('click', () => discover(true));
+
+  async function showRequest(signal) {
+    if (!anilistId) return;
+    const info = await requestInfo(anilistId, number, signal);
+    if (!alive() || signal.aborted) return;
+    $('#request-box').classList.remove('hidden');
+    renderRequest(info);
+  }
+  function renderRequest(info) {
+    const button = $('#request-btn');
+    button.disabled = Boolean(info?.mine);
+    button.textContent = info?.mine ? 'تم طلب الترجمة ✓' : 'طلب ترجمة';
+    const labels = { rejected: 'رُفض الطلب', pending: 'في الانتظار', processing: 'قيد الترجمة', completed: 'اكتملت، أعد البحث', failed: 'فشلت الترجمة', no_subtitle: 'لا توجد ترجمة مصدرية' };
+    $('#request-status').textContent = !info ? 'خادم الترجمة غير متصل' : [info.count ? info.count + ' طلبوا هذه الحلقة' : '', labels[info.status] || ''].filter(Boolean).join(' · ');
+  }
+  $('#request-btn').addEventListener('click', async () => {
+    try {
+      const episodeId = Object.values(allRecords()[a.id]?.providers || {}).flat().find(e => e.number === Number(number))?.id || '';
+      const info = await sendRequest({ anime: { anilistId, title: a.title, poster: posterOf(a) }, episode: Number(number), episodeId });
+      if (alive()) renderRequest(info);
+    } catch { toast('تعذر إرسال الطلب. تأكد من تشغيل خادم الترجمة'); }
+  });
+  $('#server-save').addEventListener('click', () => {
+    setServerUrl($('#server-url').value.trim());
+    $('#server-url').value = getServerUrl();
+    toast('تم حفظ عنوان الخادم');
+  });
+
+  if (url) playSource(url);
+  discover();
+}
+function destroyPlayer() {
+  state.remember?.();
+  state.remember = null;
+  state.stopPlayer?.();
+  state.discovery?.abort();
+  state.discovery = null;
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  if (state.subtitleSession) { state.subtitleSession.dispose(); state.subtitleSession = null; }
+  if (state.hls) { state.hls.destroy(); state.hls = null; }
+}
+let toastTimer = 0;
+function toast(msg) { const el=$('#toast'); el.textContent=msg; el.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>el.classList.add('hidden'),2200); }
+
+function closeModal() {
+  if ($('#modal').classList.contains('hidden')) return;
+  destroyPlayer(); state.listing?.abort(); $('#modal').classList.add('hidden'); $('#modal-body').innerHTML = '';
+  renderHome();
+}
+// زر الرجوع في Android يغلق صفحة الأنمي بدلاً من التطبيق.
+window.addEventListener('popstate', closeModal);
+$('#modal-close').onclick = () => { if (history.state?.modal) history.back(); else closeModal(); };
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') $('#modal-close').click(); });
 $('#search-toggle').onclick = () => { $('#search-panel').classList.toggle('hidden'); $('#search-input').focus(); };
-$('#search-input').addEventListener('input', e => { state.query=e.target.value.trim().toLowerCase(); state.filtered=state.anime.filter(a => `${a.title||''} ${a.keywords||''} ${a.genres||''}`.toLowerCase().includes(state.query)); renderGrid(); });
+$('#search-input').addEventListener('input', e => {
+  state.query = e.target.value.trim().toLowerCase();
+  showHomeRows(!state.query);
+  const matches = a => `${a.title||''} ${a.titleJa||''} ${(a.names||[]).join(' ')} ${a.keywords||''} ${a.genres||''}`.toLowerCase().includes(state.query);
+  const library = state.anime.filter(matches);
+  // الأنميات المكتشفة سابقاً تظهر من السجل المحفوظ دون تكرار.
+  const discovered = state.query ? preferLocal(Object.values(allRecords()).map(r => r.anime).filter(a => a.names && matches(a)), state.anime).filter(a => a.external) : [];
+  state.filtered = [...library, ...discovered];
+  renderGrid();
+  cancelRemoteSearch();
+  if (state.query.length < 3) return;
+  if (!state.filtered.length) return searchRemote(600);
+  const more = document.createElement('button');
+  more.className = 'secondary-btn search-more';
+  more.textContent = 'ابحث في AniList أيضاً';
+  more.onclick = () => searchRemote(0);
+  $('#anime-grid').appendChild(more);
+});
+function searchRemote(delay) {
+  const controller = new AbortController();
+  state.searchAbort = controller;
+  const shown = state.filtered;
+  $('#anime-grid').insertAdjacentHTML('afterbegin', '<div class="loading">جارٍ البحث في AniList...</div>');
+  if (!shown.length) $('#anime-grid').innerHTML = '<div class="loading">غير موجود في المكتبة. جارٍ البحث في AniList...</div>';
+  state.searchTimer = setTimeout(async () => {
+    try {
+      const results = preferLocal(await searchAniList(state.query, { signal: controller.signal }), state.anime);
+      if (controller.signal.aborted) return;
+      for (const anime of results) if (anime.external) state.external.set(anime.id, anime);
+      const ids = new Set(shown.map(a => a.id));
+      state.filtered = [...shown, ...results.filter(a => !ids.has(a.id))];
+      renderGrid();
+    } catch {
+      if (controller.signal.aborted) return;
+      renderGrid();
+      toast('تعذر البحث في AniList. تحقق من الاتصال.');
+    }
+  }, delay);
+}
+function cancelRemoteSearch() {
+  clearTimeout(state.searchTimer);
+  state.searchAbort?.abort();
+}
 document.querySelectorAll('.nav-item').forEach(btn => btn.addEventListener('click', () => {
+  cancelRemoteSearch();
+  showHomeRows(btn.dataset.tab === 'home');
   document.querySelectorAll('.nav-item').forEach(x=>x.classList.remove('active')); btn.classList.add('active');
-  if (btn.dataset.tab === 'saved') { state.filtered=state.anime.filter(a=>state.saved.has(a.id)); $('#search-panel').classList.add('hidden'); }
+  if (btn.dataset.tab === 'saved') { state.filtered=[...state.anime, ...[...state.external.values()].filter(a => !state.anime.some(x => x.id === a.id))].filter(a=>state.saved.has(a.id)); $('#search-panel').classList.add('hidden'); }
   else if (btn.dataset.tab === 'search') { $('#search-panel').classList.remove('hidden'); $('#search-input').focus(); }
   else { state.filtered=state.anime; state.query=''; $('#search-input').value=''; $('#search-panel').classList.add('hidden'); }
   renderGrid();
 }));
+watchFullscreen();
 loadLibrary();
+
+// Keep the Android build workflow exercised alongside Worker streaming fixes.

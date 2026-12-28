@@ -1,0 +1,70 @@
+// الـ Worker الحقيقي مع SQLite مكان D1 ومصدر مُحاكى: لا اتصال بـ AnimeWitcher.
+import nodeTest from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import worker from '../../server/worker/worker.js';
+
+const sqlite = await import('node:sqlite').catch(() => null);
+const test = (name, fn) => nodeTest(name, { skip: !sqlite && 'يتطلب node:sqlite (Node 22)' }, fn);
+const schema = readFileSync(new URL('../../server/worker/schema.sql', import.meta.url), 'utf8');
+
+function d1() {
+  const sql = new sqlite.DatabaseSync(':memory:');
+  sql.exec(schema);
+  const statement = (query, args = []) => ({
+    bind: (...next) => statement(query, next),
+    first: async () => sql.prepare(query).get(...args) || null,
+    all: async () => ({ results: sql.prepare(query).all(...args) }),
+    run: async () => sql.prepare(query).run(...args),
+    exec: () => sql.prepare(query).run(...args)
+  });
+  return { sql, DB: { prepare: query => statement(query), batch: async list => list.map(s => s.exec()) } };
+}
+
+const server = name => ({ mapValue: { fields: { name: { stringValue: name }, quality: { stringValue: '1080p' }, link: { stringValue: 'https://example.com/' + name } } } });
+
+async function withSource({ algolia = 200, servers = ['PD', 'MF', 'MF2'] }, run) {
+  const real = globalThis.fetch, logs = [console.log, console.error];
+  const state = { calls: 0, servers };
+  console.log = console.error = () => {};
+  globalThis.fetch = async input => {
+    state.calls++;
+    const url = new URL(input);
+    if (url.hostname.endsWith('.algolia.net')) return Response.json({ hits: [{ objectID: 'Sample', name: 'Sample' }] }, { status: algolia });
+    const path = decodeURIComponent(url.pathname.split('/documents/')[1]);
+    if (path.endsWith('/summery')) return Response.json({ fields: { episodes: { arrayValue: { values: [{ mapValue: { fields: { doc_id: { stringValue: 'e1' }, number: { integerValue: '1' } } } }] } } } });
+    if (path.endsWith('/all_servers')) return Response.json({ fields: { servers: { arrayValue: { values: state.servers.map(server) } } } });
+    return Response.json({});
+  };
+  try { await run(state); } finally { globalThis.fetch = real; [console.log, console.error] = logs; }
+}
+const get = async (env, episode = 1) => (await worker.fetch(new Request(`https://w/v1/episode-servers/5/${episode}?titles=%5B%22Sample%22%5D`), env)).json();
+
+test('servers are stored in D1 and the second read does not call the source', () => withSource({}, async state => {
+  const env = d1();
+  assert.deepEqual((await get(env)).items.map(x => x.serverType), ['PD', 'MF', 'MF2']);
+  const calls = state.calls;
+  assert.equal((await get(env)).cached, true);
+  assert.equal(state.calls, calls);
+}));
+
+test('an empty result is not cached, including an old empty marker', () => withSource({ servers: ['ST'] }, async state => {
+  const env = d1();
+  env.sql.prepare('INSERT INTO episode_server_fetches VALUES (5, 1, ?, ?, ?)').run('', '', new Date().toISOString());
+  assert.equal((await get(env)).code, 'NAME_MISMATCH');
+  state.servers = ['PD'];
+  assert.equal((await get(env)).items.length, 1);
+}));
+
+test('each failure reports its own stage', async () => {
+  await withSource({ algolia: 500 }, async () => assert.equal((await get(d1())).code, 'ALGOLIA_FAILED'));
+  await withSource({}, async () => assert.equal((await get(d1(), 9)).code, 'EPISODE_NOT_FOUND'));
+  await withSource({ servers: [] }, async () => assert.equal((await get(d1())).code, 'NO_SERVERS'));
+});
+
+test('a D1 failure still returns the fetched servers', () => withSource({}, async () => {
+  const env = { DB: { prepare: () => { throw new Error('D1 down'); } } };
+  const data = await get(env);
+  assert.equal(data.code, 'D1_FAILED');
+  assert.equal(data.items.length, 3);
+}));
