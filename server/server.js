@@ -442,7 +442,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   });
   const port = Number(env.PORT) || 4002;
   const host = env.HOST || '127.0.0.1';
-  createApp({ store, queue, orchestrator, supervisor, monitor, episodeServerSource: createAnimeWitcherSource({ apiKey: env.ANIMEWITCHER_FIREBASE_API_KEY }), adminToken: env.ADMIN_TOKEN || '', subdlApiKey: cleanKey(env.SUBDL_API_KEY), subdlPerMinute: Number(env.SUBDL_PER_MINUTE) || 60 }).listen(port, host, async () => {
+  createApp({ store, queue, orchestrator, supervisor, monitor, episodeServerSource: createAnimeWitcherSource({ apiKey: cleanKey(env.ANIMEWITCHER_FIREBASE_API_KEY) || 'AIzaSyAcbWRwfFNnCpoydDXlEALWnM_TYVcJOMU' }), adminToken: env.ADMIN_TOKEN || '', subdlApiKey: cleanKey(env.SUBDL_API_KEY), subdlPerMinute: Number(env.SUBDL_PER_MINUTE) || 60 }).listen(port, host, async () => {
     console.log(`AnimeHub translation server: http://${host}:${port}/admin`);
     if (!env.ADMIN_TOKEN) console.log('تنبيه: ADMIN_TOKEN غير مضبوط، لوحة الإدارة معطلة');
     for (const engine of orchestrator.status()) console.log(`${engine.label}: ${engine.configured ? 'مضبوط' : 'غير مضبوط'}`);
