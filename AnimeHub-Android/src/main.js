@@ -470,7 +470,7 @@ function playEpisode(a, number) {
       }
       const total = (response.headers.get('Content-Range') || '').split('/')[1] || response.headers.get('Content-Length') || '?';
       const bytes = new Uint8Array(await response.arrayBuffer());
-      const ascii = String.fromCharCode(...bytes.slice(0, 64)).replace(/[^\\x20-\\x7e]/g, '.');
+      const ascii = String.fromCharCode(...bytes.slice(0, 64)).replace(/[^\x20-\x7e]/g, '.');
       let container = 'غير معروفة';
       if (ascii.slice(4, 8) === 'ftyp') container = 'MP4 (' + ascii.slice(8, 12) + ')';
       else if (bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) container = ascii.includes('webm') ? 'WebM' : 'MKV';
