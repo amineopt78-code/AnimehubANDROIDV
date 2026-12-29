@@ -98,17 +98,15 @@ final class MediaFireResolver {
                 if (href == null || href.isEmpty()) {
                     throw new IllegalStateException("لم يُعثر على رابط التنزيل في صفحة MediaFire (قد تكون بنية الصفحة تغيّرت أو لم يصل HTML الكامل)");
                 }
-                // The download button may point to another MediaFire redirect/page first.
-                // Match the experimental resolver: resolve it relative to the current page,
-                // then validate/follow it on the next loop iteration instead of requiring
-                // the button href itself to already be the final download host.
-                current = URI.create(current).resolve(href).toString();
-                URI next = safeUri(current);
-                String nextHost = next.getHost().toLowerCase(Locale.ROOT);
-                if (!isPageHost(nextHost) && !isDirectHost(nextHost)) {
-                    throw new IllegalArgumentException("تحويل زر تنزيل MediaFire إلى نطاق غير موثوق");
+                // Never follow arbitrary MediaFire page links discovered in anchors:
+                // navigation/header links can point back to the same page and create a loop.
+                // Only a verified direct download host is a valid extraction result.
+                URI download = safeUri(URI.create(current).resolve(href).toString());
+                if (!isDirectHost(download.getHost().toLowerCase(Locale.ROOT))
+                        || download.getRawPath() == null || download.getRawPath().length() <= 1) {
+                    throw new IllegalStateException("رابط زر التنزيل ليس رابط MediaFire مباشرًا");
                 }
-                continue;
+                return download.toString();
             } finally {
                 connection.disconnect();
             }
@@ -153,8 +151,8 @@ final class MediaFireResolver {
                 String absolute = URI.create(pageUrl).resolve(decoded.startsWith("//") ? "https:" + decoded : decoded).toString();
                 URI candidate = safeUri(absolute);
                 String host = candidate.getHost().toLowerCase(Locale.ROOT);
-                if ((isPageHost(host) || isDirectHost(host))
-                        && (isPageHost(host) || (candidate.getRawPath() != null && candidate.getRawPath().length() > 1))) {
+                if (isDirectHost(host)
+                        && candidate.getRawPath() != null && candidate.getRawPath().length() > 1) {
                     return candidate.toString();
                 }
             } catch (Exception ignored) { }
