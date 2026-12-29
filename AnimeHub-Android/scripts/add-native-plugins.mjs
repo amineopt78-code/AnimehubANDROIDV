@@ -51,7 +51,8 @@ export function patchGradle(source) {
   const coordinates = [
     'androidx.media3:media3-exoplayer:1.5.1',
     'androidx.media3:media3-ui:1.5.1',
-    'androidx.media3:media3-exoplayer-hls:1.5.1'
+    'androidx.media3:media3-exoplayer-hls:1.5.1',
+    'org.jsoup:jsoup:1.18.3'
   ];
   let out = source;
   for (const coordinate of coordinates) {
@@ -69,7 +70,7 @@ export function install(root) {
   const mainActivity = join(javaDir, 'MainActivity.java');
   if (!existsSync(mainActivity)) throw new Error('MainActivity.java غير موجود: شغّل npx cap add android أولاً');
   mkdirSync(javaDir, { recursive: true });
-  for (const name of ['HeaderProxyPlugin.java', 'Media3PlayerPlugin.java', 'Media3PlayerActivity.java']) {
+  for (const name of ['HeaderProxyPlugin.java', 'Media3PlayerPlugin.java', 'Media3PlayerActivity.java', 'MediaFireResolver.java']) {
     copyFileSync(join(root, 'native', name), join(javaDir, name));
   }
   writeFileSync(mainActivity, patchMainActivity(readFileSync(mainActivity, 'utf8')));
