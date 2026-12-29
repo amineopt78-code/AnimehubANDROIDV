@@ -94,23 +94,10 @@ final class MediaFireResolver {
                     html = readLimited(stream);
                 }
                 Document doc = Jsoup.parse(html, current);
-                Element button = doc.selectFirst("a#downloadButton");
-                if (button == null) button = doc.selectFirst("#download_link a[aria-label='Download file']");
-                String href = button == null ? null : button.absUrl("href");
+                String href = findDownloadTarget(doc, html, current);
                 if (href == null || href.isEmpty()) {
-                    for (Element anchor : doc.select("a[href]")) {
-                        String candidate = anchor.absUrl("href");
-                        if (candidate.isEmpty()) continue;
-                        URI candidateUri;
-                        try { candidateUri = safeUri(candidate); } catch (Exception ignored) { continue; }
-                        if (isDirectHost(candidateUri.getHost().toLowerCase(Locale.ROOT))
-                                && candidateUri.getRawPath() != null && candidateUri.getRawPath().length() > 1) {
-                            href = candidate;
-                            break;
-                        }
-                    }
+                    throw new IllegalStateException("لم يُعثر على رابط التنزيل في صفحة MediaFire (قد تكون بنية الصفحة تغيّرت أو لم يصل HTML الكامل)");
                 }
-                if (href == null || href.isEmpty()) throw new IllegalStateException("لم يُعثر على زر التنزيل في صفحة MediaFire");
                 // The download button may point to another MediaFire redirect/page first.
                 // Match the experimental resolver: resolve it relative to the current page,
                 // then validate/follow it on the next loop iteration instead of requiring
@@ -127,6 +114,58 @@ final class MediaFireResolver {
             }
         }
         throw new IllegalStateException("MediaFire: تجاوز عدد التحويلات المسموح (" + MAX_HOPS + ")");
+    }
+
+
+    /**
+     * MediaFire changes the markup of its download page periodically. Mirror the
+     * experimental JS resolver: inspect the known button, encoded URL attributes,
+     * all anchors, and direct URLs embedded in scripts/configuration.
+     */
+    private static String findDownloadTarget(Document doc, String html, String pageUrl) {
+        java.util.ArrayList<String> candidates = new java.util.ArrayList<>();
+        Element button = doc.selectFirst("a#downloadButton[href], #download_link a[aria-label='Download file'][href], a#downloadButton, #download_link a[href]");
+        if (button != null) candidates.add(button.attr("href"));
+
+        for (Element element : doc.select("[data-scrambled-url]")) {
+            String encoded = element.attr("data-scrambled-url").trim();
+            if (!encoded.isEmpty()) {
+                try {
+                    String decoded = new String(java.util.Base64.getDecoder().decode(encoded), StandardCharsets.UTF_8);
+                    candidates.add(decoded);
+                } catch (IllegalArgumentException ignored) {
+                    try {
+                        String decoded = new String(java.util.Base64.getUrlDecoder().decode(encoded), StandardCharsets.UTF_8);
+                        candidates.add(decoded);
+                    } catch (IllegalArgumentException ignoredAgain) { }
+                }
+            }
+        }
+        for (Element anchor : doc.select("a[href]")) candidates.add(anchor.attr("href"));
+
+        java.util.regex.Matcher directMatcher = Pattern.compile("(?:https?:)?//download[0-9]*\\\\.mediafire\\\\.com/[^\\\\s\\\\\"'<>\\\\\\\\]+", Pattern.CASE_INSENSITIVE).matcher(html);
+        while (directMatcher.find()) candidates.add(directMatcher.group());
+
+        for (String raw : candidates) {
+            String decoded = decodeHtmlEntities(raw == null ? "" : raw.trim());
+            if (decoded.isEmpty()) continue;
+            try {
+                String absolute = URI.create(pageUrl).resolve(decoded.startsWith("//") ? "https:" + decoded : decoded).toString();
+                URI candidate = safeUri(absolute);
+                String host = candidate.getHost().toLowerCase(Locale.ROOT);
+                if ((isPageHost(host) || isDirectHost(host))
+                        && (isPageHost(host) || (candidate.getRawPath() != null && candidate.getRawPath().length() > 1))) {
+                    return candidate.toString();
+                }
+            } catch (Exception ignored) { }
+        }
+        return null;
+    }
+
+    private static String decodeHtmlEntities(String value) {
+        return value.replace("&amp;", "&").replace("&#38;", "&").replace("&#038;", "&")
+                .replace("&quot;", "\\\"").replace("&#39;", "'").replace("&apos;", "'")
+                .replace("&lt;", "<").replace("&gt;", ">");
     }
 
     private static URI safeUri(String value) {
