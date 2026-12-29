@@ -356,15 +356,22 @@ function playEpisode(a, number) {
         };
       };
       let nativeBounds = readNativeBounds();
-      // Scrolling is synchronized natively with WebView. JS only refreshes the
-      // slot dimensions after viewport/orientation changes, never on scroll.
+      // Keep the native PlayerView locked to the existing .video-stage DOM slot.
+      // Capture scroll events from nested modal containers as well as the WebView.
+      let syncFrame = 0;
       const syncNativeSize = () => {
-        const next = readNativeBounds();
-        if (next.width === nativeBounds.width && next.height === nativeBounds.height &&
-            next.x === nativeBounds.x && next.y === nativeBounds.y) return;
-        nativeBounds = next;
-        nativeMedia3.updateBounds({ bounds: next }).catch(() => {});
+        if (syncFrame) return;
+        syncFrame = requestAnimationFrame(() => {
+          syncFrame = 0;
+          const next = readNativeBounds();
+          if (next.width === nativeBounds.width && next.height === nativeBounds.height &&
+              next.x === nativeBounds.x && next.y === nativeBounds.y) return;
+          nativeBounds = next;
+          nativeMedia3.updateBounds({ bounds: next }).catch(() => {});
+        });
       };
+      document.addEventListener('scroll', syncNativeSize, true);
+      window.addEventListener('scroll', syncNativeSize, { passive: true });
       window.addEventListener('resize', syncNativeSize, { passive: true });
       window.visualViewport?.addEventListener('resize', syncNativeSize, { passive: true });
       try {
@@ -378,6 +385,9 @@ function playEpisode(a, number) {
           bounds: nativeBounds
         });
       } finally {
+        if (syncFrame) cancelAnimationFrame(syncFrame);
+        document.removeEventListener('scroll', syncNativeSize, true);
+        window.removeEventListener('scroll', syncNativeSize);
         window.removeEventListener('resize', syncNativeSize);
         window.visualViewport?.removeEventListener('resize', syncNativeSize);
       }
