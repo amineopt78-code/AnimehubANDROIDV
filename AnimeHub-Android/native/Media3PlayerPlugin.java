@@ -1,13 +1,10 @@
 package com.animehub.mobile;
 
-import android.app.Dialog;
 import android.graphics.Color;
 import android.net.Uri;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.Window;
-import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -41,7 +38,8 @@ import java.util.concurrent.Executors;
 @CapacitorPlugin(name = "Media3Player")
 public class Media3PlayerPlugin extends Plugin {
     private final ExecutorService resolverExecutor = Executors.newSingleThreadExecutor();
-    private Dialog playerDialog;
+    private FrameLayout overlayHost;
+    private FrameLayout playerOverlay;
     private ExoPlayer player;
     private PlayerView playerView;
     private File subtitleFile;
@@ -104,7 +102,7 @@ public class Media3PlayerPlugin extends Plugin {
         if (!subtitle.isEmpty() && !("srt".equals(format) || "vtt".equals(format))) { call.reject("صيغة الترجمة غير مدعومة"); return; }
 
         getActivity().runOnUiThread(() -> {
-            if (playerDialog != null && playerDialog.isShowing()) {
+            if (playerOverlay != null) {
                 call.reject("مشغّل Media3 مفتوح بالفعل"); return;
             }
             activeCall = call;
@@ -156,7 +154,7 @@ public class Media3PlayerPlugin extends Plugin {
         Button full = new Button(getContext()); full.setText("⛶");
         full.setOnClickListener(v -> { fullscreen = !fullscreen; applyBounds(); });
         Button close = new Button(getContext()); close.setText("✕");
-        close.setOnClickListener(v -> { if (playerDialog != null) playerDialog.dismiss(); });
+        close.setOnClickListener(v -> closeNativePlayer());
         tools.addView(speed); tools.addView(full); tools.addView(close);
         FrameLayout.LayoutParams toolParams = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
         root.addView(tools, toolParams);
@@ -186,43 +184,55 @@ public class Media3PlayerPlugin extends Plugin {
         if (position > 0) player.seekTo(position);
         player.prepare(); player.play();
 
-        playerDialog = new Dialog(getActivity(), android.R.style.Theme_Black_NoTitleBar_Fullscreen);
-        playerDialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        playerDialog.setContentView(root);
-        playerDialog.setOnDismissListener(d -> {
-            releasePlayer();
-            playerDialog = null;
-            PluginCall finished = activeCall; activeCall = null;
-            if (finished != null) { JSObject result = new JSObject(); result.put("closed", true); finished.resolve(result); }
-        });
-        Window window = playerDialog.getWindow();
-        if (window != null) {
-            window.setBackgroundDrawableResource(android.R.color.transparent);
-            window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
-        }
-        playerDialog.show();
+        overlayHost = getActivity().findViewById(android.R.id.content);
+        if (overlayHost == null) throw new IllegalStateException("تعذر العثور على مساحة التطبيق");
+        playerOverlay = root;
+        overlayHost.addView(root, new FrameLayout.LayoutParams(1, 1));
+        root.bringToFront();
         applyBounds();
         playerView.hideController();
     }
 
+    // Attach Media3 to the Activity content above the WebView so it occupies
+    // the exact video-stage rectangle without a separately positioned Dialog.
     private void applyBounds() {
-        if (playerDialog == null || playerDialog.getWindow() == null) return;
-        Window window = playerDialog.getWindow();
-        WindowManager.LayoutParams lp = new WindowManager.LayoutParams();
-        lp.copyFrom(window.getAttributes());
-        lp.gravity = Gravity.TOP | Gravity.LEFT;
+        if (playerOverlay == null || overlayHost == null) return;
+        FrameLayout.LayoutParams lp;
         if (fullscreen) {
-            lp.x = 0; lp.y = 0; lp.width = WindowManager.LayoutParams.MATCH_PARENT;
-            lp.height = WindowManager.LayoutParams.MATCH_PARENT;
+            lp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+                    Gravity.TOP | Gravity.LEFT);
         } else {
             float scale = getBridge().getWebView().getScale();
-            int[] web = new int[2]; getBridge().getWebView().getLocationOnScreen(web);
-            lp.x = web[0] + Math.round(boundX * scale);
-            lp.y = web[1] + Math.round(boundY * scale);
-            lp.width = Math.max(1, Math.round(boundWidth * scale));
-            lp.height = Math.max(1, Math.round(boundHeight * scale));
+            int[] web = new int[2];
+            int[] host = new int[2];
+            getBridge().getWebView().getLocationOnScreen(web);
+            overlayHost.getLocationOnScreen(host);
+            int left = web[0] - host[0] + Math.round(boundX * scale);
+            int top = web[1] - host[1] + Math.round(boundY * scale);
+            int width = Math.max(1, Math.round(boundWidth * scale));
+            int height = Math.max(1, Math.round(boundHeight * scale));
+            lp = new FrameLayout.LayoutParams(width, height);
+            lp.leftMargin = left;
+            lp.topMargin = top;
         }
-        window.setAttributes(lp);
+        playerOverlay.setLayoutParams(lp);
+        playerOverlay.bringToFront();
+    }
+
+    private void closeNativePlayer() {
+        if (playerOverlay == null) return;
+        if (overlayHost != null) overlayHost.removeView(playerOverlay);
+        playerOverlay = null;
+        overlayHost = null;
+        releasePlayer();
+        PluginCall finished = activeCall;
+        activeCall = null;
+        if (finished != null) {
+            JSObject result = new JSObject();
+            result.put("closed", true);
+            finished.resolve(result);
+        }
     }
 
     private void releasePlayer() {
@@ -233,7 +243,7 @@ public class Media3PlayerPlugin extends Plugin {
     }
 
     @Override protected void handleOnDestroy() {
-        if (playerDialog != null) playerDialog.dismiss();
+        closeNativePlayer();
         releasePlayer();
         resolverExecutor.shutdownNow();
     }
