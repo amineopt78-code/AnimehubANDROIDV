@@ -50,6 +50,7 @@ async function loadLibrary() {
     if (featured) {
       $('#hero-title').textContent = featured.title || 'اكتشف أنميك القادم';
       $('#hero-desc').textContent = featured.story || 'اكتشف عالم الأنمي.';
+      translateAnimeDescription(featured, $('#hero-desc'));
       $('#hero-action').onclick = () => openAnime(featured.id);
     }
   } catch (err) {
@@ -61,7 +62,9 @@ async function loadLibrary() {
 }
 
 const findAnime = id => state.anime.find(x => String(x.id) === String(id)) || state.external.get(String(id));
+const GENRE_AR = {"Action":"أكشن","Adventure":"مغامرات","Comedy":"كوميديا","Drama":"دراما","Fantasy":"خيال","Horror":"رعب","Mystery":"غموض","Romance":"رومانسي","Sci-Fi":"خيال علمي","Slice of Life":"شريحة من الحياة","Sports":"رياضة","Supernatural":"خوارق","Thriller":"تشويق","Psychological":"نفسي","Mecha":"ميكا","Music":"موسيقى","Ecchi":"إيتشي","Hentai":"هنتاي","Mahou Shoujo":"فتاة ساحرة","Martial Arts":"فنون قتالية","Historical":"تاريخي","Military":"عسكري","Parody":"محاكاة ساخرة","Police":"بوليسي","Samurai":"ساموراي","Space":"فضاء","Vampire":"مصاصو دماء","Kids":"أطفال","Educational":"تعليمي","Gourmet":"طبخ","Work":"عمل","Award Winning":"حائز على جوائز","Visual Arts":"فنون بصرية"};
 const genresOf = a => String(a.genres || '').split(/[،,|]/).map(v => v.trim()).filter(Boolean);
+const genreLabel = value => GENRE_AR[value] || value;
 function renderHome() {
   const recent = recentlyWatched().map(item => ({ ...item, anime: findAnime(item.id) })).filter(item => item.anime);
   $('#continue').classList.toggle('hidden', !recent.length);
@@ -81,7 +84,7 @@ function renderGenres() {
   const counts = new Map();
   for (const a of state.discover) for (const g of genresOf(a)) counts.set(g, (counts.get(g) || 0) + 1);
   const top = [...counts].sort((x, y) => y[1] - x[1]).slice(0, 12).map(([g]) => g);
-  $('#genres').innerHTML = top.length ? ['الكل', ...top].map((g, i) => `<button class="chip${i ? '' : ' active'}" data-genre="${i ? escapeHtml(g) : ''}">${escapeHtml(g)}</button>`).join('') : '';
+  $('#genres').innerHTML = top.length ? ['الكل', ...top].map((g, i) => `<button class="chip${i ? '' : ' active'}" data-genre="${i ? escapeHtml(g) : ''}">${escapeHtml(genreLabel(g))}</button>`).join('') : '';
   document.querySelectorAll('.chip').forEach(chip => chip.addEventListener('click', () => {
     cancelRemoteSearch();
     document.querySelectorAll('.chip').forEach(x => x.classList.toggle('active', x === chip));
@@ -138,6 +141,29 @@ async function loadRows() {
 }
 // صفوف الرئيسية تختفي أثناء البحث وفي "مكتبتي".
 const showHomeRows = show => $('#home-rows').classList.toggle('hidden', !show);
+
+const descriptionTranslations = new Map();
+async function translateAnimeDescription(anime, element) {
+  if (!anime?.story || !element) return;
+  const source = String(anime.story).trim();
+  if (!source || /[\u0600-\u06ff]/.test(source)) return;
+  const key = anime.anilistId || anime.id;
+  const cached = descriptionTranslations.get(key);
+  if (cached) { if (element.isConnected) element.textContent = cached; return; }
+  try {
+    const response = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ar&dt=t&q=' + encodeURIComponent(source.slice(0, 1800)));
+    if (!response.ok) throw new Error('translation unavailable');
+    const data = await response.json();
+    const translated = Array.isArray(data?.[0]) ? data[0].map(part => part?.[0] || '').join('').trim() : '';
+    if (!translated) return;
+    descriptionTranslations.set(key, translated);
+    try { localStorage.setItem('animehub:description:ar:' + key, translated); } catch {}
+    if (element.isConnected) element.textContent = translated;
+  } catch {
+    try { const saved = localStorage.getItem('animehub:description:ar:' + key); if (saved && element.isConnected) element.textContent = saved; } catch {}
+  }
+}
+
 function renderGrid() {
   const list = state.filtered;
   if (!list.length) { $('#anime-grid').innerHTML = '<div class="empty">لا توجد نتائج مطابقة.</div>'; return; }
@@ -148,7 +174,7 @@ function renderGrid() {
         <span class="save-mark">${state.saved.has(a.id) ? '♥' : '♡'}</span>
       </div>
       <span class="card-title" dir="auto">${escapeHtml(a.title || 'بدون عنوان')}</span>
-      <span class="card-meta">${escapeHtml(a.status || a.genres || '')}</span>
+      <span class="card-meta">${escapeHtml(a.status || genresOf(a).slice(0,2).map(genreLabel).join('، ') || '')}</span>
     </button>`).join('');
   document.querySelectorAll('.anime-card').forEach(card => { const img = card.querySelector('img'); img?.addEventListener('error', () => replacePoster(img, findAnime(card.dataset.id)), { once: true }); });
   document.querySelectorAll('.anime-card').forEach(card => card.addEventListener('click', () => openAnime(card.dataset.id)));
@@ -166,7 +192,7 @@ function openAnime(id) {
       ${posterOf(a) ? `<img class="detail-poster" src="${escapeHtml(posterOf(a))}" alt="">` : ''}
       <div class="detail-info"><span class="eyebrow">${escapeHtml(a.year || 'Anime')}</span><h2>${escapeHtml(a.title || '')}</h2>
       <div class="detail-meta">${escapeHtml([a.titleJa, a.external ? a.status : '', a.info].filter(Boolean).join(' · '))}</div>
-      <p>${escapeHtml(a.story || 'لا توجد قصة متاحة حالياً.')}</p>
+      <p id="anime-story">${escapeHtml(a.story || 'لا توجد قصة متاحة حالياً.')}</p>
       <div class="detail-meta">${escapeHtml(a.genres || '')}</div>
       ${a.external ? '<div class="muted">من AniList</div>' : ''}<button id="save-toggle" class="secondary-btn">${state.saved.has(a.id) ? 'إزالة من مكتبتي' : 'أضف إلى مكتبتي'}</button></div>
     </div>
@@ -177,6 +203,7 @@ function openAnime(id) {
     <div class="episode-list"></div>`;
   if (a.external) saveRecord(a);
   $('#save-toggle').onclick = () => toggleSaved(a.id);
+  translateAnimeDescription(a, $('#anime-story'));
   if ($('#modal').classList.contains('hidden')) {
     state.modalScrollY = window.scrollY;
     window.scrollTo(0, 0);
@@ -259,7 +286,7 @@ async function loadProviderEpisodes(a) {
 function toggleSaved(id) {
   state.saved.has(id) ? state.saved.delete(id) : state.saved.add(id);
   localStorage.setItem('animehub:saved', JSON.stringify([...state.saved]));
-  if ($('.nav-item[data-tab="saved"]').classList.contains('active') && !state.saved.has(id)) state.filtered = state.filtered.filter(a => a.id !== id);
+  if ($('.nav-item[data-tab="saved"]')?.classList.contains('active') && !state.saved.has(id)) state.filtered = state.filtered.filter(a => a.id !== id);
   renderGrid();
   if (state.activeAnime?.id === id) $('#save-toggle').textContent = state.saved.has(id) ? 'إزالة من مكتبتي' : 'أضف إلى مكتبتي';
   toast(state.saved.has(id) ? 'أضيف إلى مكتبتك' : 'أزيل من مكتبتك');
