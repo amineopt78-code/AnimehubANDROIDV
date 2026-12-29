@@ -144,26 +144,46 @@ const showHomeRows = show => $('#home-rows').classList.toggle('hidden', !show);
 
 const descriptionTranslations = new Map();
 async function translateAnimeDescription(anime, element) {
-  if (!anime?.story || !element) return;
-  const source = String(anime.story).trim();
-  if (!source || /[\u0600-\u06ff]/.test(source)) return;
-  const key = anime.anilistId || anime.id;
-  const cached = descriptionTranslations.get(key);
-  if (cached) { if (element.isConnected) element.textContent = cached; return; }
+  if (!anime || !element) return;
+  const source = String(anime.story || '').replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim();
+  if (!source || /[\\u0600-\\u06ff]/.test(source)) return;
+  const key = String(anime.anilistId || anime.id || anime.title || 'unknown');
+  const cacheKey = 'animehub:description:ar:v2:' + key;
   try {
-    const response = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ar&dt=t&q=' + encodeURIComponent(source.slice(0, 1800)));
-    if (!response.ok) throw new Error('translation unavailable');
-    const data = await response.json();
-    const translated = Array.isArray(data?.[0]) ? data[0].map(part => part?.[0] || '').join('').trim() : '';
-    if (!translated) return;
-    descriptionTranslations.set(key, translated);
-    try { localStorage.setItem('animehub:description:ar:' + key, translated); } catch {}
-    if (element.isConnected) element.textContent = translated;
-  } catch {
-    try { const saved = localStorage.getItem('animehub:description:ar:' + key); if (saved && element.isConnected) element.textContent = saved; } catch {}
+    const saved = localStorage.getItem(cacheKey);
+    if (saved) { element.textContent = saved; return; }
+  } catch {}
+  const translate = async url => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
+    try {
+      const response = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } });
+      if (!response.ok) throw new Error('translation HTTP ' + response.status);
+      return await response.json();
+    } finally { clearTimeout(timer); }
+  };
+  let translated = '';
+  try {
+    const url = 'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(source.slice(0, 450)) + '&langpair=en|ar';
+    const data = await translate(url);
+    translated = String(data?.responseData?.translatedText || '').trim();
+    if (/MYMEMORY WARNING|QUERY LENGTH LIMIT/i.test(translated)) translated = '';
+  } catch {}
+  if (!translated) {
+    try {
+      const url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ar&dt=t&q=' + encodeURIComponent(source.slice(0, 1800));
+      const data = await translate(url);
+      translated = Array.isArray(data?.[0]) ? data[0].map(part => part?.[0] || '').join('').trim() : '';
+    } catch {}
+  }
+  if (translated && element.isConnected) {
+    element.textContent = translated;
+    try { localStorage.setItem(cacheKey, translated); } catch {}
   }
 }
-
+function genresArabic(value) {
+  return String(value || '').split(/[،,|]/).map(part => genreLabel(part.trim())).filter(Boolean).join('، ');
+}
 function renderGrid() {
   const list = state.filtered;
   if (!list.length) { $('#anime-grid').innerHTML = '<div class="empty">لا توجد نتائج مطابقة.</div>'; return; }
@@ -193,7 +213,7 @@ function openAnime(id) {
       <div class="detail-info"><span class="eyebrow">${escapeHtml(a.year || 'Anime')}</span><h2>${escapeHtml(a.title || '')}</h2>
       <div class="detail-meta">${escapeHtml([a.titleJa, a.external ? a.status : '', a.info].filter(Boolean).join(' · '))}</div>
       <p id="anime-story">${escapeHtml(a.story || 'لا توجد قصة متاحة حالياً.')}</p>
-      <div class="detail-meta">${escapeHtml(a.genres || '')}</div>
+      <div class="detail-meta">${escapeHtml(genresArabic(a.genres))}</div>
       ${a.external ? '<div class="muted">من AniList</div>' : ''}<button id="save-toggle" class="secondary-btn">${state.saved.has(a.id) ? 'إزالة من مكتبتي' : 'أضف إلى مكتبتي'}</button></div>
     </div>
     <div id="player-area"></div>
