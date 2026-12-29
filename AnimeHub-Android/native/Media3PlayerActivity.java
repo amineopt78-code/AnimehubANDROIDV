@@ -44,6 +44,8 @@ public class Media3PlayerActivity extends Activity {
     protected void onCreate(@Nullable Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        String playerTitle = getIntent().getStringExtra(EXTRA_TITLE);
+        if (playerTitle != null && !playerTitle.isEmpty()) setTitle(playerTitle);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -89,7 +91,7 @@ public class Media3PlayerActivity extends Activity {
         player.addListener(new Player.Listener() {
             @Override
             public void onPlayerError(PlaybackException error) {
-                showError("تعذر تشغيل المصدر: " + error.errorCodeName
+                showError("تعذر تشغيل المصدر: " + error.getErrorCodeName()
                         + " — قد يكون الرابط منتهيًا أو رفض الخادم الطلب.");
             }
         });
