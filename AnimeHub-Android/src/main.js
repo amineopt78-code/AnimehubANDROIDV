@@ -121,7 +121,7 @@ async function replacePoster(img, a) {
     img.src = cover;
   } catch { placeholder(); }
 }
-async function loadRows() {
+async async function loadRows() {
   for (const [sort, id] of [['POPULARITY_DESC', 'popular'], ['SCORE_DESC', 'top']]) {
     try {
       const list = preferLocal(await browseAniList(sort), state.anime);
