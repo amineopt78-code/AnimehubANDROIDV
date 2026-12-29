@@ -11,7 +11,7 @@ import { rankSources, findUsable } from './source-subtitle.js';
 import { nextCandidate, rankCandidates } from './failover.js';
 import { getServerUrl, setServerUrl, centralTranslation, searchSubDL, requestInfo, sendRequest } from './central.js';
 import { createSubtitleSession, fetchSubtitle } from './subtitles.js';
-import { detectFormat } from './subtitle-format.js';
+import { detectFormat, toVtt, shiftVtt } from './subtitle-format.js';
 import { applySubDL, subdlQuery, waitForProviders } from './subdl-player.js';
 import { getApiKey, setApiKey, translateSubtitle } from './translate.js';
 import { readSubtitle, saveSubtitle, deleteSubtitle } from './cache.js';
@@ -300,6 +300,8 @@ function playEpisode(a, number) {
           toast('ترجمة ASS تستمر عبر المشغّل القديم للحفاظ على تنسيقها');
           return;
         }
+        subtitleText = shiftVtt(toVtt(subtitleText), offset);
+        subtitleFormat = 'vtt';
       }
       video.pause();
       await nativeMedia3.play({
