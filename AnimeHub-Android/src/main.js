@@ -353,48 +353,17 @@ function playEpisode(a, number) {
         x: Math.round(stageRect.left), y: Math.round(stageRect.top),
         width: Math.max(1, Math.round(stageRect.width)), height: Math.max(1, Math.round(stageRect.height))
       };
-      let boundsFrame = 0;
-      let lastBounds = nativeBounds;
-      const syncNativeBounds = () => {
-        if (boundsFrame) return;
-        boundsFrame = requestAnimationFrame(() => {
-          boundsFrame = 0;
-          if (!stage.isConnected) return;
-          const rect = stage.getBoundingClientRect();
-          const next = {
-            x: Math.round(rect.left), y: Math.round(rect.top),
-            width: Math.max(1, Math.round(rect.width)), height: Math.max(1, Math.round(rect.height))
-          };
-          if (next.x === lastBounds.x && next.y === lastBounds.y &&
-              next.width === lastBounds.width && next.height === lastBounds.height) return;
-          lastBounds = next;
-          nativeMedia3.updateBounds({ bounds: next }).catch(() => {});
-        });
-      };
-      // Keep the native Media3 window aligned with the original player slot while
-      // the document scrolls. requestAnimationFrame above coalesces rapid scroll
-      // events into at most one bounds update per rendered frame.
-      window.addEventListener('resize', syncNativeBounds, { passive: true });
-      window.addEventListener('scroll', syncNativeBounds, { passive: true, capture: true });
-      window.visualViewport?.addEventListener('resize', syncNativeBounds, { passive: true });
-      window.visualViewport?.addEventListener('scroll', syncNativeBounds, { passive: true });
-      try {
-        await nativeMedia3.play({
-          url: nativeUrl,
-          headers: Object.keys(currentCandidate?.headers || {}).length ? currentCandidate.headers : (currentCandidate?.referer ? { Referer: currentCandidate.referer } : nativePlaybackHeaders),
-          subtitleText,
-          subtitleFormat,
-          position: resumeAt,
-          title: a.title || 'AnimeHub',
-          bounds: nativeBounds
-        });
-      } finally {
-        window.removeEventListener('resize', syncNativeBounds);
-        window.removeEventListener('scroll', syncNativeBounds, true);
-        window.visualViewport?.removeEventListener('resize', syncNativeBounds);
-        window.visualViewport?.removeEventListener('scroll', syncNativeBounds);
-        if (boundsFrame) cancelAnimationFrame(boundsFrame);
-      }
+      // Native Media3 tracks WebView scrolling/layout directly; send only the
+      // initial slot bounds and avoid per-scroll JavaScript bridge updates.
+      await nativeMedia3.play({
+        url: nativeUrl,
+        headers: Object.keys(currentCandidate?.headers || {}).length ? currentCandidate.headers : (currentCandidate?.referer ? { Referer: currentCandidate.referer } : nativePlaybackHeaders),
+        subtitleText,
+        subtitleFormat,
+        position: resumeAt,
+        title: a.title || 'AnimeHub',
+        bounds: nativeBounds
+      });
       return 'closed';
     } catch (error) {
       if (stale()) return 'stale';
