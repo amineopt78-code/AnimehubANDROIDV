@@ -128,3 +128,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 
 /* Android Media3 owns playback controls; avoid showing inactive WebView controls below it. */
 .player-wrap.native-media3 .player-bar{display:none}
+
+/* The HTML video is only a size/position placeholder; Media3 renders the actual video here. */
+.player-wrap.native-media3 .video-stage video{visibility:hidden;}
+.player-wrap.native-media3 .video-stage{background:#000;}

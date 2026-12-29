@@ -357,7 +357,11 @@ function playEpisode(a, number) {
           width: Math.max(1, Math.round(rect.width)), height: Math.max(1, Math.round(rect.height))
         }}).catch(() => {});
       };
+      // Keep the native surface aligned with the placeholder while the page scrolls/resizes.
       window.addEventListener('resize', syncNativeBounds);
+      window.addEventListener('scroll', syncNativeBounds, true);
+      window.visualViewport?.addEventListener('resize', syncNativeBounds);
+      window.visualViewport?.addEventListener('scroll', syncNativeBounds);
       try {
         await nativeMedia3.play({
           url: nativeUrl,
@@ -370,6 +374,9 @@ function playEpisode(a, number) {
         });
       } finally {
         window.removeEventListener('resize', syncNativeBounds);
+        window.removeEventListener('scroll', syncNativeBounds, true);
+        window.visualViewport?.removeEventListener('resize', syncNativeBounds);
+        window.visualViewport?.removeEventListener('scroll', syncNativeBounds);
       }
       if (alive() && resumeLegacy) {
         video.currentTime = resumeAt / 1000;
