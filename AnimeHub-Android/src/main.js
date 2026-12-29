@@ -558,12 +558,14 @@ function playEpisode(a, number) {
     const ordered = ranked.map(candidate => streams[candidate.originalIndex]);
     streams.splice(0, streams.length, ...ordered);
     sourceSelect.length = 1;
-    sourceSelect.options[0].textContent = url ? 'رابط المكتبة / اختيار تلقائي' : 'اختيار تلقائي';
+    sourceSelect.options[0].value = '';
+    sourceSelect.options[0].textContent = 'اختر سيرفراً للتشغيل';
+    if (url) sourceSelect.add(new Option('رابط المكتبة', 'library'));
     streams.forEach((stream, index) => {
       sourceSelect.add(new Option(`${stream.server || stream.provider}${stream.quality ? ' · ' + stream.quality : ''}`, String(index)));
     });
     const selectedIndex = streams.findIndex(stream => stream.url === selectedUrl);
-    sourceSelect.value = selectedIndex >= 0 ? String(selectedIndex) : '';
+    sourceSelect.value = selectedUrl === url && url ? 'library' : (selectedIndex >= 0 ? String(selectedIndex) : '');
   }
 
   // طلب صفحة MediaFire من الجهاز نفسه (احتياط إن تعذر الحل من Cloudflare).
@@ -636,7 +638,7 @@ function playEpisode(a, number) {
     }
     if (isCloudServer(candidate)) deviceTried.add(candidate.url + '|' + mode);
     const index = streams.findIndex(x => x.url === candidate.url);
-    sourceSelect.value = candidate.key === 'library' || index < 0 ? '' : String(index);
+    sourceSelect.value = candidate.key === 'library' ? 'library' : (index < 0 ? '' : String(index));
     currentCandidateUrl = candidate.url;
     currentCandidate = candidate;
     currentUrl = candidate.url;
@@ -962,14 +964,18 @@ function playEpisode(a, number) {
   }
 
   sourceSelect.addEventListener('change', () => {
-    const stream = sourceSelect.value === '' ? null : streams[Number(sourceSelect.value)];
-    preferred = stream ? (stream.server ? `animehub:${stream.server}:${stream.quality || ''}` : stream.provider) : url ? 'library' : '';
+    if (sourceSelect.value === '') return;
+    const stream = sourceSelect.value === 'library' ? null : streams[Number(sourceSelect.value)];
+    preferred = sourceSelect.value === 'library' ? 'library'
+      : stream ? (stream.server ? `animehub:${stream.server}:${stream.quality || ''}` : stream.provider) : '';
     try { localStorage.setItem(preferenceKey, preferred); } catch {}
     failedSources.clear();
     deviceTried.clear();
-    const chosen = stream ? candidates().find(c => c.url === stream.url) : nextCandidate(autoCandidates(), failedSources, preferred);
+    const chosen = sourceSelect.value === 'library'
+      ? candidates().find(candidate => candidate.key === 'library')
+      : stream ? candidates().find(candidate => candidate.url === stream.url) : null;
     if (!chosen) return;
-    if (stream && nativeMedia3 && isCloudServer(chosen)) selectCloudServer(chosen);
+    if (isCloudServer(chosen)) selectCloudServer(chosen);
     else playCandidate(chosen, video.currentTime);
   });
 
@@ -1000,10 +1006,7 @@ function playEpisode(a, number) {
     }
     renderSourceOptions();
     // لا يوجد مصدر يعمل حالياً: نبدأ بأول مصدر وصل.
-    if (!currentUrl && !cloudChosen() && result.streams.length) {
-      const next = nextCandidate(autoCandidates(), failedSources, preferred);
-      if (next) { errorBox.classList.add('hidden'); playCandidate(next); }
-    }
+    // لا نشغّل أي مصدر تلقائياً عند فتح الحلقة؛ ينتظر التطبيق اختيار المستخدم للسيرفر.
     if (result.tracks.length) {
       if (!tracks.length) select.options[0].textContent = 'بدون ترجمة';
       translateButton.disabled = translating;
@@ -1206,7 +1209,6 @@ function playEpisode(a, number) {
     toast('تم حفظ عنوان الخادم');
   });
 
-  if (url) playCandidate({ key: 'library', url, referer: DEFAULT_REFERER, provider: 'library', type: url.includes('.m3u8') ? 'hls' : 'mp4' });
   discover();
 }
 function destroyPlayer() {
