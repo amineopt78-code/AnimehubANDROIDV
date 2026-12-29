@@ -12,9 +12,35 @@ import org.json.JSONObject;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 @CapacitorPlugin(name = "Media3Player")
 public class Media3PlayerPlugin extends Plugin {
+    private final ExecutorService resolverExecutor = Executors.newSingleThreadExecutor();
+
+    @PluginMethod
+    public void resolveMediaFire(PluginCall call) {
+        String url = call.getString("url");
+        if (url == null || url.isEmpty()) {
+            call.reject("رابط MediaFire غير موجود");
+            return;
+        }
+        resolverExecutor.execute(() -> {
+            try {
+                JSObject result = new JSObject();
+                result.put("url", MediaFireResolver.resolve(url));
+                call.resolve(result);
+            } catch (Exception error) {
+                call.reject(error.getMessage() == null ? "فشل حل رابط MediaFire" : error.getMessage());
+            }
+        });
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        resolverExecutor.shutdownNow();
+    }
     @PluginMethod
     public void play(PluginCall call) {
         String url = call.getString("url");
