@@ -115,7 +115,21 @@ export async function resolveMediaFireUrl(input, {
     }
     const direct = findDirectLink(String(response.data ?? ''), finalUrl.href);
     if (direct) return direct;
-    throw new Error('لم يُعثر على رابط تنزيل مباشر في صفحة MediaFire');
+    const body = String(response.data ?? '');
+    const contentType = response.headers?.['content-type'] || response.headers?.get?.('content-type') || 'unknown';
+    const markers = [...body.matchAll(/mediafire|download|scrambled|button|captcha|challenge|error/gi)]
+      .slice(0, 8)
+      .map(match => body.slice(Math.max(0, match.index - 100), Math.min(body.length, match.index + 220)).replace(/\s+/g, ' '))
+      .join(' || ');
+    const excerpt = (markers || body.slice(0, 500)).slice(0, 1400);
+    console.error('[AnimeHub MediaFireResolver] direct URL not found', {
+      status: response.status,
+      finalUrl: finalUrl.href,
+      contentType,
+      bodyLength: body.length,
+      excerpt
+    });
+    throw new Error('لم يُعثر على رابط تنزيل مباشر في صفحة MediaFire (HTTP ' + response.status + ', type=' + contentType + ', bytes=' + body.length + ', sample=' + excerpt.slice(0, 350) + ')');
   }
   throw new Error('تعذر حل رابط MediaFire');
 }
