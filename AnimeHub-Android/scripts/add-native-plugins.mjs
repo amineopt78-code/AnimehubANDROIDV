@@ -84,8 +84,11 @@ export function install(root) {
   writeFileSync(manifest, patchManifest(readFileSync(manifest, 'utf8'), media3Available));
 
   const gradle = join(root, 'android/app/build.gradle');
-  if (!existsSync(gradle)) throw new Error('app/build.gradle غير موجود في مشروع Android المولّد');
-  writeFileSync(gradle, patchGradle(readFileSync(gradle, 'utf8')));
+  if (existsSync(gradle)) {
+    writeFileSync(gradle, patchGradle(readFileSync(gradle, 'utf8')));
+  } else if (media3Available) {
+    throw new Error('app/build.gradle غير موجود في مشروع Android المولّد');
+  }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
