@@ -143,7 +143,7 @@ final class MediaFireResolver {
         }
         for (Element anchor : doc.select("a[href]")) candidates.add(anchor.attr("href"));
 
-        java.util.regex.Matcher directMatcher = Pattern.compile("(?:https?:)?//download[0-9]*\\.mediafire\\.com/[^\\s"'<>\\\\]+", Pattern.CASE_INSENSITIVE).matcher(html);
+        java.util.regex.Matcher directMatcher = Pattern.compile("(?:https?:)?//download[0-9]*\\.mediafire\\.com/[^\\s\"'<>\\\\]+", Pattern.CASE_INSENSITIVE).matcher(html);
         while (directMatcher.find()) candidates.add(directMatcher.group());
 
         for (String raw : candidates) {
