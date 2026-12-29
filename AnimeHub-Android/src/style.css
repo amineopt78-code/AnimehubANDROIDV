@@ -202,3 +202,7 @@ html,body,#app,#app *{-webkit-user-select:none!important;user-select:none!import
 /* Two bottom navigation items after moving Library into the side drawer. */
 .bottom-nav{grid-template-columns:repeat(2,minmax(0,1fr))}
 .bottom-nav .nav-item{min-width:0}
+
+/* Hide any legacy Library tab left by older markup; Library remains in the side drawer. */
+.bottom-nav .nav-item[data-tab="saved"], .bottom-nav .nav-item[data-tab="library"]{display:none!important}
+.bottom-nav{grid-template-columns:repeat(2,minmax(0,1fr))}
