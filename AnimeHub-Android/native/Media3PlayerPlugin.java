@@ -1,5 +1,7 @@
 package com.animehub.mobile;
 
+import android.content.pm.ActivityInfo;
+import android.content.res.Configuration;
 import android.app.Dialog;
 import android.graphics.Color;
 import android.net.Uri;
@@ -47,6 +49,7 @@ public class Media3PlayerPlugin extends Plugin {
     private File subtitleFile;
     private PluginCall activeCall;
     private boolean fullscreen = false;
+    private int originalOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
     private int boundX, boundY, boundWidth, boundHeight;
 
     @PluginMethod
@@ -74,6 +77,12 @@ public class Media3PlayerPlugin extends Plugin {
             boundHeight = Math.max(1, bounds.optInt("height", boundHeight));
             getActivity().runOnUiThread(this::applyBounds);
         }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void stop(PluginCall call) {
+        getActivity().runOnUiThread(() -> { if (playerDialog != null) playerDialog.dismiss(); });
         call.resolve();
     }
 
@@ -153,11 +162,17 @@ public class Media3PlayerPlugin extends Plugin {
             }
             menu.show();
         });
+        Button rotate = new Button(getContext()); rotate.setText("⟳");
+        rotate.setOnClickListener(v -> {
+            int current = getResources().getConfiguration().orientation;
+            getActivity().setRequestedOrientation(current == Configuration.ORIENTATION_LANDSCAPE
+                    ? ActivityInfo.SCREEN_ORIENTATION_PORTRAIT : ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+        });
         Button full = new Button(getContext()); full.setText("⛶");
         full.setOnClickListener(v -> { fullscreen = !fullscreen; applyBounds(); });
         Button close = new Button(getContext()); close.setText("✕");
         close.setOnClickListener(v -> { if (playerDialog != null) playerDialog.dismiss(); });
-        tools.addView(speed); tools.addView(full); tools.addView(close);
+        tools.addView(speed); tools.addView(rotate); tools.addView(full); tools.addView(close);
         FrameLayout.LayoutParams toolParams = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
         root.addView(tools, toolParams);
 
@@ -186,11 +201,13 @@ public class Media3PlayerPlugin extends Plugin {
         if (position > 0) player.seekTo(position);
         player.prepare(); player.play();
 
+        originalOrientation = getActivity().getRequestedOrientation();
         playerDialog = new Dialog(getActivity(), android.R.style.Theme_Black_NoTitleBar_Fullscreen);
         playerDialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         playerDialog.setContentView(root);
         playerDialog.setOnDismissListener(d -> {
             releasePlayer();
+            getActivity().setRequestedOrientation(originalOrientation);
             playerDialog = null;
             PluginCall finished = activeCall; activeCall = null;
             if (finished != null) { JSObject result = new JSObject(); result.put("closed", true); finished.resolve(result); }

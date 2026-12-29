@@ -295,7 +295,7 @@ function playEpisode(a, number) {
   const stage = video.parentElement;
   const nativeMedia3 = Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('Media3Player') ? registerPlugin('Media3Player') : null;
   const nativeButton = $('#stage-native');
-  nativeButton.hidden = !nativeMedia3;
+  nativeButton.hidden = true; // Media3 هو المشغّل الأساسي؛ لا نعرض زر مشغّل ثانٍ.
   let nativeSubtitleTrack = null;
   let nativePlaybackHeaders = {};
   // يفتح المصدر الحالي في Media3. يعيد 'closed' أو 'ass' (تبقى على المشغّل القديم) أو 'error' أو 'stale'.
@@ -318,7 +318,8 @@ function playEpisode(a, number) {
         subtitleText = shiftVtt(toVtt(subtitleText), offset);
         subtitleFormat = 'vtt';
       }
-      let nativeUrl = currentUrl || currentCandidate?.url || '';
+      // استخدم رابط المصدر المختار مباشرة، لا عنوان الوسيط المحلي الخاص بالمشغّل القديم.
+      let nativeUrl = currentCandidate?.url || currentUrl || '';
       if (currentCandidate && isCloudServer(currentCandidate)) {
         const server = String(currentCandidate.server || '').toUpperCase();
         const original = currentCandidate.originalUrl || currentCandidate.url;
@@ -359,7 +360,7 @@ function playEpisode(a, number) {
       try {
         await nativeMedia3.play({
           url: nativeUrl,
-          headers: Object.keys(nativePlaybackHeaders).length ? nativePlaybackHeaders : (currentCandidate?.headers || {}),
+          headers: Object.keys(currentCandidate?.headers || {}).length ? currentCandidate.headers : (currentCandidate?.referer ? { Referer: currentCandidate.referer } : nativePlaybackHeaders),
           subtitleText,
           subtitleFormat,
           position: resumeAt,
@@ -600,6 +601,7 @@ function playEpisode(a, number) {
     sourceSelect.value = candidate.key === 'library' || index < 0 ? '' : String(index);
     currentCandidateUrl = candidate.url;
     currentCandidate = candidate;
+    currentUrl = candidate.url;
     currentMode = mode;
     const serverType = String(candidate.server || '').toUpperCase();
     if (isCloudServer(candidate)) {
@@ -626,6 +628,17 @@ function playEpisode(a, number) {
       } catch (error) {
         if (!alive() || generation !== candidateGeneration) return;
         fail('تعذر تجهيز سيرفر ' + serverType + ': ' + (error.message || 'خطأ غير معروف'));
+      }
+      return;
+    }
+    // Media3 هو المشغّل الأساسي على Android لكل المصادر، بما فيها Anivexa.
+    // نمرر رابط المصدر الأصلي وترويساته كما وصلت من الـResolver، دون وسيط WebView.
+    if (nativeMedia3) {
+      const result = await openNative(resumeAt);
+      if (!alive() || generation !== candidateGeneration) return;
+      if (result === 'ass' || result === 'error') {
+        const delivery = candidate.headers && Object.keys(candidate.headers).length ? { headers: candidate.headers, strict: true } : candidate.referer;
+        playSource(candidate.url, resumeAt, delivery);
       }
       return;
     }
@@ -1149,7 +1162,7 @@ function playEpisode(a, number) {
     toast('تم حفظ عنوان الخادم');
   });
 
-  if (url) playSource(url);
+  if (url) playCandidate({ key: 'library', url, referer: DEFAULT_REFERER, provider: 'library', type: url.includes('.m3u8') ? 'hls' : 'mp4' });
   discover();
 }
 function destroyPlayer() {
