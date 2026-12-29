@@ -43,6 +43,10 @@ jobs:
         working-directory: AnimeHub-Android
         run: npm install --no-audit --no-fund
 
+      - name: Run JavaScript and installer tests
+        working-directory: AnimeHub-Android
+        run: npm test
+
       - name: Generate Android project
         working-directory: AnimeHub-Android
         run: npx cap add android
