@@ -298,9 +298,12 @@ function playEpisode(a, number) {
   nativeButton.hidden = !nativeMedia3;
   let nativeSubtitleTrack = null;
   let nativePlaybackHeaders = {};
-  nativeButton.addEventListener('click', async () => {
-    if (!nativeMedia3 || (!currentUrl && !currentCandidate?.url)) return;
-    const resumeAt = Math.max(0, Math.round((video.currentTime || 0) * 1000));
+  // يفتح المصدر الحالي في Media3. يعيد 'closed' أو 'ass' (تبقى على المشغّل القديم) أو 'error' أو 'stale'.
+  async function openNative(seconds = video.currentTime || 0) {
+    if (!nativeMedia3 || (!currentUrl && !currentCandidate?.url)) return 'stale';
+    const generation = candidateGeneration;
+    const stale = () => !alive() || generation !== candidateGeneration;
+    const resumeAt = Math.max(0, Math.round(seconds * 1000));
     const resumeLegacy = !video.paused && Boolean(video.currentSrc || video.getAttribute('src') || state.hls);
     let subtitleText = '';
     let subtitleFormat = '';
@@ -310,7 +313,7 @@ function playEpisode(a, number) {
         subtitleFormat = detectFormat(subtitleText, nativeSubtitleTrack.format);
         if (subtitleFormat === 'ass') {
           toast('ترجمة ASS تستمر عبر المشغّل القديم للحفاظ على تنسيقها');
-          return;
+          return 'ass';
         }
         subtitleText = shiftVtt(toVtt(subtitleText), offset);
         subtitleFormat = 'vtt';
@@ -338,6 +341,7 @@ function playEpisode(a, number) {
         }
       }
       if (!nativeUrl) throw new Error('لم يتم العثور على رابط صالح للمشغّل الجديد');
+      if (stale()) return 'stale';
       video.pause();
       await nativeMedia3.play({
         url: nativeUrl,
@@ -351,11 +355,22 @@ function playEpisode(a, number) {
         video.currentTime = resumeAt / 1000;
         video.play().catch(() => {});
       }
+      return 'closed';
     } catch (error) {
-      if (alive() && resumeLegacy) video.play().catch(() => {});
-      toast('تعذر فتح مشغل Media3: ' + (error?.message || 'خطأ غير معروف'));
+      if (stale()) return 'stale';
+      if (resumeLegacy) video.play().catch(() => {});
+      const message = 'تعذر فتح مشغل Media3: ' + (error?.message || 'خطأ غير معروف');
+      toast(message);
+      // لا يوجد تشغيل قديم خلفه: نُبقي السبب ظاهراً مع صفحة المزود الرسمية.
+      if (!currentUrl && currentCandidate && isCloudServer(currentCandidate)) {
+        errorBox.querySelector('span').textContent = message;
+        offerOfficialPage(currentCandidate);
+        errorBox.classList.remove('hidden');
+      }
+      return 'error';
     }
-  });
+  }
+  nativeButton.addEventListener('click', () => openNative());
   const numbers = state.numbers || [];
   const seek = seconds => { video.currentTime = Math.max(0, Math.min(video.duration || Infinity, video.currentTime + seconds)); };
   $('#seek-back').onclick = () => seek(-10);
@@ -472,6 +487,10 @@ function playEpisode(a, number) {
     ...(url ? [{ key: 'library', url, referer: DEFAULT_REFERER, provider: 'library', type: url.includes('.m3u8') ? 'hls' : 'mp4' }] : []),
     ...streams.map(x => ({ key: x.server ? `animehub:${x.server}:${x.quality || ''}` : x.provider, url: x.url, originalUrl: x.originalUrl || x.url, quality: x.quality || '', referer: x.referer || DEFAULT_REFERERS[x.provider] || '', provider: x.provider, server: x.server, type: x.type, headers: x.headers }))
   ];
+
+  // مع توفر Media3 لا يُختار PD/MF/MF2 تلقائياً: اختياره من القائمة هو ما يفتح المشغّل.
+  const autoCandidates = () => nativeMedia3 ? candidates().filter(c => !isCloudServer(c)) : candidates();
+  const cloudChosen = () => Boolean(nativeMedia3 && currentCandidate && isCloudServer(currentCandidate));
 
   // اعرض السيرفرات بنفس أولوية التشغيل، مع إبقاء قيمة الخيار مرتبطة بالرابط لا بترتيب وصول الشبكة.
   function renderSourceOptions() {
@@ -656,7 +675,7 @@ function playEpisode(a, number) {
     }
     if (currentUrl) failedSources.add(currentUrl);
     if (currentCandidateUrl) failedSources.add(currentCandidateUrl);
-    const next = nextCandidate(candidates(), failedSources, preferred);
+    const next = nextCandidate(autoCandidates(), failedSources, preferred);
     if (next) {
       toast('المصدر لا يعمل، ننتقل إلى ' + (next.key === 'library' ? 'رابط المكتبة' : next.provider));
       playCandidate(next, video.currentTime);
@@ -775,8 +794,9 @@ function playEpisode(a, number) {
     fail(`تعذر تشغيل هذا المصدر (video ${video.error?.code || '?'}${detail ? ': ' + detail : ''}). اختر مصدراً آخر.`);
   });
   $('#video-retry').addEventListener('click', () => {
+    if (cloudChosen() && !currentUrl) { selectCloudServer(currentCandidate); return; }
     failedSources.clear();
-    const next = nextCandidate(candidates(), failedSources, preferred);
+    const next = nextCandidate(autoCandidates(), failedSources, preferred);
     if (next) playCandidate(next, video.currentTime);
   });
   $('#stage-full').addEventListener('click', () => {
@@ -838,14 +858,44 @@ function playEpisode(a, number) {
     }
   });
 
+  // يوقف المشغّل القديم تماماً حتى لا يعمل خلف Media3 أو يبدّل المصدر بعده.
+  function unloadWebPlayer() {
+    clearTimeout(watchdog);
+    deliveryToken += 1;
+    if (state.hls) { state.hls.destroy(); state.hls = null; }
+    deliverySession?.close();
+    deliverySession = null;
+    deliveredSrc = '';
+    currentUrl = '';
+    nativePlaybackHeaders = {};
+    showQualities([]);
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+    errorBox.classList.add('hidden');
+    errorBox.querySelector('.official-page')?.remove();
+  }
+
+  async function selectCloudServer(candidate) {
+    const seconds = video.currentTime || episodeState(a.id, number)?.time || 0;
+    candidateGeneration += 1;
+    unloadWebPlayer();
+    currentCandidate = candidate;
+    currentCandidateUrl = candidate.url;
+    // ترجمة ASS لا يدعمها Media3: يبقى هذا السيرفر على المشغّل القديم.
+    if (await openNative(seconds) === 'ass') playCandidate(candidate, seconds);
+  }
+
   sourceSelect.addEventListener('change', () => {
     const stream = sourceSelect.value === '' ? null : streams[Number(sourceSelect.value)];
     preferred = stream ? (stream.server ? `animehub:${stream.server}:${stream.quality || ''}` : stream.provider) : url ? 'library' : '';
     try { localStorage.setItem(preferenceKey, preferred); } catch {}
     failedSources.clear();
     deviceTried.clear();
-    const chosen = stream ? candidates().find(c => c.url === stream.url) : nextCandidate(candidates(), failedSources, preferred);
-    if (chosen) playCandidate(chosen, video.currentTime);
+    const chosen = stream ? candidates().find(c => c.url === stream.url) : nextCandidate(autoCandidates(), failedSources, preferred);
+    if (!chosen) return;
+    if (stream && nativeMedia3 && isCloudServer(chosen)) selectCloudServer(chosen);
+    else playCandidate(chosen, video.currentTime);
   });
 
   async function tryArabic() {
@@ -875,8 +925,8 @@ function playEpisode(a, number) {
     }
     renderSourceOptions();
     // لا يوجد مصدر يعمل حالياً: نبدأ بأول مصدر وصل.
-    if (!currentUrl && result.streams.length) {
-      const next = nextCandidate(candidates(), failedSources, preferred);
+    if (!currentUrl && !cloudChosen() && result.streams.length) {
+      const next = nextCandidate(autoCandidates(), failedSources, preferred);
       if (next) { errorBox.classList.add('hidden'); playCandidate(next); }
     }
     if (result.tracks.length) {
@@ -947,8 +997,8 @@ function playEpisode(a, number) {
               streams.push({ url, originalUrl, quality: item.quality || '', type: server === 'PD' ? 'mp4' : 'mediafire', server, provider: 'animehub' });
             }
             renderSourceOptions();
-            if (!currentUrl) {
-              const next = nextCandidate(candidates(), failedSources, preferred);
+            if (!currentUrl && !cloudChosen()) {
+              const next = nextCandidate(autoCandidates(), failedSources, preferred);
               if (next) playCandidate(next);
             }
             if (data.sourceUnavailable) reportWitcherStatus(data.error || 'تعذر الوصول إلى خدمة السيرفرات السحابية.');
