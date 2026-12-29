@@ -49,6 +49,10 @@ public class Media3PlayerPlugin extends Plugin {
     private boolean fullscreen = false;
     private int originalOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
     private int boundX, boundY, boundWidth, boundHeight;
+    private View webView;
+    private View.OnScrollChangeListener webScrollListener;
+    private View.OnLayoutChangeListener webLayoutListener;
+    private View.OnLayoutChangeListener decorLayoutListener;
 
     @PluginMethod
     public void resolveMediaFire(PluginCall call) {
@@ -141,6 +145,8 @@ public class Media3PlayerPlugin extends Plugin {
         root.setBackgroundColor(Color.BLACK);
         playerView = new PlayerView(getContext());
         playerView.setUseController(true);
+        playerView.setControllerAutoShow(true);
+        playerView.setControllerHideOnTouch(true);
         playerView.setPlayer(player);
         root.addView(playerView, new FrameLayout.LayoutParams(-1, -1));
 
@@ -206,8 +212,16 @@ public class Media3PlayerPlugin extends Plugin {
         playerOverlay = root;
         overlayParent.addView(playerOverlay, new FrameLayout.LayoutParams(1, 1));
         playerOverlay.bringToFront();
+        webView = getBridge().getWebView();
+        webScrollListener = (v, scrollX, scrollY, oldScrollX, oldScrollY) -> applyBounds();
+        webLayoutListener = (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> applyBounds();
+        decorLayoutListener = (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> applyBounds();
+        if (webView != null) {
+            webView.setOnScrollChangeListener(webScrollListener);
+            webView.addOnLayoutChangeListener(webLayoutListener);
+        }
+        decor.addOnLayoutChangeListener(decorLayoutListener);
         applyBounds();
-        playerView.hideController();
     }
 
     private void applyBounds() {
@@ -230,12 +244,16 @@ public class Media3PlayerPlugin extends Plugin {
         }
         decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
         float scale = getBridge().getWebView().getScale();
+        View currentWebView = webView != null ? webView : getBridge().getWebView();
+        if (currentWebView == null) return;
         int[] web = new int[2];
         int[] parent = new int[2];
-        getBridge().getWebView().getLocationOnScreen(web);
+        currentWebView.getLocationOnScreen(web);
         overlayParent.getLocationOnScreen(parent);
-        int x = web[0] - parent[0] + Math.round(boundX * scale);
-        int y = web[1] - parent[1] + Math.round(boundY * scale);
+        // Bounds are CSS viewport coordinates captured once. Native WebView scroll
+        // offsets are applied synchronously here, avoiding asynchronous JS/RAF IPC.
+        int x = web[0] - parent[0] + Math.round(boundX * scale) - currentWebView.getScrollX();
+        int y = web[1] - parent[1] + Math.round(boundY * scale) - currentWebView.getScrollY();
         int width = Math.max(1, Math.round(boundWidth * scale));
         int height = Math.max(1, Math.round(boundHeight * scale));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(width, height);
@@ -248,6 +266,12 @@ public class Media3PlayerPlugin extends Plugin {
 
     private void removePlayerOverlay() {
         if (playerOverlay == null) return;
+        if (webView != null) {
+            if (webScrollListener != null) webView.setOnScrollChangeListener((View.OnScrollChangeListener) null);
+            if (webLayoutListener != null) webView.removeOnLayoutChangeListener(webLayoutListener);
+        }
+        if (overlayParent != null && decorLayoutListener != null) overlayParent.removeOnLayoutChangeListener(decorLayoutListener);
+        webView = null; webScrollListener = null; webLayoutListener = null; decorLayoutListener = null;
         if (overlayParent != null) overlayParent.removeView(playerOverlay);
         playerOverlay = null;
         overlayParent = null;
