@@ -34,6 +34,8 @@ const posterOf = a => { const poster = String(a?.poster || '').trim(); if (!post
 const episodesOf = a => a.links && typeof a.links === 'object' ? Object.entries(a.links).filter(([,url]) => typeof url === 'string' && url.trim()) : [];
 
 async function loadLibrary() {
+  // اكتشاف الأنميات مستقل عن مستودع روابط الحلقات القديم.
+  loadDiscover();
   try {
     const { data, offline } = await fetchLibrary(LIBRARY_URL);
     if (offline) toast('لا يوجد اتصال، نعرض آخر نسخة محفوظة من المكتبة');
@@ -43,7 +45,6 @@ async function loadLibrary() {
     renderGenres();
     renderHome();
     loadRows();
-    loadDiscover();
     const featured = data.find(a => a.poster) || data[0];
     if (featured?.poster) $('#hero').style.setProperty('--hero-art', `url("${encodeURI(posterOf(featured))}")`);
     if (featured) {
@@ -52,8 +53,10 @@ async function loadLibrary() {
       $('#hero-action').onclick = () => openAnime(featured.id);
     }
   } catch (err) {
-    $('#anime-grid').innerHTML = `<div class="error">تعذّر تحميل المكتبة. تحقق من اتصال الإنترنت ثم أعد المحاولة.<small>${escapeHtml(err.message)}</small><button class="secondary-btn" id="retry">إعادة المحاولة</button></div>`;
-    $('#retry')?.addEventListener('click', loadLibrary);
+    if (!state.discover.length) {
+      $('#anime-grid').innerHTML = `<div class="error">تعذّر تحميل الأنميات. تحقق من اتصال الإنترنت ثم أعد المحاولة.<small>${escapeHtml(err.message)}</small><button class="secondary-btn" id="retry">إعادة المحاولة</button></div>`;
+      $('#retry')?.addEventListener('click', loadLibrary);
+    } else toast('تعذر تحديث روابط المكتبة القديمة؛ الاكتشاف يعمل من AniList');
   }
 }
 
