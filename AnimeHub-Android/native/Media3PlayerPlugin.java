@@ -97,6 +97,7 @@ public class Media3PlayerPlugin extends Plugin {
             intent.putExtra("subtitleFormat", call.getData().optString("subtitleFormat", ""));
             intent.putExtra("subtitleLanguage", call.getData().optString("subtitleLanguage", "ar"));
             intent.putExtra("position", call.getData().optLong("position", 0L));
+            intent.putExtra("progressKey", call.getData().optString("progressKey", url));
             String subtitleUrl = call.getString("subtitleUrl");
             if (subtitleUrl != null && !subtitleUrl.isEmpty()) intent.putExtra("subtitleUrl", subtitleUrl);
             String subtitleMimeType = call.getString("subtitleMimeType");
