@@ -129,11 +129,23 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 /* Android Media3 owns playback controls; avoid showing inactive WebView controls below it. */
 .player-wrap.native-media3 .player-bar{display:none}
 
-/* The HTML video is only a size/position placeholder; Media3 renders the actual video here. */
-.player-wrap.native-media3 .video-stage video{visibility:hidden;}
-.player-wrap.native-media3 .video-stage{background:#000;}
-
-/* On Android, the HTML video is only a geometry placeholder. Media3 owns all playback. */
-.player-wrap.native-media3 .video-stage video,
+/* Media3 is rendered directly over the original inline video slot, never in a dialog/window.
+   Keep a stable 16:9 DOM placeholder so the native PlayerView gets the exact same rectangle. */
+.player-wrap.native-media3 .video-stage{
+  position:relative;
+  width:100%;
+  aspect-ratio:16/9;
+  min-height:0;
+  height:auto;
+  background:#000;
+  overflow:hidden;
+}
+.player-wrap.native-media3 .video-stage video{
+  display:block!important;
+  visibility:hidden;
+  width:100%;
+  height:100%;
+  max-height:none;
+  aspect-ratio:16/9;
+}
 .player-wrap.native-media3 .video-stage > .stage-full{display:none!important}
-.player-wrap.native-media3 .video-stage{min-height:180px;}
