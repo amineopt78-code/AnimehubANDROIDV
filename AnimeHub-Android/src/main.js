@@ -371,11 +371,11 @@ function playEpisode(a, number) {
           nativeMedia3.updateBounds({ bounds: next }).catch(() => {});
         });
       };
-      // Batch position updates once per frame to prevent jitter from overlapping window moves.
+      // Keep the native overlay anchored while the page scrolls. Moving a separate
+      // Android window on every WebView scroll frame causes visible jitter.
+      // Reposition only when the viewport geometry itself changes.
       window.addEventListener('resize', syncNativeBounds, { passive: true });
-      window.addEventListener('scroll', syncNativeBounds, { passive: true, capture: true });
       window.visualViewport?.addEventListener('resize', syncNativeBounds, { passive: true });
-      window.visualViewport?.addEventListener('scroll', syncNativeBounds, { passive: true });
       try {
         await nativeMedia3.play({
           url: nativeUrl,
