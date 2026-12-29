@@ -90,13 +90,13 @@ public class Media3PlayerPlugin extends Plugin {
             intent.setPackage("com.amine.ahplayer");
             intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
             intent.putExtra("url", url);
-            intent.putExtra("title", call.getString("title", "AnimeHub"));
+            intent.putExtra("title", call.getData().optString("title", "AnimeHub"));
             intent.putExtra("headersJson", call.getObject("headers") == null
                     ? "{}" : call.getObject("headers").toString());
-            intent.putExtra("subtitleText", call.getString("subtitleText", ""));
-            intent.putExtra("subtitleFormat", call.getString("subtitleFormat", ""));
-            intent.putExtra("subtitleLanguage", call.getString("subtitleLanguage", "ar"));
-            intent.putExtra("position", call.getLong("position", 0L));
+            intent.putExtra("subtitleText", call.getData().optString("subtitleText", ""));
+            intent.putExtra("subtitleFormat", call.getData().optString("subtitleFormat", ""));
+            intent.putExtra("subtitleLanguage", call.getData().optString("subtitleLanguage", "ar"));
+            intent.putExtra("position", call.getData().optLong("position", 0L));
             String subtitleUrl = call.getString("subtitleUrl");
             if (subtitleUrl != null && !subtitleUrl.isEmpty()) intent.putExtra("subtitleUrl", subtitleUrl);
             String subtitleMimeType = call.getString("subtitleMimeType");
