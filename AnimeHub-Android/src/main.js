@@ -11,6 +11,7 @@ import { rankSources, findUsable } from './source-subtitle.js';
 import { nextCandidate, rankCandidates } from './failover.js';
 import { getServerUrl, setServerUrl, centralTranslation, searchSubDL, requestInfo, sendRequest } from './central.js';
 import { createSubtitleSession, fetchSubtitle } from './subtitles.js';
+import { detectFormat } from './subtitle-format.js';
 import { applySubDL, subdlQuery, waitForProviders } from './subdl-player.js';
 import { getApiKey, setApiKey, translateSubtitle } from './translate.js';
 import { readSubtitle, saveSubtitle, deleteSubtitle } from './cache.js';
@@ -233,6 +234,7 @@ function playEpisode(a, number) {
         <video id="video" controls controlslist="nofullscreen" playsinline autoplay></video>
         <button id="stage-full" class="stage-full" aria-label="ملء الشاشة">⛶</button>
         <button id="stage-rotate" class="stage-full stage-rotate" aria-label="تدوير الشاشة">⟳</button>
+        <button id="stage-native" class="stage-full stage-native" aria-label="تشغيل بالمشغل الأصلي" title="مشغل Media3">M3</button>
       </div>
       <div id="video-error" class="video-error hidden" role="alert"><span></span><button id="video-retry" class="secondary-btn">إعادة المحاولة</button></div>
       <div class="player-bar" dir="ltr">
@@ -280,6 +282,43 @@ function playEpisode(a, number) {
     </div>`;
   const video = $('#video');
   const stage = video.parentElement;
+  const nativeMedia3 = Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('Media3Player') ? registerPlugin('Media3Player') : null;
+  const nativeButton = $('#stage-native');
+  nativeButton.hidden = !nativeMedia3;
+  let nativeSubtitleTrack = null;
+  let nativePlaybackHeaders = {};
+  nativeButton.addEventListener('click', async () => {
+    if (!nativeMedia3 || !currentUrl) return;
+    const resumeAt = Math.max(0, Math.round((video.currentTime || 0) * 1000));
+    let subtitleText = '';
+    let subtitleFormat = '';
+    try {
+      if (nativeSubtitleTrack && enabled.checked) {
+        subtitleText = await fetchSubtitle(nativeSubtitleTrack);
+        subtitleFormat = detectFormat(subtitleText, nativeSubtitleTrack.format);
+        if (subtitleFormat === 'ass') {
+          toast('ترجمة ASS تستمر عبر المشغّل القديم للحفاظ على تنسيقها');
+          return;
+        }
+      }
+      video.pause();
+      await nativeMedia3.play({
+        url: currentUrl,
+        headers: nativePlaybackHeaders,
+        subtitleText,
+        subtitleFormat,
+        position: resumeAt,
+        title: a.title || 'AnimeHub'
+      });
+      if (alive()) {
+        video.currentTime = resumeAt / 1000;
+        video.play().catch(() => {});
+      }
+    } catch (error) {
+      if (alive()) video.play().catch(() => {});
+      toast('تعذر فتح مشغل Media3: ' + (error?.message || 'خطأ غير معروف'));
+    }
+  });
   const numbers = state.numbers || [];
   const seek = seconds => { video.currentTime = Math.max(0, Math.min(video.duration || Infinity, video.currentTime + seconds)); };
   $('#seek-back').onclick = () => seek(-10);
@@ -661,6 +700,7 @@ function playEpisode(a, number) {
       hls.attachMedia(video);
       state.hls = hls;
     };
+    nativePlaybackHeaders = delivery.headers;
     const link = { url: source, kind: source.includes('.m3u8') && Hls.isSupported() ? 'hls' : 'direct', headers: delivery.headers };
     const token = ++deliveryToken;
     // التسليم الفعلي للمشغّل: HLS عبر المحمّل الأصلي، الملفات عبر الوسيط الأصلي إن لزمت ترويسات.
@@ -732,6 +772,7 @@ function playEpisode(a, number) {
     status.textContent = 'جارٍ تحميل ' + track.label + '...';
     if (embedded && state.hls) { embedded = false; state.hls.subtitleTrack = -1; }
     if (!await session.load(track)) return false;
+    nativeSubtitleTrack = track;
     session.setEnabled(enabled.checked);
     status.textContent = `الترجمة: ${track.label} · ${track.provider} (قد يختلف التوقيت بين المصادر)`;
     return true;
@@ -740,6 +781,7 @@ function playEpisode(a, number) {
   select.addEventListener('change', async () => {
     userPicked = true;
     if (select.value === '') {
+      nativeSubtitleTrack = null;
       session.dispose();
       status.textContent = 'الترجمة متوقفة';
       return;
