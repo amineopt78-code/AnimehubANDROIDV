@@ -244,6 +244,15 @@ function playEpisode(a, number) {
   const url = a.links?.[number] || '';
   destroyPlayer();
   $('#player-area').innerHTML = `
+    <section id="cloud-server-section" class="server-section">
+      <div class="server-section-heading"><h3>السيرفرات الخارجية</h3><span>تفتح في AH Player</span></div>
+      <div id="cloud-server-list" class="server-button-list"><p class="server-empty">جارٍ البحث عن PD وMF وMF2...</p></div>
+      <ul id="witcher-status" class="provider-status"></ul>
+    </section>
+    <section id="anivexa-section" class="server-section anivexa-section">
+      <div class="server-section-heading"><h3>Anivexa</h3><span>المشاهدة داخل AnimeHub</span></div>
+      <p class="anivexa-hint">إذا لم تعمل السيرفرات السابقة، فحاول المشاهدة من هنا.</p>
+      <div id="anivexa-server-list" class="server-button-list"><p class="server-empty">جارٍ البحث عن سيرفرات Anivexa...</p></div>
     <div class="player-wrap">
       <div class="video-stage">
         <video id="video" controls controlslist="nofullscreen" playsinline autoplay></video>
@@ -292,9 +301,9 @@ function playEpisode(a, number) {
         <button id="discover-retry" class="secondary-btn hidden">إعادة البحث</button>
       </div>
       <ul id="provider-status" class="provider-status"></ul>
-      <ul id="witcher-status" class="provider-status"></ul>
       <div class="episode-nav"><button id="prev-episode" class="secondary-btn">الحلقة السابقة</button><strong>الحلقة ${escapeHtml(number)}</strong><button id="next-episode" class="secondary-btn">الحلقة التالية</button></div>
-    </div>`;
+    </div>
+    </section>`;
   const video = $('#video');
   const stage = video.parentElement;
   const nativeMedia3 = Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('Media3Player') ? registerPlugin('Media3Player') : null;
@@ -365,7 +374,8 @@ function playEpisode(a, number) {
           subtitleText,
           subtitleFormat,
           subtitleLanguage: 'ar',
-          position: resumeAt
+          position: resumeAt,
+          progressKey: String(a.id) + ':' + String(number)
         });
         return 'closed';
       }
@@ -566,6 +576,7 @@ function playEpisode(a, number) {
     });
     const selectedIndex = streams.findIndex(stream => stream.url === selectedUrl);
     sourceSelect.value = selectedUrl === url && url ? 'library' : (selectedIndex >= 0 ? String(selectedIndex) : '');
+    renderServerSections();
   }
 
   // طلب صفحة MediaFire من الجهاز نفسه (احتياط إن تعذر الحل من Cloudflare).
@@ -588,6 +599,38 @@ function playEpisode(a, number) {
 
   // سيرفرات PD/MF/MF2 القادمة من الكاش السحابي فقط (provider = animehub). بقية مصادر Anivexa لا تمر من هنا.
   const isCloudServer = candidate => candidate.provider === 'animehub' && ['PD', 'MF', 'MF2'].includes(String(candidate.server || '').toUpperCase());
+  function renderServerSections() {
+    const cloudBox = $('#cloud-server-list');
+    const anivexaBox = $('#anivexa-server-list');
+    if (!cloudBox || !anivexaBox) return;
+    const all = candidates();
+    const cloud = all.filter(isCloudServer);
+    const anivexa = all.filter(candidate => !isCloudServer(candidate));
+    const makeButton = (candidate, label, cloudServer) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'server-choice' + (currentCandidateUrl === candidate.url ? ' active' : '');
+      button.textContent = label;
+      button.addEventListener('click', () => {
+        failedSources.clear();
+        if (cloudServer) selectCloudServer(candidate);
+        else {
+          preferred = candidate.key === 'library' ? 'library' : (candidate.server ? `animehub:${candidate.server}:${candidate.quality || ''}` : candidate.provider);
+          try { localStorage.setItem(preferenceKey, preferred); } catch {}
+          playCandidate(candidate, episodeState(a.id, number)?.time || 0);
+        }
+      });
+      return button;
+    };
+    cloudBox.replaceChildren();
+    if (!cloud.length) cloudBox.innerHTML = '<p class="server-empty">لم يتم العثور على سيرفرات PD أو MF أو MF2 حتى الآن.</p>';
+    else cloud.forEach(candidate => cloudBox.append(makeButton(candidate,
+      String(candidate.server).toUpperCase() + (candidate.quality ? ' · ' + candidate.quality : ''), true)));
+    anivexaBox.replaceChildren();
+    if (!anivexa.length) anivexaBox.innerHTML = '<p class="server-empty">جارٍ البحث عن سيرفرات المشاهدة...</p>';
+    else anivexa.forEach(candidate => anivexaBox.append(makeButton(candidate,
+      candidate.key === 'library' ? 'رابط المكتبة' : (candidate.server || candidate.provider || 'Anivexa'), false)));
+  }
   const pixeldrainDirect = value => {
     try {
       const u = new URL(value);
@@ -1075,10 +1118,6 @@ function playEpisode(a, number) {
               streams.push({ url, originalUrl, quality: item.quality || '', type: server === 'PD' ? 'mp4' : 'mediafire', server, provider: 'animehub' });
             }
             renderSourceOptions();
-            if (!currentUrl && !cloudChosen()) {
-              const next = nextCandidate(autoCandidates(), failedSources, preferred);
-              if (next) playCandidate(next);
-            }
             if (data.sourceUnavailable) reportWitcherStatus(data.error || 'تعذر الوصول إلى خدمة السيرفرات السحابية.');
             else if (!(data.items || []).length) reportWitcherStatus('لم تُعثر روابط PD أو MF أو MF2 لهذه الحلقة.');
           })
