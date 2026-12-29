@@ -12,7 +12,7 @@ const REGISTRATIONS = [
 export function patchMainActivity(source, registrations = REGISTRATIONS) {
   let out = source;
   if (!/onCreate\s*\(/.test(out)) {
-    const block = REGISTRATIONS.join('\n        ');
+    const block = registrations.join('\n        ');
     out = out.replace(/public class MainActivity extends BridgeActivity\s*\{\s*\}/,
       'public class MainActivity extends BridgeActivity {\n' +
       '    @Override\n' +
@@ -27,7 +27,7 @@ export function patchMainActivity(source, registrations = REGISTRATIONS) {
       if (!out.includes(registration)) out = out.replace(marker, '$1\n        ' + registration);
     }
   }
-  for (const registration of REGISTRATIONS) {
+  for (const registration of registrations) {
     if (!out.includes(registration)) throw new Error('تعذر تسجيل الإضافة: ' + registration);
   }
   return out;
