@@ -5,6 +5,7 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
 import android.view.Gravity;
+import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
@@ -157,7 +158,12 @@ public class Media3PlayerPlugin extends Plugin {
 
         FrameLayout root = new FrameLayout(getContext());
         root.setBackgroundColor(Color.BLACK);
-        playerView = new PlayerView(getContext());
+        int playerLayoutId = getContext().getResources().getIdentifier(
+                "animehub_media3_player_view", "layout", getContext().getPackageName());
+        if (playerLayoutId == 0) {
+            throw new IllegalStateException("ملف تخطيط Media3 غير مثبت؛ أعد مزامنة الإضافة الأصلية");
+        }
+        playerView = (PlayerView) LayoutInflater.from(getContext()).inflate(playerLayoutId, root, false);
         playerView.setUseController(true);
         playerView.setControllerAutoShow(true);
         playerView.setControllerHideOnTouch(true);
