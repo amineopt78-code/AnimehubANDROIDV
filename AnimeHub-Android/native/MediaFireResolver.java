@@ -45,8 +45,10 @@ final class MediaFireResolver {
             connection.setRequestMethod("GET");
             connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
             connection.setReadTimeout(READ_TIMEOUT_MS);
-            connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36");
-            connection.setRequestProperty("Accept", "text/html,application/xhtml+xml");
+            connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36");
+            // Match the experimental app request headers exactly; do not attempt to solve
+            // or evade any server-side protection challenge.
+            connection.setRequestProperty("Accept", "text/html");
             connection.setRequestProperty("Accept-Language", "ar,en-US;q=0.9,en;q=0.8");
             String cookie = cookies.get(host);
             if (cookie != null && !cookie.isEmpty()) connection.setRequestProperty("Cookie", cookie);
