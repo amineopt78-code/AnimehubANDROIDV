@@ -327,6 +327,8 @@ public class Media3PlayerPlugin extends Plugin {
 
     private void removePlayerOverlay() {
         if (playerOverlay == null) return;
+        long lastPosition = player == null ? 0L : Math.max(0L, player.getCurrentPosition());
+        long lastDuration = player == null ? 0L : Math.max(0L, player.getDuration());
         if (webView != null && webLayoutListener != null) {
             webView.removeOnLayoutChangeListener(webLayoutListener);
         }
@@ -346,6 +348,8 @@ public class Media3PlayerPlugin extends Plugin {
         if (finished != null) {
             JSObject result = new JSObject();
             result.put("closed", true);
+            result.put("position", lastPosition);
+            result.put("duration", lastDuration);
             finished.resolve(result);
         }
     }
