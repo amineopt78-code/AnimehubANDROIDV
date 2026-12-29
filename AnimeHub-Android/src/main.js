@@ -296,6 +296,7 @@ function playEpisode(a, number) {
   const nativeMedia3 = Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('Media3Player') ? registerPlugin('Media3Player') : null;
   const nativeButton = $('#stage-native');
   nativeButton.hidden = true; // Media3 هو المشغّل الأساسي؛ لا نعرض زر مشغّل ثانٍ.
+  if (nativeMedia3) $('.player-wrap').classList.add('native-media3');
   let nativeSubtitleTrack = null;
   let nativePlaybackHeaders = {};
   // يفتح المصدر الحالي في Media3. يعيد 'closed' أو 'ass' (تبقى على المشغّل القديم) أو 'error' أو 'stale'.
