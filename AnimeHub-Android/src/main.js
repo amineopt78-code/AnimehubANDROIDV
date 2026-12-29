@@ -240,6 +240,7 @@ const EMPTY_NOTE = 'لا توجد حلقات متاحة لهذا العنوان 
 async function loadProviderEpisodes(a) {
   const controller = new AbortController();
   state.listing = controller;
+  const providers = {};
   async function listProviders({ onUpdate }) {
     const anilistId = await resolveAniListId(a, { signal: controller.signal });
     let record = allRecords()[a.id];
@@ -257,9 +258,12 @@ async function loadProviderEpisodes(a) {
     const numbers = await listEpisodes(anilistId, {
       signal: controller.signal,
       onUpdate: list => { if (!controller.signal.aborted) onUpdate(list); },
-      onProvider: () => {}
+      onProvider: (name, result) => { if (result.list.length) providers[name] = result.list; }
     });
-    if (!controller.signal.aborted && Object.keys(record?.providers || {}).length) publishRecord(anilistId);
+    if (!controller.signal.aborted && Object.keys(providers).length) {
+      if (a.external) saveRecord(a, { providers, providersAt: Date.now() });
+      publishRecord(anilistId);
+    }
     return numbers;
   }
   const listed = await loadEpisodeList({
