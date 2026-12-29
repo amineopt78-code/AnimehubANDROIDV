@@ -9,7 +9,7 @@ const REGISTRATIONS = [
   'registerPlugin(Media3PlayerPlugin.class);'
 ];
 
-export function patchMainActivity(source) {
+export function patchMainActivity(source, registrations = REGISTRATIONS) {
   let out = source;
   if (!/onCreate\s*\(/.test(out)) {
     const block = REGISTRATIONS.join('\n        ');
@@ -23,7 +23,7 @@ export function patchMainActivity(source) {
       '}');
   } else {
     const marker = /(void\s+onCreate\s*\([^)]*\)\s*\{)/;
-    for (const registration of REGISTRATIONS) {
+    for (const registration of registrations) {
       if (!out.includes(registration)) out = out.replace(marker, '$1\n        ' + registration);
     }
   }
@@ -33,14 +33,14 @@ export function patchMainActivity(source) {
   return out;
 }
 
-export function patchManifest(xml) {
+export function patchManifest(xml, includeMedia3 = true) {
   let out = xml;
   if (/android:usesCleartextTraffic\s*=/.test(out)) {
     out = out.replace(/android:usesCleartextTraffic\s*=\s*"[^"]*"/, 'android:usesCleartextTraffic="true"');
   } else {
     out = out.replace(/<application\b/, '<application android:usesCleartextTraffic="true"');
   }
-  if (!out.includes('Media3PlayerActivity')) {
+  if (includeMedia3 && !out.includes('Media3PlayerActivity')) {
     out = out.replace(/<\/application>/,
       '    <activity android:name="com.animehub.mobile.Media3PlayerActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:exported="false" android:screenOrientation="sensor" />\n</application>');
   }
@@ -70,13 +70,18 @@ export function install(root) {
   const mainActivity = join(javaDir, 'MainActivity.java');
   if (!existsSync(mainActivity)) throw new Error('MainActivity.java غير موجود: شغّل npx cap add android أولاً');
   mkdirSync(javaDir, { recursive: true });
-  for (const name of ['HeaderProxyPlugin.java', 'Media3PlayerPlugin.java', 'Media3PlayerActivity.java', 'MediaFireResolver.java']) {
-    copyFileSync(join(root, 'native', name), join(javaDir, name));
+  const required = 'HeaderProxyPlugin.java';
+  copyFileSync(join(root, 'native', required), join(javaDir, required));
+  const media3Files = ['Media3PlayerPlugin.java', 'Media3PlayerActivity.java', 'MediaFireResolver.java'];
+  const media3Available = media3Files.every(name => existsSync(join(root, 'native', name)));
+  if (media3Available) {
+    for (const name of media3Files) copyFileSync(join(root, 'native', name), join(javaDir, name));
   }
-  writeFileSync(mainActivity, patchMainActivity(readFileSync(mainActivity, 'utf8')));
+  const registrations = media3Available ? REGISTRATIONS : [REGISTRATIONS[0]];
+  writeFileSync(mainActivity, patchMainActivity(readFileSync(mainActivity, 'utf8'), registrations));
 
   const manifest = join(root, 'android/app/src/main/AndroidManifest.xml');
-  writeFileSync(manifest, patchManifest(readFileSync(manifest, 'utf8')));
+  writeFileSync(manifest, patchManifest(readFileSync(manifest, 'utf8'), media3Available));
 
   const gradle = join(root, 'android/app/build.gradle');
   if (!existsSync(gradle)) throw new Error('app/build.gradle غير موجود في مشروع Android المولّد');
