@@ -61,3 +61,14 @@ jobs:
           $WRANGLER deploy
           printf '%s' "$CACHE_API_KEY" | $WRANGLER secret put CACHE_API_KEY
           if [ -n "$PIXELDRAIN_API_KEY" ]; then printf '%s' "$PIXELDRAIN_API_KEY" | $WRANGLER secret put PIXELDRAIN_API_KEY; fi
+      - name: Smoke-test AnimeWitcher Algolia access
+        run: |
+          URL='https://animehub-cache.amineopt12.workers.dev/v1/episode-servers/21459/1?titles=%5B%22My%20Hero%20Academia%22%5D'
+          HTTP="$(curl -sS --retry 3 --retry-all-errors --max-time 25 -o /tmp/witcher-smoke.json -w '%{http_code}' "$URL")"
+          echo "Smoke test HTTP: $HTTP"
+          cat /tmp/witcher-smoke.json | jq '{code,error,diagnostic,serverCount:(.items|length)}'
+          if [ "$HTTP" != "200" ]; then exit 1; fi
+          if [ "$(jq -r '.code // ""' /tmp/witcher-smoke.json)" = "ALGOLIA_FAILED" ]; then
+            echo "::error::AnimeWitcher Algolia is still returning an error"
+            exit 1
+          fi
