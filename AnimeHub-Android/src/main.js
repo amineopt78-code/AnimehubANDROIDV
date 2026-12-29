@@ -244,15 +244,16 @@ function playEpisode(a, number) {
   const url = a.links?.[number] || '';
   destroyPlayer();
   $('#player-area').innerHTML = `
+    <div class="episode-nav episode-nav-top"><button id="prev-episode" class="secondary-btn">الحلقة السابقة</button><strong>الحلقة ${escapeHtml(number)}</strong><button id="next-episode" class="secondary-btn">الحلقة التالية</button></div>
     <section id="cloud-server-section" class="server-section">
       <div class="server-section-heading"><h3>السيرفرات الخارجية</h3><span>تفتح في AH Player</span></div>
-      <div id="cloud-server-list" class="server-button-list"><p class="server-empty">جارٍ البحث عن PD وMF وMF2...</p></div>
+      <div id="cloud-server-list" class="server-button-list server-groups"><p class="server-empty">جارٍ البحث عن PD وMF وMF2...</p></div>
       <ul id="witcher-status" class="provider-status"></ul>
     </section>
     <section id="anivexa-section" class="server-section anivexa-section">
-      <div class="server-section-heading"><h3>Anivexa</h3><span>المشاهدة داخل AnimeHub</span></div>
-      <p class="anivexa-hint">إذا لم تعمل السيرفرات السابقة، فحاول المشاهدة من هنا.</p>
-      <div id="anivexa-server-list" class="server-button-list"><p class="server-empty">جارٍ البحث عن سيرفرات Anivexa...</p></div>
+      <div class="server-section-heading"><h3>سيرفرات داخلية</h3></div>
+      <p class="anivexa-hint">قد تكون غير متصلة احيانا وقد تواجه مشاكل في الترجمة ينصح في السيرفرات الخارجية.</p>
+      <div id="anivexa-server-list" class="server-button-list"><p class="server-empty">جارٍ البحث عن سيرفرات المشاهدة...</p></div>
     <div class="player-wrap">
       <div class="video-stage">
         <video id="video" controls controlslist="nofullscreen" playsinline autoplay></video>
@@ -300,7 +301,6 @@ function playEpisode(a, number) {
       </div>
       <button id="discover-retry" class="secondary-btn hidden">إعادة البحث عن السيرفرات والترجمة</button>
       <ul id="provider-status" class="provider-status"></ul>
-      <div class="episode-nav"><button id="prev-episode" class="secondary-btn">الحلقة السابقة</button><strong>الحلقة ${escapeHtml(number)}</strong><button id="next-episode" class="secondary-btn">الحلقة التالية</button></div>
     </div>
     </section>`;
   const video = $('#video');
@@ -437,6 +437,8 @@ function playEpisode(a, number) {
     }
   }
   const numbers = state.numbers || [];
+  $('.episode-heading')?.classList.add('hidden');
+  $('.episode-list')?.classList.add('hidden');
   const seek = seconds => { video.currentTime = Math.max(0, Math.min(video.duration || Infinity, video.currentTime + seconds)); };
   $('#seek-back').onclick = () => seek(-10);
   $('#seek-forward').onclick = () => seek(10);
@@ -622,8 +624,26 @@ function playEpisode(a, number) {
     };
     cloudBox.replaceChildren();
     if (!cloud.length) cloudBox.innerHTML = '<p class="server-empty">لم يتم العثور على سيرفرات PD أو MF أو MF2 حتى الآن.</p>';
-    else cloud.forEach(candidate => cloudBox.append(makeButton(candidate,
-      String(candidate.server).toUpperCase() + (candidate.quality ? ' · ' + candidate.quality : ''), true)));
+    else {
+      for (const server of ['PD', 'MF', 'MF2']) {
+        const entries = cloud.filter(candidate => String(candidate.server || '').toUpperCase() === server);
+        if (!entries.length) continue;
+        const group = document.createElement('div');
+        group.className = 'server-provider-group';
+        const heading = document.createElement('h4');
+        heading.className = 'server-provider-title';
+        heading.textContent = server;
+        const qualities = document.createElement('div');
+        qualities.className = 'server-quality-list';
+        entries.forEach((candidate, index) => qualities.append(makeButton(
+          candidate,
+          candidate.quality || ('جودة ' + (index + 1)),
+          true
+        )));
+        group.append(heading, qualities);
+        cloudBox.append(group);
+      }
+    }
     anivexaBox.replaceChildren();
     if (!anivexa.length) anivexaBox.innerHTML = '<p class="server-empty">جارٍ البحث عن سيرفرات المشاهدة...</p>';
     else anivexa.forEach(candidate => anivexaBox.append(makeButton(candidate,
