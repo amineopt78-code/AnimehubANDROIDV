@@ -9,6 +9,7 @@
 <body>
   <div id="app">
     <header class="topbar">
+      <button id="menu-toggle" class="menu-toggle" type="button" aria-label="فتح القائمة" aria-expanded="false">☰</button>
       <div class="brand"><span class="brand-mark">A</span><span>Anime<span class="accent">Hub</span></span></div>
     </header>
     <main>
@@ -33,6 +34,7 @@
         <div id="genres" class="genres"></div>
         <div id="anime-grid" class="anime-grid"><div class="loading">جارٍ تحميل المكتبة...</div></div>
       </section>
+      <section id="schedule-panel" class="section hidden"><h2>مواعيد الحلقات</h2><div id="schedule-list" class="schedule-list"><div class="loading">جارٍ تحميل المواعيد...</div></div></section>
     </main>
     <div id="drawer-backdrop" class="drawer-backdrop hidden"></div>
     <aside id="side-drawer" class="side-drawer" aria-hidden="true">
