@@ -164,7 +164,7 @@ public class Media3PlayerPlugin extends Plugin {
         });
         Button rotate = new Button(getContext()); rotate.setText("⟳");
         rotate.setOnClickListener(v -> {
-            int current = getResources().getConfiguration().orientation;
+            int current = getContext().getResources().getConfiguration().orientation;
             getActivity().setRequestedOrientation(current == Configuration.ORIENTATION_LANDSCAPE
                     ? ActivityInfo.SCREEN_ORIENTATION_PORTRAIT : ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
         });
