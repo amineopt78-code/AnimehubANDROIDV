@@ -7,6 +7,8 @@ import android.net.Uri;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
+import android.view.ViewTreeObserver;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -40,7 +42,7 @@ import java.util.concurrent.Executors;
 @CapacitorPlugin(name = "Media3Player")
 public class Media3PlayerPlugin extends Plugin {
     private final ExecutorService resolverExecutor = Executors.newSingleThreadExecutor();
-    private ViewGroup overlayParent;
+    private FrameLayout overlayParent;
     private FrameLayout playerOverlay;
     private ExoPlayer player;
     private PlayerView playerView;
@@ -51,9 +53,12 @@ public class Media3PlayerPlugin extends Plugin {
     private int boundX, boundY, boundWidth, boundHeight;
     private int boundScrollX, boundScrollY;
     private View webView;
-    private View.OnScrollChangeListener webScrollListener;
+    private ViewTreeObserver webViewObserver;
+    private ViewTreeObserver.OnScrollChangedListener webScrollListener;
     private View.OnLayoutChangeListener webLayoutListener;
-    private View.OnLayoutChangeListener decorLayoutListener;
+    private View.OnLayoutChangeListener parentLayoutListener;
+    private int originalSystemUiVisibility;
+    private boolean normalBoundsApplied = false;
 
     @PluginMethod
     public void resolveMediaFire(PluginCall call) {
@@ -208,26 +213,38 @@ public class Media3PlayerPlugin extends Plugin {
 
         originalOrientation = getActivity().getRequestedOrientation();
         View decor = getActivity().getWindow().getDecorView();
-        if (!(decor instanceof ViewGroup)) throw new IllegalStateException("تعذر الوصول إلى طبقة عرض التطبيق");
-        overlayParent = (ViewGroup) decor;
+        originalSystemUiVisibility = decor.getSystemUiVisibility();
+        webView = getBridge().getWebView();
+        if (webView == null) throw new IllegalStateException("WebView غير جاهز");
+        ViewParent ancestor = webView.getParent();
+        FrameLayout sharedParent = null;
+        while (ancestor instanceof View) {
+            if (ancestor instanceof FrameLayout) { sharedParent = (FrameLayout) ancestor; break; }
+            ancestor = ancestor.getParent();
+        }
+        if (sharedParent == null) throw new IllegalStateException("تعذر العثور على حاوية Android مشتركة مع WebView");
+        overlayParent = sharedParent;
+        boundScrollX = webView.getScrollX();
+        boundScrollY = webView.getScrollY();
         playerOverlay = root;
         overlayParent.addView(playerOverlay, new FrameLayout.LayoutParams(1, 1));
         playerOverlay.bringToFront();
-        webView = getBridge().getWebView();
-        if (webView != null) { boundScrollX = webView.getScrollX(); boundScrollY = webView.getScrollY(); }
-        webScrollListener = (v, scrollX, scrollY, oldScrollX, oldScrollY) -> applyBounds();
+
+        // Observe WebView scroll without replacing its OnScrollChangeListener.
+        // The native player is a sibling in the same Android parent as WebView;
+        // scrolling is applied as a compositor translation, not repeated relayout.
+        webViewObserver = webView.getViewTreeObserver();
+        webScrollListener = this::syncScrollTranslation;
+        webViewObserver.addOnScrollChangedListener(webScrollListener);
         webLayoutListener = (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> applyBounds();
-        decorLayoutListener = (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> applyBounds();
-        if (webView != null) {
-            webView.setOnScrollChangeListener(webScrollListener);
-            webView.addOnLayoutChangeListener(webLayoutListener);
-        }
-        decor.addOnLayoutChangeListener(decorLayoutListener);
+        parentLayoutListener = (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> applyBounds();
+        webView.addOnLayoutChangeListener(webLayoutListener);
+        overlayParent.addOnLayoutChangeListener(parentLayoutListener);
         applyBounds();
     }
 
     private void applyBounds() {
-        if (playerOverlay == null || overlayParent == null) return;
+        if (playerOverlay == null || overlayParent == null || webView == null) return;
         View decor = getActivity().getWindow().getDecorView();
         if (fullscreen) {
             decor.setSystemUiVisibility(
@@ -241,39 +258,52 @@ public class Media3PlayerPlugin extends Plugin {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
             lp.gravity = Gravity.TOP | Gravity.LEFT;
             playerOverlay.setLayoutParams(lp);
+            playerOverlay.setTranslationX(0f);
+            playerOverlay.setTranslationY(0f);
             playerOverlay.bringToFront();
+            normalBoundsApplied = false;
             return;
         }
-        decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+
+        decor.setSystemUiVisibility(originalSystemUiVisibility);
         float scale = getBridge().getWebView().getScale();
-        View currentWebView = webView != null ? webView : getBridge().getWebView();
-        if (currentWebView == null) return;
         int[] web = new int[2];
         int[] parent = new int[2];
-        currentWebView.getLocationOnScreen(web);
+        webView.getLocationOnScreen(web);
         overlayParent.getLocationOnScreen(parent);
-        // Bounds are CSS viewport coordinates captured once. Native WebView scroll
-        // offsets are applied synchronously here, avoiding asynchronous JS/RAF IPC.
-        int x = web[0] - parent[0] + Math.round(boundX * scale) - (currentWebView.getScrollX() - boundScrollX);
-        int y = web[1] - parent[1] + Math.round(boundY * scale) - (currentWebView.getScrollY() - boundScrollY);
+        int x = web[0] - parent[0] + Math.round(boundX * scale);
+        int y = web[1] - parent[1] + Math.round(boundY * scale);
         int width = Math.max(1, Math.round(boundWidth * scale));
         int height = Math.max(1, Math.round(boundHeight * scale));
+
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(width, height);
         lp.gravity = Gravity.TOP | Gravity.LEFT;
         lp.leftMargin = x;
         lp.topMargin = y;
         playerOverlay.setLayoutParams(lp);
+        normalBoundsApplied = true;
+        syncScrollTranslation();
         playerOverlay.bringToFront();
+    }
+
+    private void syncScrollTranslation() {
+        if (playerOverlay == null || webView == null || fullscreen || !normalBoundsApplied) return;
+        // WebView scroll offsets are already Android view pixels. Only translate
+        // the sibling surface; do not request a new layout for every scroll frame.
+        playerOverlay.setTranslationX(-(webView.getScrollX() - boundScrollX));
+        playerOverlay.setTranslationY(-(webView.getScrollY() - boundScrollY));
     }
 
     private void removePlayerOverlay() {
         if (playerOverlay == null) return;
-        if (webView != null) {
-            if (webScrollListener != null) webView.setOnScrollChangeListener((View.OnScrollChangeListener) null);
-            if (webLayoutListener != null) webView.removeOnLayoutChangeListener(webLayoutListener);
+        if (webView != null && webLayoutListener != null) webView.removeOnLayoutChangeListener(webLayoutListener);
+        if (webViewObserver != null && webViewObserver.isAlive() && webScrollListener != null) {
+            webViewObserver.removeOnScrollChangedListener(webScrollListener);
         }
-        if (overlayParent != null && decorLayoutListener != null) overlayParent.removeOnLayoutChangeListener(decorLayoutListener);
-        webView = null; webScrollListener = null; webLayoutListener = null; decorLayoutListener = null;
+        if (overlayParent != null && parentLayoutListener != null) overlayParent.removeOnLayoutChangeListener(parentLayoutListener);
+        if (fullscreen) getActivity().getWindow().getDecorView().setSystemUiVisibility(originalSystemUiVisibility);
+        webView = null; webViewObserver = null; webScrollListener = null;
+        webLayoutListener = null; parentLayoutListener = null; normalBoundsApplied = false;
         if (overlayParent != null) overlayParent.removeView(playerOverlay);
         playerOverlay = null;
         overlayParent = null;
@@ -293,6 +323,7 @@ public class Media3PlayerPlugin extends Plugin {
         playerView = null;
         if (subtitleFile != null) { subtitleFile.delete(); subtitleFile = null; }
         fullscreen = false;
+        normalBoundsApplied = false;
     }
 
     @Override protected void handleOnDestroy() {
