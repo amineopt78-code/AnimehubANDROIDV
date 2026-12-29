@@ -305,7 +305,6 @@ function playEpisode(a, number) {
     const generation = candidateGeneration;
     const stale = () => !alive() || generation !== candidateGeneration;
     const resumeAt = Math.max(0, Math.round(seconds * 1000));
-    const resumeLegacy = !video.paused && Boolean(video.currentSrc || video.getAttribute('src') || state.hls);
     let subtitleText = '';
     let subtitleFormat = '';
     try {
@@ -313,7 +312,8 @@ function playEpisode(a, number) {
         subtitleText = await fetchSubtitle(nativeSubtitleTrack);
         subtitleFormat = detectFormat(subtitleText, nativeSubtitleTrack.format);
         if (subtitleFormat === 'ass') {
-          toast('ترجمة ASS تستمر عبر المشغّل القديم للحفاظ على تنسيقها');
+          $('.player-wrap')?.classList.remove('native-media3');
+          toast('ترجمة ASS تستمر عبر مشغّل الترجمة المتوافق');
           return 'ass';
         }
         subtitleText = shiftVtt(toVtt(subtitleText), offset);
@@ -345,23 +345,37 @@ function playEpisode(a, number) {
       if (!nativeUrl) throw new Error('لم يتم العثور على رابط صالح للمشغّل الجديد');
       if (stale()) return 'stale';
       video.pause();
+      if (state.hls) { state.hls.destroy(); state.hls = null; }
+      video.removeAttribute('src');
+      video.load();
       const stageRect = stage.getBoundingClientRect();
       const nativeBounds = {
         x: Math.round(stageRect.left), y: Math.round(stageRect.top),
         width: Math.max(1, Math.round(stageRect.width)), height: Math.max(1, Math.round(stageRect.height))
       };
+      let boundsFrame = 0;
+      let lastBounds = nativeBounds;
       const syncNativeBounds = () => {
-        const rect = stage.getBoundingClientRect();
-        nativeMedia3.updateBounds({ bounds: {
-          x: Math.round(rect.left), y: Math.round(rect.top),
-          width: Math.max(1, Math.round(rect.width)), height: Math.max(1, Math.round(rect.height))
-        }}).catch(() => {});
+        if (boundsFrame) return;
+        boundsFrame = requestAnimationFrame(() => {
+          boundsFrame = 0;
+          if (!stage.isConnected) return;
+          const rect = stage.getBoundingClientRect();
+          const next = {
+            x: Math.round(rect.left), y: Math.round(rect.top),
+            width: Math.max(1, Math.round(rect.width)), height: Math.max(1, Math.round(rect.height))
+          };
+          if (next.x === lastBounds.x && next.y === lastBounds.y &&
+              next.width === lastBounds.width && next.height === lastBounds.height) return;
+          lastBounds = next;
+          nativeMedia3.updateBounds({ bounds: next }).catch(() => {});
+        });
       };
-      // Keep the native surface aligned with the placeholder while the page scrolls/resizes.
-      window.addEventListener('resize', syncNativeBounds);
-      window.addEventListener('scroll', syncNativeBounds, true);
-      window.visualViewport?.addEventListener('resize', syncNativeBounds);
-      window.visualViewport?.addEventListener('scroll', syncNativeBounds);
+      // Batch position updates once per frame to prevent jitter from overlapping window moves.
+      window.addEventListener('resize', syncNativeBounds, { passive: true });
+      window.addEventListener('scroll', syncNativeBounds, { passive: true, capture: true });
+      window.visualViewport?.addEventListener('resize', syncNativeBounds, { passive: true });
+      window.visualViewport?.addEventListener('scroll', syncNativeBounds, { passive: true });
       try {
         await nativeMedia3.play({
           url: nativeUrl,
@@ -377,15 +391,11 @@ function playEpisode(a, number) {
         window.removeEventListener('scroll', syncNativeBounds, true);
         window.visualViewport?.removeEventListener('resize', syncNativeBounds);
         window.visualViewport?.removeEventListener('scroll', syncNativeBounds);
-      }
-      if (alive() && resumeLegacy) {
-        video.currentTime = resumeAt / 1000;
-        video.play().catch(() => {});
+        if (boundsFrame) cancelAnimationFrame(boundsFrame);
       }
       return 'closed';
     } catch (error) {
       if (stale()) return 'stale';
-      if (resumeLegacy) video.play().catch(() => {});
       const message = 'تعذر فتح مشغل Media3: ' + (error?.message || 'خطأ غير معروف');
       toast(message);
       // لا يوجد تشغيل قديم خلفه: نُبقي السبب ظاهراً مع صفحة المزود الرسمية.
