@@ -309,8 +309,19 @@ function playEpisode(a, number) {
         const server = String(currentCandidate.server || '').toUpperCase();
         const original = currentCandidate.originalUrl || currentCandidate.url;
         if (server === 'MF' || server === 'MF2') {
-          const resolved = await nativeMedia3.resolveMediaFire({ url: original });
-          nativeUrl = resolved.url;
+          // Reuse a direct MediaFire URL already resolved for this candidate by the
+          // ordinary player. Avoid resolving the same page again through a second client.
+          const alreadyDirect = (() => {
+            try {
+              const parsed = new URL(nativeUrl);
+              return /^download\\d*\\.mediafire\\.com$/i.test(parsed.hostname) &&
+                parsed.protocol === 'https:' && parsed.pathname.length > 1;
+            } catch { return false; }
+          })();
+          if (!alreadyDirect) {
+            const resolved = await nativeMedia3.resolveMediaFire({ url: original });
+            nativeUrl = resolved.url;
+          }
         } else if (server === 'PD') {
           nativeUrl = pixeldrainDirect(original) || original;
         }
