@@ -7,6 +7,7 @@ import { discoverSources, isArabicTrack, listEpisodes, seedEpisodeLists } from '
 import { allRecords, saveRecord, isFresh, serverRecord, publishRecord } from './records.js';
 import { resolveAniListId, searchAniList, preferLocal, browseAniList, fetchAnime } from './anilist.js';
 import { resolveMediaFireUrl } from './mediafire-resolver.js';
+import { episodeNumbers } from './episodes.js';
 import { rankSources, findUsable } from './source-subtitle.js';
 import { nextCandidate, rankCandidates } from './failover.js';
 import { getServerUrl, setServerUrl, centralTranslation, searchSubDL, requestInfo, sendRequest } from './central.js';
@@ -167,6 +168,8 @@ function renderEpisodes(a, numbers) {
   }).join('');
   document.querySelectorAll('.episode-btn').forEach(btn => btn.addEventListener('click', () => playEpisode(a, btn.dataset.episode)));
 }
+const FALLBACK_NOTE = 'لا توجد حلقات لدى المزودات الحالية؛ عُرضت حلقات AniList، وتُجلب سيرفرات PD وMF عند فتح الحلقة.';
+const EMPTY_NOTE = 'لا توجد روابط حلقات متاحة لهذا العنوان حالياً.';
 async function loadProviderEpisodes(a) {
   const controller = new AbortController();
   state.listing = controller;
@@ -179,7 +182,6 @@ async function loadProviderEpisodes(a) {
     statuses.set(name, `<li class="${kind}"><b>${escapeHtml(name)}</b> ${escapeHtml(text)}</li>`);
     box.innerHTML = [...statuses.values()].join('');
   };
-  const numbersOf = map => [...new Set(Object.values(map || {}).flatMap(list => list.map(e => e.number)))].sort((x, y) => x - y);
   note.textContent = 'جارٍ البحث عن الحلقات لدى المزودات...';
   try {
     const anilistId = await resolveAniListId(a, { signal: controller.signal });
@@ -193,8 +195,9 @@ async function loadProviderEpisodes(a) {
     if (isFresh(record)) {
       seedEpisodeLists(anilistId, record.providers);
       for (const [name, list] of Object.entries(record.providers)) show(name, list.length + ' حلقة', 'done');
-      renderEpisodes(a, numbersOf(record.providers));
-      note.textContent = '';
+      const cached = episodeNumbers(record.providers, a);
+      renderEpisodes(a, cached.numbers);
+      note.textContent = cached.fallback ? FALLBACK_NOTE : (cached.numbers.length ? '' : EMPTY_NOTE);
       if (a.external) saveRecord(a, { providers: record.providers, providersAt: record.providersAt });
       return;
     }
@@ -208,7 +211,10 @@ async function loadProviderEpisodes(a) {
       }
     });
     if (!alive()) return;
-    note.textContent = numbersOf(providers).length ? '' : 'لا توجد روابط حلقات متاحة لهذا العنوان حالياً.';
+    // Anivexa لا يملك هذا العنوان: نعرض حلقات AniList كي تبقى سيرفرات PD وMF وMF2 متاحة عند فتح الحلقة.
+    const listed = episodeNumbers(providers, a);
+    if (listed.fallback) renderEpisodes(a, listed.numbers);
+    note.textContent = listed.fallback ? FALLBACK_NOTE : (listed.numbers.length ? '' : EMPTY_NOTE);
     if (Object.keys(providers).length) {
       if (a.external) saveRecord(a, { providers, providersAt: Date.now() });
       publishRecord(anilistId);

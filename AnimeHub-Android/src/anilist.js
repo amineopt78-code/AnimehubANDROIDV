@@ -91,7 +91,7 @@ export async function resolveAniListId(anime, { signal } = {}) {
   return task;
 }
 
-const FIELDS = 'id title { romaji english native } synonyms coverImage { large } description(asHtml: false) averageScore episodes status seasonYear format genres';
+const FIELDS = 'id title { romaji english native } synonyms coverImage { large } description(asHtml: false) averageScore episodes nextAiringEpisode { episode } status seasonYear format genres';
 const STATUS = { FINISHED: 'مكتمل', RELEASING: 'يُعرض حالياً', NOT_YET_RELEASED: 'لم يُعرض بعد', CANCELLED: 'ملغى', HIATUS: 'متوقف مؤقتاً' };
 
 export function toAnime(m) {
@@ -103,6 +103,7 @@ export function toAnime(m) {
     poster: m.coverImage?.large || '',
     story: String(m.description || '').replace(/<[^>]*>/g, '').slice(0, 3000),
     episodes: m.episodes || 0,
+    airedEpisodes: m.nextAiringEpisode?.episode > 1 ? m.nextAiringEpisode.episode - 1 : 0,
     year: m.seasonYear || '', status: STATUS[m.status] || '',
     genres: (m.genres || []).join('، '),
     info: [m.format, m.episodes ? m.episodes + ' حلقة' : '', m.averageScore ? '★ ' + m.averageScore + '%' : ''].filter(Boolean).join(' · '),
