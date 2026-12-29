@@ -359,7 +359,7 @@ function playEpisode(a, number) {
 
       // Launch the standalone AH Player. Headers and subtitle data are sent as
       // Android intent extras, not packed into a fragile/oversized deep-link URL.
-      if (typeof nativeMedia3.launchAhPlayer === 'function') {
+      if (currentCandidate && isCloudServer(currentCandidate) && typeof nativeMedia3.launchAhPlayer === 'function') {
         const launchHeaders = Object.keys(currentCandidate?.headers || {}).length
           ? currentCandidate.headers
           : (currentCandidate?.referer ? { Referer: currentCandidate.referer } : nativePlaybackHeaders);
