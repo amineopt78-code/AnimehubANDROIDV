@@ -472,8 +472,11 @@ function playEpisode(a, number) {
   async function requestMediaFirePage(pageUrl, { timeoutMs }) {
     if (Capacitor.isNativePlatform()) {
       // نعرّف التطبيق بهوية WebView الحقيقية ونطلب HTML، كما يفعل المشروع التجريبي.
-      const response = await CapacitorHttp.get({ url: pageUrl, headers: { Accept: 'text/html,application/xhtml+xml', 'User-Agent': navigator.userAgent }, responseType: 'text', connectTimeout: timeoutMs, readTimeout: timeoutMs });
-      return { status: response.status, data: response.data, url: response.url || pageUrl, headers: response.headers };
+      const response = await CapacitorHttp.get({ url: pageUrl, headers: { Accept: 'text/html,application/xhtml+xml', 'User-Agent': navigator.userAgent }, responseType: 'text', disableRedirects: true, connectTimeout: timeoutMs, readTimeout: timeoutMs });
+      // Keep the redirect response visible to mediafire-resolver; it validates each Location
+      // and follows only MediaFire's own page hosts or its trusted download hosts.
+      const headers = Object.fromEntries(Object.entries(response.headers || {}).map(([name, value]) => [name.toLowerCase(), value]));
+      return { status: response.status, data: response.data, url: response.url || pageUrl, headers };
     }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
