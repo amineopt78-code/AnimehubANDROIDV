@@ -295,7 +295,7 @@ function playEpisode(a, number) {
           <button id="server-save" class="secondary-btn">حفظ عنوان الخادم</button>
         </div>
       </details>
-      <div class="subtitle-controls">
+      <div id="source-controls" class="subtitle-controls">
         <select id="source-select">${url ? '<option value="">رابط المكتبة</option>' : '<option value="">اختيار تلقائي</option>'}</select>
         <select id="quality-select" aria-label="الجودة" disabled><option value="-1">الجودة: ثابتة</option></select>
         <button id="discover-retry" class="secondary-btn hidden">إعادة البحث</button>
