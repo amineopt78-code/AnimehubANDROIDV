@@ -25,4 +25,5 @@ test('adds Media3 dependencies idempotently', () => {
   assert.equal((twice.match(/androidx\.media3:media3-exoplayer:1\.5\.1/g) || []).length, 1);
   assert.equal((twice.match(/androidx\.media3:media3-ui:1\.5\.1/g) || []).length, 1);
   assert.equal((twice.match(/androidx\.media3:media3-exoplayer-hls:1\.5\.1/g) || []).length, 1);
+  assert.equal((twice.match(/org\\.jsoup:jsoup:1\\.18\\.3/g) || []).length, 1);
 });
