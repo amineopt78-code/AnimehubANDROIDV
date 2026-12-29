@@ -122,5 +122,6 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .video-stage{box-shadow:0 12px 32px #0009}
 
 .stage-rotate{left:46px}
+.stage-native{left:86px;width:auto;min-width:34px;padding:0 7px;font-size:11px;font-weight:700}
 .video-error span{white-space:pre-line;word-break:break-word}
 /* rebuild: include the stream diagnostic fix */
