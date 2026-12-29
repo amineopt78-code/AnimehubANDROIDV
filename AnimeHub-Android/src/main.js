@@ -371,11 +371,13 @@ function playEpisode(a, number) {
           nativeMedia3.updateBounds({ bounds: next }).catch(() => {});
         });
       };
-      // Keep the native overlay anchored while the page scrolls. Moving a separate
-      // Android window on every WebView scroll frame causes visible jitter.
-      // Reposition only when the viewport geometry itself changes.
+      // Keep the native Media3 window aligned with the original player slot while
+      // the document scrolls. requestAnimationFrame above coalesces rapid scroll
+      // events into at most one bounds update per rendered frame.
       window.addEventListener('resize', syncNativeBounds, { passive: true });
+      window.addEventListener('scroll', syncNativeBounds, { passive: true, capture: true });
       window.visualViewport?.addEventListener('resize', syncNativeBounds, { passive: true });
+      window.visualViewport?.addEventListener('scroll', syncNativeBounds, { passive: true });
       try {
         await nativeMedia3.play({
           url: nativeUrl,
