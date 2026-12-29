@@ -83,7 +83,15 @@ public class Media3PlayerPlugin extends Plugin {
             boundY = bounds.optInt("y", boundY);
             boundWidth = Math.max(1, bounds.optInt("width", boundWidth));
             boundHeight = Math.max(1, bounds.optInt("height", boundHeight));
-            getActivity().runOnUiThread(this::applyBounds);
+            getActivity().runOnUiThread(() -> {
+                // New bounds came from getBoundingClientRect() at the current
+                // viewport scroll position; establish a fresh native scroll origin.
+                if (webView != null) {
+                    boundScrollX = webView.getScrollX();
+                    boundScrollY = webView.getScrollY();
+                }
+                applyBounds();
+            });
         }
         call.resolve();
     }
