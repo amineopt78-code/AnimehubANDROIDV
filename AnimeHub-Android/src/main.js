@@ -258,7 +258,6 @@ function playEpisode(a, number) {
         <video id="video" controls controlslist="nofullscreen" playsinline autoplay></video>
         <button id="stage-full" class="stage-full" aria-label="ملء الشاشة">⛶</button>
         <button id="stage-rotate" class="stage-full stage-rotate" aria-label="تدوير الشاشة">⟳</button>
-        <button id="stage-native" class="stage-full stage-native" aria-label="تشغيل بالمشغل الأصلي" title="مشغل Media3">M3</button>
       </div>
       <div id="video-error" class="video-error hidden" role="alert"><span></span><button id="video-retry" class="secondary-btn">إعادة المحاولة</button></div>
       <div class="player-bar" dir="ltr">
@@ -307,9 +306,6 @@ function playEpisode(a, number) {
   const video = $('#video');
   const stage = video.parentElement;
   const nativeMedia3 = Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('Media3Player') ? registerPlugin('Media3Player') : null;
-  const nativeButton = $('#stage-native');
-  nativeButton.hidden = true; // Media3 هو المشغّل الأساسي؛ لا نعرض زر مشغّل ثانٍ.
-  if (nativeMedia3) $('.player-wrap').classList.add('native-media3');
   let nativeSubtitleTrack = null;
   let nativePlaybackHeaders = {};
   // يفتح المصدر الحالي في Media3. يعيد 'closed' أو 'ass' (تبقى على المشغّل القديم) أو 'error' أو 'stale'.
@@ -440,7 +436,6 @@ function playEpisode(a, number) {
       return 'error';
     }
   }
-  nativeButton.addEventListener('click', () => openNative());
   const numbers = state.numbers || [];
   const seek = seconds => { video.currentTime = Math.max(0, Math.min(video.duration || Infinity, video.currentTime + seconds)); };
   $('#seek-back').onclick = () => seek(-10);
@@ -723,18 +718,8 @@ function playEpisode(a, number) {
       }
       return;
     }
-    // Media3 هو المشغّل الأساسي على Android لكل المصادر، بما فيها Anivexa.
-    // نمرر رابط المصدر الأصلي وترويساته كما وصلت من الـResolver، دون وسيط WebView.
-    if (nativeMedia3) {
-      const result = await openNative(resumeAt);
-      if (!alive() || generation !== candidateGeneration) return;
-      if (result === 'ass' || result === 'error') {
-        const delivery = candidate.headers && Object.keys(candidate.headers).length ? { headers: candidate.headers, strict: true } : candidate.referer;
-        playSource(candidate.url, resumeAt, delivery);
-      }
-      return;
-    }
-    // روابط المصادر المستقلة تحمل ترويساتها من الـResolver؛ لا تُختزل إلى Referer ولا تسقط عند التسليم.
+    // Anivexa يعود إلى مشغّل الفيديو القديم داخل الصفحة؛ Media3 مخصص فقط لـ AH Player الخارجي.
+    // روابط المصادر المستقلة تحمل ترويساتها من الـResolver ولا تُختزل إلى Referer.
     const delivery = candidate.headers && Object.keys(candidate.headers).length ? { headers: candidate.headers, strict: true } : candidate.referer;
     if (alive() && generation === candidateGeneration) playSource(candidate.url, resumeAt, delivery);
   }
@@ -981,7 +966,7 @@ function playEpisode(a, number) {
     }
   });
 
-  // يوقف المشغّل القديم تماماً حتى لا يعمل خلف Media3 أو يبدّل المصدر بعده.
+  // يوقف المصدر السابق قبل تحميل مصدر جديد في المشغّل القديم.
   function unloadWebPlayer() {
     clearTimeout(watchdog);
     deliveryToken += 1;
