@@ -643,6 +643,12 @@ function playEpisode(a, number) {
     currentMode = mode;
     const serverType = String(candidate.server || '').toUpperCase();
     if (isCloudServer(candidate)) {
+      // Cloud PD/MF/MF2 playback is handed off to the standalone AH Player.
+      // Keep the existing in-app resolver path only as a compatibility fallback.
+      if (nativeMedia3 && typeof nativeMedia3.launchAhPlayer === 'function') {
+        await openNative(resumeAt);
+        return;
+      }
       try {
         if (mode === 'device') {
           // احتياط: PD رابط الملف المباشر، وMF/MF2 يحلها معالج MediaFire على الجهاز.
