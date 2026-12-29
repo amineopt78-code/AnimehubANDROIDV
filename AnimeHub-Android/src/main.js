@@ -146,37 +146,31 @@ const showHomeRows = show => $('#home-rows').classList.toggle('hidden', !show);
 const descriptionTranslations = new Map();
 async function translateAnimeDescription(anime, element) {
   if (!anime || !element) return;
-  const source = String(anime.story || '').replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim();
-  if (!source || /[\\u0600-\\u06ff]/.test(source)) return;
+  const source = String(anime.story || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!source || /[\u0600-\u06ff]/.test(source)) return;
   const key = String(anime.anilistId || anime.id || anime.title || 'unknown');
-  const cacheKey = 'animehub:description:ar:v2:' + key;
+  const cacheKey = 'animehub:description:ar:v3:' + key;
   try {
     const saved = localStorage.getItem(cacheKey);
-    if (saved) { element.textContent = saved; return; }
+    if (saved) { if (element.isConnected) element.textContent = saved; return; }
   } catch {}
-  const translate = async url => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 12000);
+  const chunks = source.match(/[\s\S]{1,450}/g) || [];
+  const translatedParts = [];
+  for (const chunk of chunks) {
     try {
-      const response = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } });
+      const url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ar&dt=t&q=' + encodeURIComponent(chunk);
+      const response = await fetch(url, { headers: { Accept: 'application/json' } });
       if (!response.ok) throw new Error('translation HTTP ' + response.status);
-      return await response.json();
-    } finally { clearTimeout(timer); }
-  };
-  let translated = '';
-  try {
-    const url = 'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(source.slice(0, 450)) + '&langpair=en|ar';
-    const data = await translate(url);
-    translated = String(data?.responseData?.translatedText || '').trim();
-    if (/MYMEMORY WARNING|QUERY LENGTH LIMIT/i.test(translated)) translated = '';
-  } catch {}
-  if (!translated) {
-    try {
-      const url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ar&dt=t&q=' + encodeURIComponent(source.slice(0, 1800));
-      const data = await translate(url);
-      translated = Array.isArray(data?.[0]) ? data[0].map(part => part?.[0] || '').join('').trim() : '';
-    } catch {}
+      const data = await response.json();
+      const part = Array.isArray(data?.[0]) ? data[0].map(row => row?.[0] || '').join('') : '';
+      if (!part.trim()) throw new Error('empty translation');
+      translatedParts.push(part);
+    } catch {
+      translatedParts.length = 0;
+      break;
+    }
   }
+  const translated = translatedParts.join('').trim();
   if (translated && element.isConnected) {
     element.textContent = translated;
     try { localStorage.setItem(cacheKey, translated); } catch {}
@@ -219,8 +213,6 @@ function openAnime(id) {
     </div>
     <div id="player-area"></div>
     <h3 class="episode-heading">الحلقات <small id="episode-count"></small></h3>
-    <p id="episode-note" class="muted"></p>
-    <ul id="anime-providers" class="provider-status"></ul>
     <div class="episode-list"></div>`;
   if (a.external) saveRecord(a);
   $('#save-toggle').onclick = () => toggleSaved(a.id);
@@ -244,23 +236,10 @@ function renderEpisodes(a, numbers) {
   }).join('');
   document.querySelectorAll('.episode-btn').forEach(btn => btn.addEventListener('click', () => playEpisode(a, btn.dataset.episode)));
 }
-const FALLBACK_NOTE = 'لم تصل قائمة من Anivexa؛ عُرضت الحلقات المبثوثة حسب AniList، وتُجلب سيرفرات PD وMF وMF2 عند فتح الحلقة.';
-const EMPTY_NOTE = 'لا توجد روابط حلقات متاحة لهذا العنوان حالياً.';
+const EMPTY_NOTE = 'لا توجد حلقات متاحة لهذا العنوان حالياً.';
 async function loadProviderEpisodes(a) {
   const controller = new AbortController();
   state.listing = controller;
-  const note = $('#episode-note');
-  const box = $('#anime-providers');
-  const statuses = new Map();
-  const providers = {};
-  const alive = () => !controller.signal.aborted && note.isConnected;
-  const show = (name, text, kind) => {
-    statuses.set(name, `<li class="${kind}"><b>${escapeHtml(name)}</b> ${escapeHtml(text)}</li>`);
-    box.innerHTML = [...statuses.values()].join('');
-  };
-  note.textContent = 'جارٍ البحث عن الحلقات لدى المزودات...';
-
-  // قائمة المزودات (الكاش المركزي ثم Anivexa). فشلها لا يمنع عرض الحلقات.
   async function listProviders({ onUpdate }) {
     const anilistId = await resolveAniListId(a, { signal: controller.signal });
     let record = allRecords()[a.id];
@@ -269,40 +248,31 @@ async function loadProviderEpisodes(a) {
       if (remote?.anime && a.external) saveRecord({ ...a, ...remote.anime, id: a.id });
       if (isFresh(remote)) record = remote;
     }
-    if (!alive()) return [];
+    if (controller.signal.aborted) return [];
     if (isFresh(record)) {
       seedEpisodeLists(anilistId, record.providers);
-      for (const [name, list] of Object.entries(record.providers)) show(name, list.length + ' حلقة', 'done');
       if (a.external) saveRecord(a, { providers: record.providers, providersAt: record.providersAt });
       return providerEpisodeNumbers(record.providers);
     }
     const numbers = await listEpisodes(anilistId, {
       signal: controller.signal,
-      onUpdate: list => { if (alive()) onUpdate(list); },
-      onProvider: (name, result) => {
-        if (!alive()) return;
-        if (result.list.length) providers[name] = result.list;
-        show(name, result.state === 'done' ? result.list.length + ' حلقة' : result.message || 'غير متوفر', result.state);
-      }
+      onUpdate: list => { if (!controller.signal.aborted) onUpdate(list); },
+      onProvider: () => {}
     });
-    if (alive() && Object.keys(providers).length) {
-      if (a.external) saveRecord(a, { providers, providersAt: Date.now() });
-      publishRecord(anilistId);
-    }
+    if (!controller.signal.aborted && Object.keys(record?.providers || {}).length) publishRecord(anilistId);
     return numbers;
   }
-
   const listed = await loadEpisodeList({
     anime: a,
     listProviders,
     fetchMeta: async () => fetchAnime(await resolveAniListId(a, { signal: controller.signal }), { signal: controller.signal }),
-    render: (numbers, { fallback }) => {
-      if (!alive()) return;
-      renderEpisodes(a, numbers);
-      note.textContent = fallback ? FALLBACK_NOTE : '';
+    render: (numbers) => {
+      if (!controller.signal.aborted) renderEpisodes(a, numbers);
     }
   });
-  if (alive() && !listed.numbers.length) note.textContent = listed.error?.message || EMPTY_NOTE;
+  if (!controller.signal.aborted && !listed.numbers.length) {
+    toast(listed.error?.message || EMPTY_NOTE);
+  }
 }
 function toggleSaved(id) {
   state.saved.has(id) ? state.saved.delete(id) : state.saved.add(id);
