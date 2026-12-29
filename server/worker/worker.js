@@ -195,33 +195,38 @@ async function fetchWitcherEpisode(env, animeId, episode, suppliedTitles = [], t
     if (!response.ok) throw stageError('FIRESTORE_FAILED', 'HTTP ' + response.status + ' ' + path);
     return response.json();
   };
-  // Prefer the current public search credentials from Firestore settings.
-  // Keep the shipped client credentials as a fallback for older source configs.
-  const shippedCredentials = { appId: 'TVNESH8OZY', key: 'b56c01ef52540ef334bcdbaa00ded9e4' };
-  let credentials = shippedCredentials;
-  try {
-    const settings = await firestore('Settings/constants');
-    const sf = settings?.fields?.search_settings?.mapValue?.fields;
-    const appId = witcherText(sf, 'app_id_v3') || witcherText(sf, 'app_id') || witcherText(sf, 'app_id_v2');
-    const key = witcherText(sf, 'api_key');
-    if (appId && key) credentials = { appId, key };
-  } catch {
-    // The shipped public key remains available if settings cannot be read.
-  }
+  // Match AnimeWitcherSource.kt: start with its shipped public Algolia client keys.
+  // Read Settings/constants only if Algolia rejects those keys, then retry once.
+  let appId = 'TVNESH8OZY';
+  let algoliaKey = 'b56c01ef52540ef334bcdbaa00ded9e4';
+  let refreshedAlgoliaKeys = false;
   const searchAlgolia = async params => {
-    const send = current => fetch('https://' + current.appId + '-dsn.algolia.net/1/indexes/series/query', {
+    const send = () => fetch('https://' + appId + '-dsn.algolia.net/1/indexes/series/query', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Algolia-Application-Id': current.appId, 'X-Algolia-API-Key': current.key },
+      headers: { 'Content-Type': 'application/json', 'X-Algolia-Application-Id': appId, 'X-Algolia-API-Key': algoliaKey },
       body: JSON.stringify({ params: params.toString() }),
       signal: AbortSignal.timeout(15000)
     });
-    let response;
-    try { response = await send(credentials); }
-    catch (error) { throw stageError('ALGOLIA_FAILED', error.name); }
-    if ([401, 403, 404].includes(response.status) &&
-        (credentials.appId !== shippedCredentials.appId || credentials.key !== shippedCredentials.key)) {
-      try { response = await send(shippedCredentials); }
+    const safeSend = async () => {
+      try { return await send(); }
       catch (error) { throw stageError('ALGOLIA_FAILED', error.name); }
+    };
+    let response = await safeSend();
+    if ([401, 403, 404].includes(response.status) && !refreshedAlgoliaKeys) {
+      refreshedAlgoliaKeys = true;
+      try {
+        const settings = await firestore('Settings/constants');
+        const sf = settings?.fields?.search_settings?.mapValue?.fields;
+        const nextAppId = witcherText(sf, 'app_id_v3') || witcherText(sf, 'app_id') || witcherText(sf, 'app_id_v2');
+        const nextKey = witcherText(sf, 'api_key');
+        if (nextAppId && nextKey && (nextAppId !== appId || nextKey !== algoliaKey)) {
+          appId = nextAppId;
+          algoliaKey = nextKey;
+          response = await safeSend();
+        }
+      } catch {
+        // Keep the original Algolia failure; settings refresh is only a fallback.
+      }
     }
     if (!response.ok) throw stageError('ALGOLIA_FAILED', 'HTTP ' + response.status);
     return response.json();
