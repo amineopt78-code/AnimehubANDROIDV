@@ -29,15 +29,15 @@ public class Media3PlayerPlugin extends Plugin {
             Iterator<String> keys = supplied.keys();
             while (keys.hasNext()) {
                 String name = keys.next();
-                String value = supplied.getString(name);
+                String value = supplied.optString(name, "");
                 if (value == null || value.isEmpty() || value.contains("\r") || value.contains("\n")) continue;
                 if (!name.matches("[A-Za-z0-9-]+") || name.matches("(?i)^(host|content-length|connection|accept-encoding|range|transfer-encoding|upgrade)$")) continue;
                 headers.put(name, value);
             }
         }
 
-        String subtitle = call.getString("subtitleText", "");
-        String subtitleFormat = call.getString("subtitleFormat", "").toLowerCase();
+        String subtitle = call.getData().optString("subtitleText", "");
+        String subtitleFormat = call.getData().optString("subtitleFormat", "").toLowerCase();
         if (!subtitle.isEmpty() && "ass".equals(subtitleFormat)) {
             call.reject("ترجمة ASS تبقى على مسار libass القديم حتى لا نفقد تنسيقها");
             return;
@@ -52,8 +52,8 @@ public class Media3PlayerPlugin extends Plugin {
         intent.putExtra(Media3PlayerActivity.EXTRA_HEADERS, new JSONObject(headers).toString());
         intent.putExtra(Media3PlayerActivity.EXTRA_SUBTITLE, subtitle);
         intent.putExtra(Media3PlayerActivity.EXTRA_SUBTITLE_FORMAT, subtitleFormat);
-        intent.putExtra(Media3PlayerActivity.EXTRA_TITLE, call.getString("title", "AnimeHub"));
-        intent.putExtra(Media3PlayerActivity.EXTRA_POSITION, Math.max(0L, call.getLong("position", 0L)));
+        intent.putExtra(Media3PlayerActivity.EXTRA_TITLE, call.getData().optString("title", "AnimeHub"));
+        intent.putExtra(Media3PlayerActivity.EXTRA_POSITION, Math.max(0L, call.getData().optLong("position", 0L)));
         startActivityForResult(call, intent, "onPlayerClosed");
     }
 
