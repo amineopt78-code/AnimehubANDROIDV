@@ -156,7 +156,7 @@ export async function browseAniList(sort, { signal } = {}) {
   try { saved = JSON.parse(localStorage.getItem(key)); } catch {}
   if (saved?.list?.length && Date.now() - saved.at < 12 * 3600000) return saved.list;
   try {
-    const data = await graphql(`query ($sort: [MediaSort]) { Page(perPage: 15) { media(sort: $sort, type: ANIME, isAdult: false) { ${FIELDS} } } }`, { sort: [sort] }, signal);
+    const data = await graphql(`query ($sort: [MediaSort]) { Page(perPage: 30) { media(sort: $sort, type: ANIME, isAdult: false) { ${FIELDS} } } }`, { sort: [sort] }, signal);
     const list = (data?.Page?.media || []).map(toAnime);
     if (list.length) try { localStorage.setItem(key, JSON.stringify({ at: Date.now(), list })); } catch {}
     return list;
@@ -179,4 +179,14 @@ export function preferLocal(results, library) {
       : names.some(n => x.names.has(n)) && (!x.year || !remote.year || Math.abs(x.year - remote.year) <= 1));
     return match ? match.local : remote;
   }).filter(a => !used.has(a.id) && used.add(a.id));
+}
+
+/** جدول الحلقات القادمة من AniList. */
+export async function browseAiringSchedule({ signal } = {}) {
+  const data = await graphql(`query { Page(page: 1, perPage: 40) { airingSchedules(notYetAired: true, sort: TIME) { airingAt episode media { ${FIELDS} } } } }`, {}, signal);
+  return (data?.Page?.airingSchedules || []).map(item => ({
+    airingAt: item.airingAt,
+    episode: item.episode,
+    anime: item.media ? toAnime(item.media) : null
+  })).filter(item => item.anime);
 }
