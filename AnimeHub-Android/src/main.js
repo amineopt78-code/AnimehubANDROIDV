@@ -298,8 +298,8 @@ function playEpisode(a, number) {
       <div id="source-controls" class="subtitle-controls">
         <select id="source-select">${url ? '<option value="">رابط المكتبة</option>' : '<option value="">اختيار تلقائي</option>'}</select>
         <select id="quality-select" aria-label="الجودة" disabled><option value="-1">الجودة: ثابتة</option></select>
-        <button id="discover-retry" class="secondary-btn hidden">إعادة البحث</button>
       </div>
+      <button id="discover-retry" class="secondary-btn hidden">إعادة البحث عن السيرفرات والترجمة</button>
       <ul id="provider-status" class="provider-status"></ul>
       <div class="episode-nav"><button id="prev-episode" class="secondary-btn">الحلقة السابقة</button><strong>الحلقة ${escapeHtml(number)}</strong><button id="next-episode" class="secondary-btn">الحلقة التالية</button></div>
     </div>
