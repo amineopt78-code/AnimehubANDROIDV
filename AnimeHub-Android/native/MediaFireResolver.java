@@ -111,12 +111,17 @@ final class MediaFireResolver {
                     }
                 }
                 if (href == null || href.isEmpty()) throw new IllegalStateException("لم يُعثر على زر التنزيل في صفحة MediaFire");
-                URI direct = safeUri(href);
-                if (!isDirectHost(direct.getHost().toLowerCase(Locale.ROOT))
-                        || direct.getRawPath() == null || direct.getRawPath().length() <= 1) {
-                    throw new IllegalArgumentException("رابط تنزيل MediaFire النهائي غير صالح");
+                // The download button may point to another MediaFire redirect/page first.
+                // Match the experimental resolver: resolve it relative to the current page,
+                // then validate/follow it on the next loop iteration instead of requiring
+                // the button href itself to already be the final download host.
+                current = URI.create(current).resolve(href).toString();
+                URI next = safeUri(current);
+                String nextHost = next.getHost().toLowerCase(Locale.ROOT);
+                if (!isPageHost(nextHost) && !isDirectHost(nextHost)) {
+                    throw new IllegalArgumentException("تحويل زر تنزيل MediaFire إلى نطاق غير موثوق");
                 }
-                return direct.toString();
+                continue;
             } finally {
                 connection.disconnect();
             }
