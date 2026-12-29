@@ -153,7 +153,11 @@ function openAnime(id) {
     <div class="episode-list"></div>`;
   if (a.external) saveRecord(a);
   $('#save-toggle').onclick = () => toggleSaved(a.id);
-  if ($('#modal').classList.contains('hidden')) history.pushState({ modal: true }, '');
+  if ($('#modal').classList.contains('hidden')) {
+    state.modalScrollY = window.scrollY;
+    window.scrollTo(0, 0);
+    if (history.state?.modal !== true) history.pushState({ modal: true }, '');
+  }
   $('#modal').classList.remove('hidden');
   if (local.length) renderEpisodes(a, local);
   else loadProviderEpisodes(a);
@@ -356,22 +360,20 @@ function playEpisode(a, number) {
         };
       };
       let nativeBounds = readNativeBounds();
-      // Keep the native PlayerView locked to the existing .video-stage DOM slot.
-      // Capture scroll events from nested modal containers as well as the WebView.
-      let syncFrame = 0;
+      // The modal is part of the document scroll now. The native PlayerView is
+      // attached to the WebView at this content coordinate and scrolls with it.
+      // Only recalculate its size after viewport changes; never chase scroll events.
+      let resizeFrame = 0;
       const syncNativeSize = () => {
-        if (syncFrame) return;
-        syncFrame = requestAnimationFrame(() => {
-          syncFrame = 0;
+        if (resizeFrame) return;
+        resizeFrame = requestAnimationFrame(() => {
+          resizeFrame = 0;
           const next = readNativeBounds();
-          if (next.width === nativeBounds.width && next.height === nativeBounds.height &&
-              next.x === nativeBounds.x && next.y === nativeBounds.y) return;
+          if (next.width === nativeBounds.width && next.height === nativeBounds.height) return;
           nativeBounds = next;
           nativeMedia3.updateBounds({ bounds: next }).catch(() => {});
         });
       };
-      document.addEventListener('scroll', syncNativeSize, true);
-      window.addEventListener('scroll', syncNativeSize, { passive: true });
       window.addEventListener('resize', syncNativeSize, { passive: true });
       window.visualViewport?.addEventListener('resize', syncNativeSize, { passive: true });
       try {
@@ -385,9 +387,7 @@ function playEpisode(a, number) {
           bounds: nativeBounds
         });
       } finally {
-        if (syncFrame) cancelAnimationFrame(syncFrame);
-        document.removeEventListener('scroll', syncNativeSize, true);
-        window.removeEventListener('scroll', syncNativeSize);
+        if (resizeFrame) cancelAnimationFrame(resizeFrame);
         window.removeEventListener('resize', syncNativeSize);
         window.visualViewport?.removeEventListener('resize', syncNativeSize);
       }
@@ -1198,6 +1198,7 @@ function closeModal() {
   if ($('#modal').classList.contains('hidden')) return;
   destroyPlayer(); state.listing?.abort(); $('#modal').classList.add('hidden'); $('#modal-body').innerHTML = '';
   renderHome();
+  if (Number.isFinite(state.modalScrollY)) window.scrollTo(0, state.modalScrollY);
 }
 // زر الرجوع في Android يغلق صفحة الأنمي بدلاً من التطبيق.
 window.addEventListener('popstate', closeModal);
