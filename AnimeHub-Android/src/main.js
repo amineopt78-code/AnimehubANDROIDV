@@ -303,9 +303,20 @@ function playEpisode(a, number) {
         subtitleText = shiftVtt(toVtt(subtitleText), offset);
         subtitleFormat = 'vtt';
       }
+      let nativeUrl = currentUrl;
+      if (currentCandidate && isCloudServer(currentCandidate)) {
+        const server = String(currentCandidate.server || '').toUpperCase();
+        const original = currentCandidate.originalUrl || currentCandidate.url;
+        if (server === 'MF' || server === 'MF2') {
+          const resolved = await nativeMedia3.resolveMediaFire({ url: original });
+          nativeUrl = resolved.url;
+        } else if (server === 'PD') {
+          nativeUrl = pixeldrainDirect(original) || original;
+        }
+      }
       video.pause();
       await nativeMedia3.play({
-        url: currentUrl,
+        url: nativeUrl,
         headers: nativePlaybackHeaders,
         subtitleText,
         subtitleFormat,
