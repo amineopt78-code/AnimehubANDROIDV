@@ -60,7 +60,7 @@ function findDirectLink(html, pageUrl) {
   for (const match of original.matchAll(anchorPattern)) links.push(match[2]);
 
   // Newer page variants serialize the direct URL in scripts or JSON.
-  const directPattern = /(?:https?:)?\/\/download\d+\.mediafire\.com\/[^\s"'<>\\]+/gi;
+  const directPattern = /(?:https?:)?\/\/download\d*\.mediafire\.com\/[^\s"'<>\\]+/gi;
   for (const match of normalized.matchAll(directPattern)) links.push(match[0]);
 
   // Some responses percent-encode the entire URL inside serialized state.
