@@ -143,8 +143,17 @@ final class MediaFireResolver {
         }
         for (Element anchor : doc.select("a[href]")) candidates.add(anchor.attr("href"));
 
-        java.util.regex.Matcher directMatcher = Pattern.compile("(?:https?:)?//download[0-9]*\\.mediafire\\.com/[^\\s\"'<>\\\\]+", Pattern.CASE_INSENSITIVE).matcher(html);
+        // Modern MediaFire pages may serialize the download URL inside JSON/JS
+        // with escaped slashes or unicode slash escapes rather than a literal href.
+        String normalizedHtml = html.replace("\\\\/", "/").replaceAll("(?i)\\\\\\\\u002f", "/");
+        java.util.regex.Matcher directMatcher = Pattern.compile("(?:https?:)?//download[0-9]*\\\\.mediafire\\\\.com/[^\\\\s\\\"'<>\\\\\\\\]+", Pattern.CASE_INSENSITIVE).matcher(normalizedHtml);
         while (directMatcher.find()) candidates.add(directMatcher.group());
+        // Also inspect URL-encoded values commonly used in serialized page state.
+        java.util.regex.Matcher encodedMatcher = Pattern.compile("https?%3A(?:%2F|/)%2Fdownload[0-9]*%2Emediafire%2Ecom%2F[^\\\\s\\\"'<>]+", Pattern.CASE_INSENSITIVE).matcher(html);
+        while (encodedMatcher.find()) {
+            try { candidates.add(java.net.URLDecoder.decode(encodedMatcher.group(), "UTF-8")); }
+            catch (Exception ignored) { }
+        }
 
         for (String raw : candidates) {
             String decoded = decodeHtmlEntities(raw == null ? "" : raw.trim());
