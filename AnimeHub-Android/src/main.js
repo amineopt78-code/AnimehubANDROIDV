@@ -409,7 +409,7 @@ function playEpisode(a, number) {
       window.addEventListener('resize', syncNativeSize, { passive: true });
       window.visualViewport?.addEventListener('resize', syncNativeSize, { passive: true });
       try {
-        await nativeMedia3.play({
+        const nativeResult = await nativeMedia3.play({
           url: nativeUrl,
           headers: Object.keys(currentCandidate?.headers || {}).length ? currentCandidate.headers : (currentCandidate?.referer ? { Referer: currentCandidate.referer } : nativePlaybackHeaders),
           subtitleText,
@@ -418,6 +418,9 @@ function playEpisode(a, number) {
           title: a.title || 'AnimeHub',
           bounds: nativeBounds
         });
+        if (nativeResult?.position > 0) {
+          saveProgress(a.id, number, nativeResult.position / 1000, (nativeResult.duration || 0) / 1000);
+        }
       } finally {
         if (resizeFrame) cancelAnimationFrame(resizeFrame);
         window.removeEventListener('resize', syncNativeSize);
