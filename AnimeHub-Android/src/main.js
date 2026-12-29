@@ -288,8 +288,9 @@ function playEpisode(a, number) {
   let nativeSubtitleTrack = null;
   let nativePlaybackHeaders = {};
   nativeButton.addEventListener('click', async () => {
-    if (!nativeMedia3 || !currentUrl) return;
+    if (!nativeMedia3 || (!currentUrl && !currentCandidate?.url)) return;
     const resumeAt = Math.max(0, Math.round((video.currentTime || 0) * 1000));
+    const resumeLegacy = !video.paused && Boolean(video.currentSrc || video.getAttribute('src') || state.hls);
     let subtitleText = '';
     let subtitleFormat = '';
     try {
@@ -303,7 +304,7 @@ function playEpisode(a, number) {
         subtitleText = shiftVtt(toVtt(subtitleText), offset);
         subtitleFormat = 'vtt';
       }
-      let nativeUrl = currentUrl;
+      let nativeUrl = currentUrl || currentCandidate?.url || '';
       if (currentCandidate && isCloudServer(currentCandidate)) {
         const server = String(currentCandidate.server || '').toUpperCase();
         const original = currentCandidate.originalUrl || currentCandidate.url;
@@ -314,21 +315,22 @@ function playEpisode(a, number) {
           nativeUrl = pixeldrainDirect(original) || original;
         }
       }
+      if (!nativeUrl) throw new Error('لم يتم العثور على رابط صالح للمشغّل الجديد');
       video.pause();
       await nativeMedia3.play({
         url: nativeUrl,
-        headers: nativePlaybackHeaders,
+        headers: Object.keys(nativePlaybackHeaders).length ? nativePlaybackHeaders : (currentCandidate?.headers || {}),
         subtitleText,
         subtitleFormat,
         position: resumeAt,
         title: a.title || 'AnimeHub'
       });
-      if (alive()) {
+      if (alive() && resumeLegacy) {
         video.currentTime = resumeAt / 1000;
         video.play().catch(() => {});
       }
     } catch (error) {
-      if (alive()) video.play().catch(() => {});
+      if (alive() && resumeLegacy) video.play().catch(() => {});
       toast('تعذر فتح مشغل Media3: ' + (error?.message || 'خطأ غير معروف'));
     }
   });
