@@ -343,8 +343,6 @@ function playEpisode(a, number) {
       if (!nativeUrl) throw new Error('لم يتم العثور على رابط صالح للمشغّل الجديد');
       if (stale()) return 'stale';
       video.pause();
-      // Media3 replaces the HTML video in this exact stage; keep its layout slot.
-      stage.classList.add('native-active');
       const stageRect = stage.getBoundingClientRect();
       const nativeBounds = {
         x: Math.round(stageRect.left), y: Math.round(stageRect.top),
@@ -370,7 +368,6 @@ function playEpisode(a, number) {
         });
       } finally {
         window.removeEventListener('resize', syncNativeBounds);
-        stage.classList.remove('native-active');
       }
       if (alive() && resumeLegacy) {
         video.currentTime = resumeAt / 1000;
@@ -379,7 +376,6 @@ function playEpisode(a, number) {
       return 'closed';
     } catch (error) {
       if (stale()) return 'stale';
-      stage.classList.remove('native-active');
       if (resumeLegacy) video.play().catch(() => {});
       const message = 'تعذر فتح مشغل Media3: ' + (error?.message || 'خطأ غير معروف');
       toast(message);
