@@ -10,6 +10,9 @@ import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -28,6 +31,7 @@ final class MediaFireResolver {
         String current = input == null ? "" : input.trim();
         if (current.startsWith("//")) current = "https:" + current;
         Set<String> seen = new HashSet<>();
+        Map<String, String> cookies = new HashMap<>();
 
         for (int hop = 0; hop < MAX_HOPS; hop++) {
             URI uri = safeUri(current);
@@ -43,8 +47,31 @@ final class MediaFireResolver {
             connection.setReadTimeout(READ_TIMEOUT_MS);
             connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36");
             connection.setRequestProperty("Accept", "text/html,application/xhtml+xml");
+            connection.setRequestProperty("Accept-Language", "ar,en-US;q=0.9,en;q=0.8");
+            String cookie = cookies.get(host);
+            if (cookie != null && !cookie.isEmpty()) connection.setRequestProperty("Cookie", cookie);
             try {
                 int status = connection.getResponseCode();
+                List<String> setCookies = connection.getHeaderFields().get("Set-Cookie");
+                if (setCookies != null && !setCookies.isEmpty()) {
+                    Map<String, String> jar = new HashMap<>();
+                    String existing = cookies.get(host);
+                    if (existing != null) for (String pair : existing.split(";\\s*")) {
+                        int equals = pair.indexOf('=');
+                        if (equals > 0) jar.put(pair.substring(0, equals), pair.substring(equals + 1));
+                    }
+                    for (String line : setCookies) {
+                        String pair = line.split(";", 2)[0];
+                        int equals = pair.indexOf('=');
+                        if (equals > 0) jar.put(pair.substring(0, equals).trim(), pair.substring(equals + 1).trim());
+                    }
+                    StringBuilder joined = new StringBuilder();
+                    for (Map.Entry<String, String> entry : jar.entrySet()) {
+                        if (joined.length() > 0) joined.append("; ");
+                        joined.append(entry.getKey()).append('=').append(entry.getValue());
+                    }
+                    cookies.put(host, joined.toString());
+                }
                 if (status >= 300 && status < 400) {
                     String location = connection.getHeaderField("Location");
                     if (location == null || location.isEmpty()) throw new IllegalArgumentException("MediaFire أعاد تحويلًا بلا عنوان");
@@ -74,7 +101,8 @@ final class MediaFireResolver {
                     for (Element anchor : doc.select("a[href]")) {
                         String candidate = anchor.absUrl("href");
                         if (candidate.isEmpty()) continue;
-                        URI candidateUri = safeUri(candidate);
+                        URI candidateUri;
+                        try { candidateUri = safeUri(candidate); } catch (Exception ignored) { continue; }
                         if (isDirectHost(candidateUri.getHost().toLowerCase(Locale.ROOT))
                                 && candidateUri.getRawPath() != null && candidateUri.getRawPath().length() > 1) {
                             href = candidate;
