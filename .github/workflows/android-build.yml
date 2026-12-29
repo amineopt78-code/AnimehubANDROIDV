@@ -2,8 +2,13 @@ name: Build AnimeHub Android APK
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [integrate/pd-mf-mf2-sources]
+    paths:
+      - "AnimeHub-Android/**"
+      - ".github/workflows/android-build.yml"
   push:
-    branches: [main, fix/subdl-auto-arabic, integrate/pd-mf-mf2-sources]
+    branches: [main, fix/subdl-auto-arabic, integrate/pd-mf-mf2-sources, feature/native-media3-player]
     paths:
       - "AnimeHub-Android/**"
       - ".github/workflows/android-build.yml"
@@ -43,11 +48,15 @@ jobs:
         working-directory: AnimeHub-Android
         run: npm install --no-audit --no-fund
 
+      - name: Run JavaScript and installer tests
+        working-directory: AnimeHub-Android
+        run: npm test
+
       - name: Generate Android project
         working-directory: AnimeHub-Android
         run: npx cap add android
 
-      - name: Install native header proxy plugin
+      - name: Install native header proxy and Media3 player
         working-directory: AnimeHub-Android
         run: node scripts/add-native-plugins.mjs
 
