@@ -1,5 +1,5 @@
 const MEDIAFIRE_PAGE_HOSTS = new Set(['mediafire.com', 'www.mediafire.com', 'm.mediafire.com']);
-const DIRECT_HOST = /^download\d+\.mediafire\.com$/i;
+const DIRECT_HOST = /^download\d*\.mediafire\.com$/i;
 
 function parseTrustedUrl(value, base) {
   if (typeof value !== 'string' || !value.trim()) return null;
