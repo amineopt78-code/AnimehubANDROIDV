@@ -152,18 +152,29 @@ async function translateAnimeDescription(anime, element) {
   const cacheKey = 'animehub:description:ar:v3:' + key;
   try {
     const saved = localStorage.getItem(cacheKey);
-    if (saved) { if (element.isConnected) element.textContent = saved; return; }
+    if (saved) { if (element.isConnected) { element.textContent = saved; element.dir = 'rtl'; element.style.textAlign = 'right'; } return; }
   } catch {}
   const chunks = source.match(/[\s\S]{1,450}/g) || [];
   const translatedParts = [];
   for (const chunk of chunks) {
     try {
       const url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ar&dt=t&q=' + encodeURIComponent(chunk);
-      const response = await fetch(url, { headers: { Accept: 'application/json' } });
-      if (!response.ok) throw new Error('translation HTTP ' + response.status);
-      const data = await response.json();
-      const part = Array.isArray(data?.[0]) ? data[0].map(row => row?.[0] || '').join('') : '';
-      if (!part.trim()) throw new Error('empty translation');
+      let part = '';
+      try {
+        const response = await fetch(url, { headers: { Accept: 'application/json' } });
+        if (!response.ok) throw new Error('translation HTTP ' + response.status);
+        const data = await response.json();
+        part = Array.isArray(data?.[0]) ? data[0].map(row => row?.[0] || '').join('') : '';
+      } catch {}
+      if (!part.trim()) {
+        const fallbackUrl = 'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(chunk) + '&langpair=en|ar';
+        const fallbackResponse = await fetch(fallbackUrl, { headers: { Accept: 'application/json' } });
+        if (fallbackResponse.ok) {
+          const fallbackData = await fallbackResponse.json();
+          part = String(fallbackData?.responseData?.translatedText || '').trim();
+        }
+      }
+      if (!part.trim() || /MYMEMORY WARNING|QUERY LENGTH LIMIT/i.test(part)) throw new Error('translation unavailable');
       translatedParts.push(part);
     } catch {
       translatedParts.length = 0;
@@ -173,6 +184,8 @@ async function translateAnimeDescription(anime, element) {
   const translated = translatedParts.join('').trim();
   if (translated && element.isConnected) {
     element.textContent = translated;
+    element.dir = 'rtl';
+    element.style.textAlign = 'right';
     try { localStorage.setItem(cacheKey, translated); } catch {}
   }
 }
