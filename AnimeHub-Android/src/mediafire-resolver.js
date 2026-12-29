@@ -1,5 +1,5 @@
 const MEDIAFIRE_PAGE_HOSTS = new Set(['mediafire.com', 'www.mediafire.com', 'm.mediafire.com']);
-const DIRECT_HOST = /^download\\d+\\.mediafire\\.com$/i;
+const DIRECT_HOST = /^download\d+\.mediafire\.com$/i;
 
 function parseTrustedUrl(value, base) {
   if (typeof value !== 'string' || !value.trim()) return null;
@@ -39,9 +39,6 @@ function decodeBase64Url(value) {
 
 function normalizeSerializedText(value) {
   return value
-    .replace(/\\\\u002f/gi, '/')
-    .replace(/\\\\u003a/gi, ':')
-    .replace(/\\\\\\//g, '/')
     .replace(/\\u002f/gi, '/')
     .replace(/\\u003a/gi, ':')
     .replace(/\\\//g, '/');
@@ -53,21 +50,21 @@ function findDirectLink(html, pageUrl) {
   const normalized = normalizeSerializedText(original);
 
   // The page may store the URL in a standard or URL-safe Base64 data attribute.
-  for (const match of original.matchAll(/data-scrambled-url\\s*=\\s*["']([^"']+)["']/gi)) {
+  for (const match of original.matchAll(/data-scrambled-url\s*=\s*["']([^"']+)["']/gi)) {
     const decoded = decodeBase64Url(match[1]);
     if (decoded) links.push(decoded);
   }
 
   // Read ordinary anchors, including attributes that moved away from the old button id.
-  const anchorPattern = /<a\\b[^>]*?href\\s*=\\s*(["'])(.*?)\\1[^>]*>/gis;
+  const anchorPattern = /<a\b[^>]*?href\s*=\s*(["'])(.*?)\1[^>]*>/gis;
   for (const match of original.matchAll(anchorPattern)) links.push(match[2]);
 
   // Newer page variants serialize the direct URL in scripts or JSON.
-  const directPattern = /(?:https?:)?\\/\\/download\\d+\\.mediafire\\.com\\/[^\\s"'<>\\\\]+/gi;
+  const directPattern = /(?:https?:)?\/\/download\d+\.mediafire\.com\/[^\s"'<>\\]+/gi;
   for (const match of normalized.matchAll(directPattern)) links.push(match[0]);
 
   // Some responses percent-encode the entire URL inside serialized state.
-  const encodedPattern = /https?(?::|%3a)(?:\\/|%2f){2}download\\d+(?:\\.|%2e)mediafire(?:\\.|%2e)com(?:\\/|%2f)[^\\s"'<>\\\\]+/gi;
+  const encodedPattern = /https?(?::|%3a)(?:\/|%2f){2}download\d+(?:\.|%2e)mediafire(?:\.|%2e)com(?:\/|%2f)[^\s"'<>\\]+/gi;
   for (const match of original.matchAll(encodedPattern)) {
     try { links.push(decodeURIComponent(match[0])); } catch { /* ignore malformed encoding */ }
   }
