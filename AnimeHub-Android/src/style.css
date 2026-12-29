@@ -149,3 +149,20 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
   aspect-ratio:16/9;
 }
 .player-wrap.native-media3 .video-stage > .stage-full{display:none!important}
+
+
+/* صفحة اختيار سيرفر الحلقة */
+.server-section{margin:16px 0 20px;padding:15px;border:1px solid #ffffff18;border-radius:17px;background:linear-gradient(145deg,#1a1524,#13101b);box-shadow:0 10px 28px #0003}
+.server-section-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:9px}
+.server-section-heading h3{margin:0;font-size:16px;color:#f4eaff}
+.server-section-heading span{font-size:10px;color:#a99ab9}
+.server-button-list{display:flex;flex-wrap:wrap;gap:9px}
+.server-choice{min-width:76px;min-height:43px;padding:9px 15px;border:1px solid #ffffff20;border-radius:12px;background:linear-gradient(145deg,#332442,#211a2e);color:#f8f1ff;font-size:12px;font-weight:800}
+.server-choice.active{border-color:#c084fc;background:linear-gradient(135deg,#7137a4,#43245f);box-shadow:0 0 0 2px #c084fc22}
+.server-empty{margin:5px 0;color:#a49bad;font-size:11px;line-height:1.8}
+.anivexa-section{margin-top:18px;border-color:#8b5cf633;background:linear-gradient(145deg,#171526,#12111b)}
+.anivexa-hint{margin:0 0 12px;color:#c7b8d7;font-size:12px;line-height:1.8}
+.anivexa-section .player-wrap{margin-top:14px}
+.anivexa-section .subtitle-controls{margin-top:12px}
+.anivexa-section .player-wrap .subtitle-controls{background:#191522}
+@media(min-width:600px){.server-section{padding:18px 20px}.server-choice{min-width:90px}}
