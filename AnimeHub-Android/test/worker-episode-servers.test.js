@@ -54,6 +54,9 @@ test('an empty result is not cached, including an old empty marker', () => withS
   env.sql.prepare('INSERT INTO episode_server_fetches VALUES (5, 1, ?, ?, ?)').run('', '', new Date().toISOString());
   assert.equal((await get(env)).code, 'NAME_MISMATCH');
   state.servers = ['PD'];
+  // The Firestore document cache is intentionally shared across episode requests;
+  // invalidate the mocked upstream document to simulate the provider changing it.
+  env.sql.prepare("DELETE FROM witcher_firestore_cache WHERE path LIKE '%/servers2/all_servers'").run();
   assert.equal((await get(env)).items.length, 1);
 }));
 
