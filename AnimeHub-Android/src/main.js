@@ -343,14 +343,32 @@ function playEpisode(a, number) {
       if (!nativeUrl) throw new Error('لم يتم العثور على رابط صالح للمشغّل الجديد');
       if (stale()) return 'stale';
       video.pause();
-      await nativeMedia3.play({
-        url: nativeUrl,
-        headers: Object.keys(nativePlaybackHeaders).length ? nativePlaybackHeaders : (currentCandidate?.headers || {}),
-        subtitleText,
-        subtitleFormat,
-        position: resumeAt,
-        title: a.title || 'AnimeHub'
-      });
+      const stageRect = stage.getBoundingClientRect();
+      const nativeBounds = {
+        x: Math.round(stageRect.left), y: Math.round(stageRect.top),
+        width: Math.max(1, Math.round(stageRect.width)), height: Math.max(1, Math.round(stageRect.height))
+      };
+      const syncNativeBounds = () => {
+        const rect = stage.getBoundingClientRect();
+        nativeMedia3.updateBounds({ bounds: {
+          x: Math.round(rect.left), y: Math.round(rect.top),
+          width: Math.max(1, Math.round(rect.width)), height: Math.max(1, Math.round(rect.height))
+        }}).catch(() => {});
+      };
+      window.addEventListener('resize', syncNativeBounds);
+      try {
+        await nativeMedia3.play({
+          url: nativeUrl,
+          headers: Object.keys(nativePlaybackHeaders).length ? nativePlaybackHeaders : (currentCandidate?.headers || {}),
+          subtitleText,
+          subtitleFormat,
+          position: resumeAt,
+          title: a.title || 'AnimeHub',
+          bounds: nativeBounds
+        });
+      } finally {
+        window.removeEventListener('resize', syncNativeBounds);
+      }
       if (alive() && resumeLegacy) {
         video.currentTime = resumeAt / 1000;
         video.play().catch(() => {});
