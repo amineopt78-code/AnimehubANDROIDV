@@ -174,3 +174,13 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 @media(min-width:600px){.server-section{padding:18px 20px}.server-choice{min-width:90px}}
 
 #source-controls{display:none!important}
+
+/* Safe area: keep the app content below Android's status/notification bar. */
+body{padding-top:env(safe-area-inset-top)}
+/* Disable selecting/copying interface text. */
+html,body,#app,#app *{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none}
+.server-choice-row{display:flex;align-items:stretch;gap:7px;width:100%}
+.server-choice-row .server-choice{flex:1;width:auto;min-width:0}
+.server-download{flex:0 0 auto;min-width:70px;padding:8px 12px;border:1px solid #a855f766;border-radius:11px;background:linear-gradient(145deg,#5b3478,#33213f);color:#f7eaff;font-size:11px;font-weight:800}
+.server-download:active{filter:brightness(1.2)}
+@media(min-width:600px){.server-download{min-width:86px}}
