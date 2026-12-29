@@ -49,6 +49,7 @@ public class Media3PlayerPlugin extends Plugin {
     private boolean fullscreen = false;
     private int originalOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
     private int boundX, boundY, boundWidth, boundHeight;
+    private int boundScrollX, boundScrollY;
     private View webView;
     private View.OnScrollChangeListener webScrollListener;
     private View.OnLayoutChangeListener webLayoutListener;
@@ -213,6 +214,7 @@ public class Media3PlayerPlugin extends Plugin {
         overlayParent.addView(playerOverlay, new FrameLayout.LayoutParams(1, 1));
         playerOverlay.bringToFront();
         webView = getBridge().getWebView();
+        if (webView != null) { boundScrollX = webView.getScrollX(); boundScrollY = webView.getScrollY(); }
         webScrollListener = (v, scrollX, scrollY, oldScrollX, oldScrollY) -> applyBounds();
         webLayoutListener = (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> applyBounds();
         decorLayoutListener = (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> applyBounds();
@@ -252,8 +254,8 @@ public class Media3PlayerPlugin extends Plugin {
         overlayParent.getLocationOnScreen(parent);
         // Bounds are CSS viewport coordinates captured once. Native WebView scroll
         // offsets are applied synchronously here, avoiding asynchronous JS/RAF IPC.
-        int x = web[0] - parent[0] + Math.round(boundX * scale) - currentWebView.getScrollX();
-        int y = web[1] - parent[1] + Math.round(boundY * scale) - currentWebView.getScrollY();
+        int x = web[0] - parent[0] + Math.round(boundX * scale) - (currentWebView.getScrollX() - boundScrollX);
+        int y = web[1] - parent[1] + Math.round(boundY * scale) - (currentWebView.getScrollY() - boundScrollY);
         int width = Math.max(1, Math.round(boundWidth * scale));
         int height = Math.max(1, Math.round(boundHeight * scale));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(width, height);
