@@ -219,6 +219,10 @@ public class Media3PlayerPlugin extends Plugin {
         }
         playerDialog.show();
         applyBounds();
+        window.getDecorView().addOnLayoutChangeListener((v, left, top, right, bottom,
+                oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (fullscreen) applyBounds();
+        });
         playerView.hideController();
     }
 
@@ -229,9 +233,23 @@ public class Media3PlayerPlugin extends Plugin {
         lp.copyFrom(window.getAttributes());
         lp.gravity = Gravity.TOP | Gravity.LEFT;
         if (fullscreen) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN
+                    | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                    | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN);
+            window.getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
             lp.x = 0; lp.y = 0; lp.width = WindowManager.LayoutParams.MATCH_PARENT;
             lp.height = WindowManager.LayoutParams.MATCH_PARENT;
         } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN
+                    | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                    | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN);
+            window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
             float scale = getBridge().getWebView().getScale();
             int[] web = new int[2]; getBridge().getWebView().getLocationOnScreen(web);
             lp.x = web[0] + Math.round(boundX * scale);
