@@ -76,6 +76,13 @@ export function install(root) {
   const media3Available = media3Files.every(name => existsSync(join(root, 'native', name)));
   if (media3Available) {
     for (const name of media3Files) copyFileSync(join(root, 'native', name), join(javaDir, name));
+    const playerLayoutSource = join(root, 'native', 'res', 'layout', 'animehub_media3_player_view.xml');
+    if (!existsSync(playerLayoutSource)) {
+      throw new Error('ملف تخطيط Media3 المضمّن غير موجود: ' + playerLayoutSource);
+    }
+    const androidLayoutDir = join(root, 'android', 'app', 'src', 'main', 'res', 'layout');
+    mkdirSync(androidLayoutDir, { recursive: true });
+    copyFileSync(playerLayoutSource, join(androidLayoutDir, 'animehub_media3_player_view.xml'));
   }
   const registrations = media3Available ? REGISTRATIONS : [REGISTRATIONS[0]];
   writeFileSync(mainActivity, patchMainActivity(readFileSync(mainActivity, 'utf8'), registrations));
