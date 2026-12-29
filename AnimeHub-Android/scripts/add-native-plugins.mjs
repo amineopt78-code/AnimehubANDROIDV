@@ -72,7 +72,7 @@ export function install(root) {
   mkdirSync(javaDir, { recursive: true });
   const required = 'HeaderProxyPlugin.java';
   copyFileSync(join(root, 'native', required), join(javaDir, required));
-  const media3Files = ['Media3PlayerPlugin.java', 'Media3PlayerActivity.java', 'MediaFireResolver.java'];
+  const media3Files = ['Media3PlayerPlugin.java', 'Media3PlayerActivity.java', 'MediaFireResolver.java', 'MediaFireExtractor.java'];
   const media3Available = media3Files.every(name => existsSync(join(root, 'native', name)));
   if (media3Available) {
     for (const name of media3Files) copyFileSync(join(root, 'native', name), join(javaDir, name));

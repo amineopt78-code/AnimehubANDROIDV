@@ -59,3 +59,20 @@ test('createDeviceRequest: يعطّل التحويل التلقائي ويمرر
   assert.equal(reply.status, 302);
   assert.equal(reply.url, 'https://a/x');
 });
+
+test('install الكامل: يُنسخ المحلّل والمستخرج معًا، فلا يفشل بناء Media3 بسبب فئة ناقصة', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cap-full-'));
+  const java = join(dir, 'android/app/src/main/java/com/animehub/mobile');
+  mkdirSync(java, { recursive: true });
+  mkdirSync(join(dir, 'native'));
+  for (const name of ['HeaderProxyPlugin.java', 'Media3PlayerPlugin.java', 'Media3PlayerActivity.java', 'MediaFireResolver.java', 'MediaFireExtractor.java']) {
+    copyFileSync(join(root, 'native', name), join(dir, 'native', name));
+  }
+  writeFileSync(join(java, 'MainActivity.java'), TEMPLATE);
+  writeFileSync(join(dir, 'android/app/src/main/AndroidManifest.xml'), '<manifest><application></application></manifest>');
+  writeFileSync(join(dir, 'android/app/build.gradle'), 'android {}\ndependencies {\n}\n');
+  install(dir);
+  for (const name of ['MediaFireResolver.java', 'MediaFireExtractor.java']) assert.ok(existsSync(join(java, name)), name);
+  // المحلّل لا يعتمد على Jsoup بعد الآن، فلا يجوز أن يستورده أي ملف من الفئتين.
+  for (const name of ['MediaFireResolver.java', 'MediaFireExtractor.java']) assert.doesNotMatch(readFileSync(join(root, 'native', name), 'utf8'), /org\.jsoup/);
+});
