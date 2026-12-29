@@ -63,12 +63,16 @@ jobs:
           if [ -n "$PIXELDRAIN_API_KEY" ]; then printf '%s' "$PIXELDRAIN_API_KEY" | $WRANGLER secret put PIXELDRAIN_API_KEY; fi
       - name: Smoke-test AnimeWitcher Algolia access
         run: |
-          URL='https://animehub-cache.amineopt12.workers.dev/v1/episode-servers/21459/1?titles=%5B%22My%20Hero%20Academia%22%5D'
-          HTTP="$(curl -sS --retry 3 --retry-all-errors --max-time 25 -o /tmp/witcher-smoke.json -w '%{http_code}' "$URL")"
-          echo "Smoke test HTTP: $HTTP"
-          cat /tmp/witcher-smoke.json | jq '{code,error,diagnostic,serverCount:(.items|length)}'
+          URL='https://animehub-cache.amineopt12.workers.dev/v1/episode-servers/189046/1?refresh=1&titles=%5B%22Re%3AZero%20kara%20Hajimeru%20Isekai%20Seikatsu%204th%20Season%22%2C%22Re%3AZERO%20-Starting%20Life%20in%20Another%20World-%20Season%204%22%5D'
+          HTTP="$(curl -sS --retry 3 --retry-all-errors --max-time 45 -o /tmp/witcher-smoke.json -w '%{http_code}' "$URL")"
+          echo "Live Re:Zero refresh HTTP: $HTTP"
+          cat /tmp/witcher-smoke.json | jq '{code,error,diagnostic,sourceUnavailable,cached,serverCount:(.items|length)}'
           if [ "$HTTP" != "200" ]; then exit 1; fi
-          if [ "$(jq -r '.code // ""' /tmp/witcher-smoke.json)" = "ALGOLIA_FAILED" ]; then
-            echo "::error::AnimeWitcher Algolia is still returning an error"
+          if [ "$(jq -r '.sourceUnavailable // false' /tmp/witcher-smoke.json)" = "true" ]; then
+            echo "::error::Live Re:Zero source lookup failed"
+            exit 1
+          fi
+          if [ "$(jq -r '.code // ""' /tmp/witcher-smoke.json)" = "FIRESTORE_FAILED" ] || [ "$(jq -r '.code // ""' /tmp/witcher-smoke.json)" = "ALGOLIA_FAILED" ]; then
+            echo "::error::AnimeWitcher upstream lookup still failed"
             exit 1
           fi
