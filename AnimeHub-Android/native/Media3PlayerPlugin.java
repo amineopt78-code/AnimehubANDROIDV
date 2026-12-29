@@ -77,6 +77,40 @@ public class Media3PlayerPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void launchAhPlayer(PluginCall call) {
+        String url = call.getString("url");
+        if (url == null || !isSafeHttps(url)) {
+            call.reject("رابط التشغيل غير صالح: HTTPS فقط");
+            return;
+        }
+        try {
+            android.content.Intent intent = new android.content.Intent(
+                    android.content.Intent.ACTION_VIEW,
+                    Uri.parse("ahplayer://play?url=" + Uri.encode(url)));
+            intent.setPackage("com.amine.ahplayer");
+            intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            intent.putExtra("url", url);
+            intent.putExtra("title", call.getString("title", "AnimeHub"));
+            intent.putExtra("headersJson", call.getObject("headers") == null
+                    ? "{}" : call.getObject("headers").toString());
+            intent.putExtra("subtitleText", call.getString("subtitleText", ""));
+            intent.putExtra("subtitleFormat", call.getString("subtitleFormat", ""));
+            intent.putExtra("subtitleLanguage", call.getString("subtitleLanguage", "ar"));
+            intent.putExtra("position", call.getLong("position", 0L));
+            String subtitleUrl = call.getString("subtitleUrl");
+            if (subtitleUrl != null && !subtitleUrl.isEmpty()) intent.putExtra("subtitleUrl", subtitleUrl);
+            String subtitleMimeType = call.getString("subtitleMimeType");
+            if (subtitleMimeType != null && !subtitleMimeType.isEmpty()) intent.putExtra("subtitleMimeType", subtitleMimeType);
+            getActivity().startActivity(intent);
+            call.resolve();
+        } catch (android.content.ActivityNotFoundException error) {
+            call.reject("AH Player غير مثبت على هذا الجهاز");
+        } catch (Exception error) {
+            call.reject(error.getMessage() == null ? "تعذر فتح AH Player" : error.getMessage());
+        }
+    }
+
+    @PluginMethod
     public void updateBounds(PluginCall call) {
         JSObject bounds = call.getObject("bounds");
         if (bounds != null) {
