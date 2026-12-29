@@ -65,6 +65,8 @@ test('install الكامل: يُنسخ المحلّل والمستخرج معً�
   const java = join(dir, 'android/app/src/main/java/com/animehub/mobile');
   mkdirSync(java, { recursive: true });
   mkdirSync(join(dir, 'native'));
+  mkdirSync(join(dir, 'native/res/layout'), { recursive: true });
+  copyFileSync(join(root, 'native/res/layout/animehub_media3_player_view.xml'), join(dir, 'native/res/layout/animehub_media3_player_view.xml'));
   for (const name of ['HeaderProxyPlugin.java', 'Media3PlayerPlugin.java', 'Media3PlayerActivity.java', 'MediaFireResolver.java', 'MediaFireExtractor.java']) {
     copyFileSync(join(root, 'native', name), join(dir, 'native', name));
   }
