@@ -32,6 +32,7 @@ async function withSource({ algolia = 200, servers = ['PD', 'MF', 'MF2'] }, run)
     const url = new URL(input);
     if (url.hostname.endsWith('.algolia.net')) return Response.json({ hits: [{ objectID: 'Sample', name: 'Sample' }] }, { status: algolia });
     const path = decodeURIComponent(url.pathname.split('/documents/')[1]);
+    if (path === 'Settings/constants') return Response.json({ fields: { search_settings: { mapValue: { fields: {} } } } });
     if (path.endsWith('/summery')) return Response.json({ fields: { episodes: { arrayValue: { values: [{ mapValue: { fields: { doc_id: { stringValue: 'e1' }, number: { integerValue: '1' } } } }] } } } });
     if (path.endsWith('/all_servers')) return Response.json({ fields: { servers: { arrayValue: { values: state.servers.map(server) } } } });
     return Response.json({});

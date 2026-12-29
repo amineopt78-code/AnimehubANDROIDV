@@ -30,3 +30,11 @@ CREATE TABLE IF NOT EXISTS episode_server_fetches (
  anime_id INTEGER NOT NULL, episode_number REAL NOT NULL, anime_path TEXT NOT NULL,
  source_episode_id TEXT NOT NULL, checked_at TEXT NOT NULL, PRIMARY KEY(anime_id,episode_number)
 );
+
+-- Persistent Firestore document cache prevents repeated summary reads and softens upstream 429 throttling.
+CREATE TABLE IF NOT EXISTS witcher_firestore_cache (
+  path TEXT PRIMARY KEY,
+  body TEXT NOT NULL,
+  fetched_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS witcher_firestore_cache_age ON witcher_firestore_cache(fetched_at);

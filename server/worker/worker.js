@@ -186,47 +186,95 @@ async function fetchWitcherEpisode(env, animeId, episode, suppliedTitles = [], t
   }
   trace.titles = aliases;
   const firestore = async path => {
+    const now = Date.now();
+    const ttl = path === 'Settings/constants' ? 86400000
+      : path.includes('/episodes_summery/summery') ? 21600000
+      : path.endsWith('/servers2/all_servers') || path.endsWith('/servers') ? 300000 : 3600000;
+    let cached = null;
+    try {
+      cached = await env.DB.prepare('SELECT body, fetched_at FROM witcher_firestore_cache WHERE path = ?').bind(path).first();
+    } catch {}
+    const age = cached ? now - Number(cached.fetched_at || 0) : Infinity;
+    if (cached && age >= 0 && age < ttl) {
+      (trace.firestore ||= []).push({ path, status: 200, cached: true });
+      try { return JSON.parse(cached.body); } catch {}
+    }
     const encoded = path.split('/').map(encodeURIComponent).join('/');
     let response;
-    try { response = await fetch(WITCHER_FIRESTORE + encoded + '?key=' + encodeURIComponent(apiKey), { signal: AbortSignal.timeout(15000) }); }
-    catch (error) { throw stageError('FIRESTORE_FAILED', error.name + ' ' + path); }
-    (trace.firestore ||= []).push({ path, status: response.status });
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        response = await fetch(WITCHER_FIRESTORE + encoded + '?key=' + encodeURIComponent(apiKey), { signal: AbortSignal.timeout(15000) });
+      } catch (error) {
+        if (attempt === 3) throw stageError('FIRESTORE_FAILED', error.name + ' ' + path);
+        await new Promise(resolve => setTimeout(resolve, 350 * (2 ** attempt)));
+        continue;
+      }
+      if (response.status !== 429 && response.status < 500) break;
+      if (attempt === 3) break;
+      const retryAfter = Number(response.headers.get('Retry-After'));
+      const wait = Number.isFinite(retryAfter) && retryAfter > 0
+        ? Math.min(3000, retryAfter * 1000)
+        : 400 * (2 ** attempt);
+      await new Promise(resolve => setTimeout(resolve, wait));
+    }
+    (trace.firestore ||= []).push({ path, status: response.status, cached: false });
     if (response.status === 404) return null;
-    if (!response.ok) throw stageError('FIRESTORE_FAILED', 'HTTP ' + response.status + ' ' + path);
-    return response.json();
+    if (!response.ok) {
+      // Firestore throttling/outage: serve a previously fetched document rather than
+      // making every episode fail while the upstream quota recovers.
+      if (cached) {
+        try {
+          const stale = JSON.parse(cached.body);
+          trace.firestoreStale = path;
+          return stale;
+        } catch {}
+      }
+      throw stageError('FIRESTORE_FAILED', 'HTTP ' + response.status + ' ' + path);
+    }
+    const body = await response.json();
+    try {
+      await env.DB.prepare('INSERT INTO witcher_firestore_cache (path, body, fetched_at) VALUES (?, ?, ?) ON CONFLICT(path) DO UPDATE SET body=excluded.body, fetched_at=excluded.fetched_at')
+        .bind(path, JSON.stringify(body), Date.now()).run();
+    } catch {}
+    return body;
   };
-  // Match AnimeWitcherSource.kt: start with its shipped public Algolia client keys.
-  // Read Settings/constants only if Algolia rejects those keys, then retry once.
-  let appId = 'TVNESH8OZY';
-  let algoliaKey = 'b56c01ef52540ef334bcdbaa00ded9e4';
-  let refreshedAlgoliaKeys = false;
+
+  const shippedCredentials = { appId: 'TVNESH8OZY', key: 'b56c01ef52540ef334bcdbaa00ded9e4' };
+  let credentials = shippedCredentials;
+  try {
+    const settings = await firestore('Settings/constants');
+    const fields = settings?.fields?.search_settings?.mapValue?.fields;
+    const currentAppId = witcherText(fields, 'app_id_v3') || witcherText(fields, 'app_id') || witcherText(fields, 'app_id_v2');
+    const currentKey = witcherText(fields, 'api_key');
+    if (currentAppId && currentKey) credentials = { appId: currentAppId, key: currentKey };
+  } catch {
+    // A cached settings document or the shipped public key may still work.
+  }
   const searchAlgolia = async params => {
-    const send = () => fetch('https://' + appId + '-dsn.algolia.net/1/indexes/series/query', {
+    const send = current => fetch('https://' + current.appId + '-dsn.algolia.net/1/indexes/series/query', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Algolia-Application-Id': appId, 'X-Algolia-API-Key': algoliaKey },
+      headers: { 'Content-Type': 'application/json', 'X-Algolia-Application-Id': current.appId, 'X-Algolia-API-Key': current.key },
       body: JSON.stringify({ params: params.toString() }),
       signal: AbortSignal.timeout(15000)
     });
-    const safeSend = async () => {
-      try { return await send(); }
-      catch (error) { throw stageError('ALGOLIA_FAILED', error.name); }
-    };
-    let response = await safeSend();
-    if ([401, 403, 404].includes(response.status) && !refreshedAlgoliaKeys) {
-      refreshedAlgoliaKeys = true;
-      try {
-        const settings = await firestore('Settings/constants');
-        const sf = settings?.fields?.search_settings?.mapValue?.fields;
-        const nextAppId = witcherText(sf, 'app_id_v3') || witcherText(sf, 'app_id') || witcherText(sf, 'app_id_v2');
-        const nextKey = witcherText(sf, 'api_key');
-        if (nextAppId && nextKey && (nextAppId !== appId || nextKey !== algoliaKey)) {
-          appId = nextAppId;
-          algoliaKey = nextKey;
-          response = await safeSend();
+    const attempt = async current => {
+      let response;
+      for (let retry = 0; retry < 3; retry++) {
+        try { response = await send(current); }
+        catch (error) {
+          if (retry === 2) throw stageError('ALGOLIA_FAILED', error.name);
+          await new Promise(resolve => setTimeout(resolve, 300 * (2 ** retry)));
+          continue;
         }
-      } catch {
-        // Keep the original Algolia failure; settings refresh is only a fallback.
+        if (response.status !== 429 && response.status < 500) break;
+        if (retry < 2) await new Promise(resolve => setTimeout(resolve, 350 * (2 ** retry)));
       }
+      return response;
+    };
+    let response = await attempt(credentials);
+    if ([401, 403, 404].includes(response.status) &&
+        (credentials.appId !== shippedCredentials.appId || credentials.key !== shippedCredentials.key)) {
+      response = await attempt(shippedCredentials);
     }
     if (!response.ok) throw stageError('ALGOLIA_FAILED', 'HTTP ' + response.status);
     return response.json();
@@ -635,8 +683,12 @@ export default {
             trace.d1Read = String(error.message).slice(0, 200);
           }
           const cachedBody = () => ({ items: rows.map(toItem), checkedAt: marker?.checked_at || '', animePath: marker?.anime_path || '', sourceEpisodeId: marker?.source_episode_id || '', cached: true });
-          // An empty marker (written by earlier versions) is never treated as fresh.
-          if (rows.length && marker?.checked_at && Date.now() - Date.parse(marker.checked_at) < 86400000) return json(cachedBody());
+          // Keep successful empty results briefly too, and allow an explicit live refresh for diagnostics.
+          const forceRefresh = url.searchParams.get('refresh') === '1';
+          const markerAge = marker?.checked_at ? Date.now() - Date.parse(marker.checked_at) : Infinity;
+          const markerIsValid = Boolean(marker?.anime_path);
+          const markerTtl = rows.length ? 86400000 : 300000;
+          if (!forceRefresh && markerIsValid && markerAge >= 0 && markerAge < markerTtl) return json(cachedBody());
           let found;
           try {
             let suppliedTitles = [];
