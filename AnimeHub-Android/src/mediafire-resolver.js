@@ -79,7 +79,7 @@ function findDirectLink(html, pageUrl) {
   for (const match of normalized.matchAll(directPattern)) links.push(match[0]);
 
   // Inspect data attributes too; MediaFire has moved serialized state between them.
-  for (const match of original.matchAll(/\\bdata-[\\w:-]+\\s*=\\s*(["'])(.*?)\\1/gis)) {
+  for (const match of original.matchAll(/\bdata-[\w:-]+\s*=\s*(["'])(.*?)\1/gis)) {
     const value = decodeHtml(match[2].trim());
     if (value) links.push(value, decodeBase64Url(value));
   }
