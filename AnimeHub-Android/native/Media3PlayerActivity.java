@@ -9,6 +9,7 @@ import android.widget.TextView;
 import android.graphics.Color;
 import android.net.Uri;
 import androidx.annotation.Nullable;
+import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
@@ -19,7 +20,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.ui.PlayerView;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
+import java.io.FileOutputStream;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -109,7 +110,9 @@ public class Media3PlayerActivity extends Activity {
                 throw new IllegalArgumentException("صيغة الترجمة غير مدعومة");
             }
             subtitleFile = File.createTempFile("animehub-subtitle-", extension, getCacheDir());
-            Files.write(subtitleFile.toPath(), subtitle.getBytes(StandardCharsets.UTF_8));
+            try (FileOutputStream stream = new FileOutputStream(subtitleFile)) {
+                stream.write(subtitle.getBytes(StandardCharsets.UTF_8));
+            }
             MediaItem.SubtitleConfiguration track = new MediaItem.SubtitleConfiguration.Builder(
                     Uri.fromFile(subtitleFile))
                     .setMimeType(mime)
