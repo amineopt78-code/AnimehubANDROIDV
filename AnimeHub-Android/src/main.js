@@ -635,11 +635,24 @@ function playEpisode(a, number) {
         heading.textContent = server;
         const qualities = document.createElement('div');
         qualities.className = 'server-quality-list';
-        entries.forEach((candidate, index) => qualities.append(makeButton(
-          candidate,
-          candidate.quality || ('جودة ' + (index + 1)),
-          true
-        )));
+        entries.forEach((candidate, index) => {
+          const row = document.createElement('div');
+          row.className = 'server-choice-row';
+          row.append(makeButton(candidate, candidate.quality || ('جودة ' + (index + 1)), true));
+          const download = document.createElement('button');
+          download.type = 'button';
+          download.className = 'server-download';
+          download.textContent = 'تحميل';
+          download.setAttribute('aria-label', 'فتح موقع تحميل ' + server + ' ' + (candidate.quality || ''));
+          download.addEventListener('click', event => {
+            event.stopPropagation();
+            const target = String(candidate.originalUrl || candidate.url || '').trim();
+            if (!target) { toast('رابط التحميل غير متوفر'); return; }
+            window.open(target, '_system');
+          });
+          row.append(download);
+          qualities.append(row);
+        });
         group.append(heading, qualities);
         cloudBox.append(group);
       }
@@ -1281,7 +1294,6 @@ function closeModal() {
 window.addEventListener('popstate', closeModal);
 $('#modal-close').onclick = () => { if (history.state?.modal) history.back(); else closeModal(); };
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') $('#modal-close').click(); });
-$('#search-toggle').onclick = () => { $('#search-panel').classList.toggle('hidden'); $('#search-input').focus(); };
 $('#search-input').addEventListener('input', e => {
   state.query = e.target.value.trim().toLowerCase();
   showHomeRows(!state.query);
