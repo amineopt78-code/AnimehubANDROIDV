@@ -64,7 +64,7 @@ function findDirectLink(html, pageUrl) {
   for (const match of normalized.matchAll(directPattern)) links.push(match[0]);
 
   // Some responses percent-encode the entire URL inside serialized state.
-  const encodedPattern = /https?(?::|%3a)(?:\/|%2f){2}download\d+(?:\.|%2e)mediafire(?:\.|%2e)com(?:\/|%2f)[^\s"'<>\\]+/gi;
+  const encodedPattern = /https?(?::|%3a)(?:\/|%2f){2}download\d*(?:\.|%2e)mediafire(?:\.|%2e)com(?:\/|%2f)[^\s"'<>\\]+/gi;
   for (const match of original.matchAll(encodedPattern)) {
     try { links.push(decodeURIComponent(match[0])); } catch { /* ignore malformed encoding */ }
   }
