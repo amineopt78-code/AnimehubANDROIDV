@@ -99,3 +99,20 @@ test('يفك Base64 URL-safe دون padding في data-scrambled-url', async () =
   });
   assert.equal(result, 'https://download123.mediafire.com/a/video.mp4');
 });
+
+
+test('يفك روابط MediaFire المخزنة بترميز HTML داخل JavaScript', async () => {
+  const html = '<script>const d = "https:&sol;&sol;download123&#46;mediafire&#46;com&#47;a&#47;video.mp4";</script>';
+  const result = await resolveMediaFireUrl('https://www.mediafire.com/file/id/video', {
+    request: async url => ({ status: 200, url, data: html })
+  });
+  assert.equal(result, 'https://download123.mediafire.com/a/video.mp4');
+});
+
+test('يفك رابط التنزيل المشفر أكثر من مرة داخل بيانات الصفحة', async () => {
+  const encoded = encodeURIComponent(encodeURIComponent('https://download123.mediafire.com/a/video.mp4'));
+  const result = await resolveMediaFireUrl('https://www.mediafire.com/file/id/video', {
+    request: async url => ({ status: 200, url, data: '<script>window.file="' + encoded + '"</script>' })
+  });
+  assert.equal(result, 'https://download123.mediafire.com/a/video.mp4');
+});
