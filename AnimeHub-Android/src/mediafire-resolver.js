@@ -38,10 +38,25 @@ function decodeBase64Url(value) {
 }
 
 function normalizeSerializedText(value) {
-  return value
+  let text = String(value || '')
     .replace(/\\u002f/gi, '/')
     .replace(/\\u003a/gi, ':')
-    .replace(/\\\//g, '/');
+    .replace(/\\u003d/gi, '=')
+    .replace(/\\x2f/gi, '/')
+    .replace(/\\x3a/gi, ':')
+    .replace(/\\\//g, '/')
+    .replace(/&sol;|&#0*47;|&#x0*2f;|&#x0*2F;/gi, '/')
+    .replace(/&colon;|&#0*58;|&#x0*3a;|&#x0*3A;/gi, ':')
+    .replace(/&period;|&#0*46;|&#x0*2e;|&#x0*2E;/gi, '.');
+  // Some page revisions store the download URL percent-encoded in inline state.
+  for (let i = 0; i < 2; i += 1) {
+    try {
+      const decoded = decodeURIComponent(text);
+      if (decoded === text) break;
+      text = decoded;
+    } catch { break; }
+  }
+  return text;
 }
 
 function findDirectLink(html, pageUrl) {
@@ -62,6 +77,12 @@ function findDirectLink(html, pageUrl) {
   // Newer page variants serialize the direct URL in scripts or JSON.
   const directPattern = /(?:https?:)?\/\/download\d*\.mediafire\.com\/[^\s"'<>\\]+/gi;
   for (const match of normalized.matchAll(directPattern)) links.push(match[0]);
+
+  // Inspect data attributes too; MediaFire has moved serialized state between them.
+  for (const match of original.matchAll(/\\bdata-[\\w:-]+\\s*=\\s*(["'])(.*?)\\1/gis)) {
+    const value = decodeHtml(match[2].trim());
+    if (value) links.push(value, decodeBase64Url(value));
+  }
 
   // Some responses percent-encode the entire URL inside serialized state.
   const encodedPattern = /https?(?::|%3a)(?:\/|%2f){2}download\d*(?:\.|%2e)mediafire(?:\.|%2e)com(?:\/|%2f)[^\s"'<>\\]+/gi;
