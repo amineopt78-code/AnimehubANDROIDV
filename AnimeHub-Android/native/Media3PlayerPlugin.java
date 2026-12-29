@@ -203,7 +203,8 @@ public class Media3PlayerPlugin extends Plugin {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
                     Gravity.TOP | Gravity.LEFT);
         } else {
-            float scale = getBridge().getWebView().getScale();
+            float scale = getContext().getResources().getDisplayMetrics().density
+                    * getBridge().getWebView().getScale();
             int[] web = new int[2];
             int[] host = new int[2];
             getBridge().getWebView().getLocationOnScreen(web);
