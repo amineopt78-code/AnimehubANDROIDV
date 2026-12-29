@@ -105,6 +105,7 @@ async function loadDiscover() {
     if (featured) {
       $('#hero-title').textContent = featured.title || 'اكتشف أنميك القادم';
       $('#hero-desc').textContent = featured.story || 'اكتشف عالم الأنمي.';
+      translateAnimeDescription(featured, $('#hero-desc'));
       if (featured.poster) $('#hero').style.setProperty('--hero-art', `url("${encodeURI(posterOf(featured))}")`);
       $('#hero-action').onclick = () => openAnime(featured.id);
     }
