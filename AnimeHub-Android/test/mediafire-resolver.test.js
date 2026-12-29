@@ -65,3 +65,37 @@ test('MediaFire: رابط مشفر base64 في data-scrambled-url', async () => 
   const request = async () => ({ status: 200, url: 'https://www.mediafire.com/file/a/b/file', data: `<a id="downloadButton" href="#" data-scrambled-url="${scrambled}">x</a>` });
   assert.equal(await resolveMediaFireUrl('https://www.mediafire.com/file/a/b/file', { request }), 'https://download8.mediafire.com/x/ep.mp4');
 });
+
+
+test('يستخرج رابط MediaFire من JavaScript مع الشرطات المائلة المهروبة', async () => {
+  const html = String.raw`<script>window.file = "https:\/\/download123.mediafire.com\/a\/video.mp4";</script>`;
+  const result = await resolveMediaFireUrl('https://www.mediafire.com/file/id/video', {
+    request: async url => ({ status: 200, url, data: html })
+  });
+  assert.equal(result, 'https://download123.mediafire.com/a/video.mp4');
+});
+
+test('يستخرج رابط MediaFire من JSON باستخدام Unicode slash escapes', async () => {
+  const html = String.raw`<script>{"url":"https:\u002f\u002fdownload123.mediafire.com\u002fa\u002fvideo.mp4"}</script>`;
+  const result = await resolveMediaFireUrl('https://www.mediafire.com/file/id/video', {
+    request: async url => ({ status: 200, url, data: html })
+  });
+  assert.equal(result, 'https://download123.mediafire.com/a/video.mp4');
+});
+
+test('يستخرج رابط MediaFire المخزن بصيغة URL-encoded', async () => {
+  const html = 'https%3A%2F%2Fdownload123%2Emediafire%2Ecom%2Fa%2Fvideo.mp4';
+  const result = await resolveMediaFireUrl('https://www.mediafire.com/file/id/video', {
+    request: async url => ({ status: 200, url, data: html })
+  });
+  assert.equal(result, 'https://download123.mediafire.com/a/video.mp4');
+});
+
+test('يفك Base64 URL-safe دون padding في data-scrambled-url', async () => {
+  const scrambled = Buffer.from('https://download123.mediafire.com/a/video.mp4').toString('base64url').replace(/=+$/, '');
+  const html = '<div data-scrambled-url="' + scrambled + '"></div>';
+  const result = await resolveMediaFireUrl('https://www.mediafire.com/file/id/video', {
+    request: async url => ({ status: 200, url, data: html })
+  });
+  assert.equal(result, 'https://download123.mediafire.com/a/video.mp4');
+});
