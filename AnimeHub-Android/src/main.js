@@ -338,16 +338,38 @@ function playEpisode(a, number) {
                 parsed.protocol === 'https:' && parsed.pathname.length > 1;
             } catch { return false; }
           })();
-          if (!alreadyDirect) {
-            const resolved = await nativeMedia3.resolveMediaFire({ url: original });
-            nativeUrl = resolved.url;
-          }
+          // AH Player resolves the original MediaFire page itself. Keep the original
+          // page URL here so its cookie-aware resolver can follow the provider flow.
+          if (!alreadyDirect) nativeUrl = original;
         } else if (server === 'PD') {
           nativeUrl = pixeldrainDirect(original) || original;
         }
       }
       if (!nativeUrl) throw new Error('لم يتم العثور على رابط صالح للمشغّل الجديد');
       if (stale()) return 'stale';
+
+      // Launch the standalone AH Player. Headers and subtitle data are sent as
+      // Android intent extras, not packed into a fragile/oversized deep-link URL.
+      if (typeof nativeMedia3.launchAhPlayer === 'function') {
+        const launchHeaders = Object.keys(currentCandidate?.headers || {}).length
+          ? currentCandidate.headers
+          : (currentCandidate?.referer ? { Referer: currentCandidate.referer } : nativePlaybackHeaders);
+        video.pause();
+        if (state.hls) { state.hls.destroy(); state.hls = null; }
+        video.removeAttribute('src');
+        video.load();
+        await nativeMedia3.launchAhPlayer({
+          url: nativeUrl,
+          title: a.title || 'AnimeHub',
+          headers: launchHeaders || {},
+          subtitleText,
+          subtitleFormat,
+          subtitleLanguage: 'ar',
+          position: resumeAt
+        });
+        return 'closed';
+      }
+
       video.pause();
       if (state.hls) { state.hls.destroy(); state.hls = null; }
       video.removeAttribute('src');
