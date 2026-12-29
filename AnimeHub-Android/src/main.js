@@ -5,7 +5,7 @@ import { createNativeLoader } from './native-hls.js';
 import { deliverToPlayer, sanitizeHeaders } from './playback.js';
 import { discoverSources, isArabicTrack, listEpisodes, seedEpisodeLists } from './anivexa.js';
 import { allRecords, saveRecord, isFresh, serverRecord, publishRecord } from './records.js';
-import { resolveAniListId, searchAniList, preferLocal, browseAniList, fetchAnime } from './anilist.js';
+import { resolveAniListId, searchAniList, preferLocal, browseAniList, browseAiringSchedule, fetchAnime } from './anilist.js';
 import { resolveMediaFireUrl } from './mediafire-resolver.js';
 import { loadEpisodeList, providerEpisodeNumbers } from './episodes.js';
 import { rankSources, findUsable } from './source-subtitle.js';
@@ -26,7 +26,7 @@ const DEFAULT_REFERER = 'https://anizone.to/';
 const DEFAULT_REFERERS = { anizone: DEFAULT_REFERER };
 const LIBRARY_URL = 'https://raw.githubusercontent.com/amineopt78-code/Amine./main/library.json';
 const readSaved = () => { try { const value = JSON.parse(localStorage.getItem('animehub:saved') || '[]'); return new Set(Array.isArray(value) ? value : []); } catch { return new Set(); } };
-const state = { anime: [], filtered: [], saved: readSaved(), query: '', activeAnime: null, hls: null, subtitleSession: null, discovery: null, listing: null, searchAbort: null, searchTimer: null, external: new Map(Object.values(allRecords()).map(r => [r.anime.id, r.anime])) };
+const state = { anime: [], discover: [], filtered: [], saved: readSaved(), query: '', activeAnime: null, hls: null, subtitleSession: null, discovery: null, listing: null, searchAbort: null, searchTimer: null, external: new Map(Object.values(allRecords()).map(r => [r.anime.id, r.anime])) };
 
 const $ = (s) => document.querySelector(s);
 const escapeHtml = (v='') => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -38,11 +38,12 @@ async function loadLibrary() {
     const { data, offline } = await fetchLibrary(LIBRARY_URL);
     if (offline) toast('لا يوجد اتصال، نعرض آخر نسخة محفوظة من المكتبة');
     state.anime = data;
-    state.filtered = data;
+    state.filtered = [];
     renderGrid();
     renderGenres();
     renderHome();
     loadRows();
+    loadDiscover();
     const featured = data.find(a => a.poster) || data[0];
     if (featured?.poster) $('#hero').style.setProperty('--hero-art', `url("${encodeURI(posterOf(featured))}")`);
     if (featured) {
@@ -75,15 +76,36 @@ function renderHome() {
 }
 function renderGenres() {
   const counts = new Map();
-  for (const a of state.anime) for (const g of genresOf(a)) counts.set(g, (counts.get(g) || 0) + 1);
+  for (const a of state.discover) for (const g of genresOf(a)) counts.set(g, (counts.get(g) || 0) + 1);
   const top = [...counts].sort((x, y) => y[1] - x[1]).slice(0, 12).map(([g]) => g);
   $('#genres').innerHTML = top.length ? ['الكل', ...top].map((g, i) => `<button class="chip${i ? '' : ' active'}" data-genre="${i ? escapeHtml(g) : ''}">${escapeHtml(g)}</button>`).join('') : '';
   document.querySelectorAll('.chip').forEach(chip => chip.addEventListener('click', () => {
     cancelRemoteSearch();
     document.querySelectorAll('.chip').forEach(x => x.classList.toggle('active', x === chip));
-    state.filtered = chip.dataset.genre ? state.anime.filter(a => genresOf(a).includes(chip.dataset.genre)) : state.anime;
+    state.filtered = chip.dataset.genre ? state.discover.filter(a => genresOf(a).includes(chip.dataset.genre)) : [...state.discover];
     renderGrid();
   }));
+}
+async function loadDiscover() {
+  $('#anime-grid').innerHTML = '<div class="loading">جارٍ تحميل الأنميات المشهورة من AniList...</div>';
+  try {
+    const list = preferLocal(await browseAniList('POPULARITY_DESC'), state.anime);
+    state.discover = list;
+    for (const anime of list) if (anime.external) state.external.set(anime.id, anime);
+    state.filtered = [...list];
+    renderGenres();
+    renderGrid();
+    const featured = list[0] || state.anime.find(a => a.poster) || state.anime[0];
+    if (featured) {
+      $('#hero-title').textContent = featured.title || 'اكتشف أنميك القادم';
+      $('#hero-desc').textContent = featured.story || 'اكتشف عالم الأنمي.';
+      if (featured.poster) $('#hero').style.setProperty('--hero-art', `url("${encodeURI(posterOf(featured))}")`);
+      $('#hero-action').onclick = () => openAnime(featured.id);
+    }
+  } catch (error) {
+    if (!state.discover.length) $('#anime-grid').innerHTML = `<div class="error">تعذّر تحميل الأنميات المشهورة من AniList.<small>${escapeHtml(error.message)}</small><button class="secondary-btn" id="retry-discover">إعادة المحاولة</button></div>`;
+    $('#retry-discover')?.addEventListener('click', loadDiscover);
+  }
 }
 // ملصق مفقود: نجرب غلاف AniList، وإلا نعرض البديل بدل أيقونة الصورة المكسورة.
 async function replacePoster(img, a) {
@@ -115,7 +137,6 @@ async function loadRows() {
 const showHomeRows = show => $('#home-rows').classList.toggle('hidden', !show);
 function renderGrid() {
   const list = state.filtered;
-  $('#count').textContent = `${list.length} أنمي`;
   if (!list.length) { $('#anime-grid').innerHTML = '<div class="empty">لا توجد نتائج مطابقة.</div>'; return; }
   $('#anime-grid').innerHTML = list.map(a => `
     <button class="anime-card" data-id="${escapeHtml(a.id)}">
@@ -1298,7 +1319,7 @@ $('#search-input').addEventListener('input', e => {
   state.query = e.target.value.trim().toLowerCase();
   showHomeRows(!state.query);
   const matches = a => `${a.title||''} ${a.titleJa||''} ${(a.names||[]).join(' ')} ${a.keywords||''} ${a.genres||''}`.toLowerCase().includes(state.query);
-  const library = state.anime.filter(matches);
+  const library = [...state.anime, ...state.discover].filter(matches);
   // الأنميات المكتشفة سابقاً تظهر من السجل المحفوظ دون تكرار.
   const discovered = state.query ? preferLocal(Object.values(allRecords()).map(r => r.anime).filter(a => a.names && matches(a)), state.anime).filter(a => a.external) : [];
   state.filtered = [...library, ...discovered];
@@ -1337,13 +1358,71 @@ function cancelRemoteSearch() {
   clearTimeout(state.searchTimer);
   state.searchAbort?.abort();
 }
+async function showSchedule() {
+  $('#anime-grid').parentElement.classList.add('hidden');
+  $('#home-rows').classList.add('hidden');
+  $('#continue').classList.add('hidden');
+  $('#schedule-panel').classList.remove('hidden');
+  $('#schedule-list').innerHTML = '<div class="loading">جارٍ تحميل مواعيد الحلقات...</div>';
+  try {
+    const items = await browseAiringSchedule();
+    $('#schedule-list').innerHTML = items.length ? items.map(item => {
+      const date = new Date(item.airingAt * 1000);
+      const time = date.toLocaleString('ar-DZ', { weekday:'short', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' });
+      return `<button class="schedule-item" data-id="${escapeHtml(item.anime.id)}">${item.anime.poster ? `<img src="${escapeHtml(item.anime.poster)}" alt="">` : ''}<span><b>${escapeHtml(item.anime.title)}</b><small>الحلقة ${item.episode} · ${escapeHtml(time)}</small></span></button>`;
+    }).join('') : '<div class="empty">لا توجد مواعيد قادمة حالياً.</div>';
+    document.querySelectorAll('.schedule-item').forEach(button => button.addEventListener('click', () => openAnime(button.dataset.id)));
+  } catch (error) { $('#schedule-list').innerHTML = `<div class="empty">تعذّر تحميل المواعيد: ${escapeHtml(error.message)}</div>`; }
+}
+function closeDrawer() {
+  $('#side-drawer').classList.remove('open');
+  $('#side-drawer').setAttribute('aria-hidden','true');
+  $('#menu-toggle').setAttribute('aria-expanded','false');
+  $('#drawer-backdrop').classList.add('hidden');
+}
+function openDrawer() {
+  $('#side-drawer').classList.add('open');
+  $('#side-drawer').setAttribute('aria-hidden','false');
+  $('#menu-toggle').setAttribute('aria-expanded','true');
+  $('#drawer-backdrop').classList.remove('hidden');
+}
+$('#menu-toggle').addEventListener('click', () => $('#side-drawer').classList.contains('open') ? closeDrawer() : openDrawer());
+$('#drawer-backdrop').addEventListener('click', closeDrawer);
+document.querySelectorAll('.drawer-item').forEach(button => button.addEventListener('click', () => {
+  closeDrawer();
+  const page = button.dataset.page;
+  $('#schedule-panel').classList.add('hidden');
+  $('#anime-grid').parentElement.classList.remove('hidden');
+  $('#continue').classList.toggle('hidden', page !== 'home');
+  $('#home-rows').classList.toggle('hidden', page !== 'home');
+  $('#search-panel').classList.add('hidden');
+  cancelRemoteSearch();
+  if (page === 'schedule') { showSchedule(); return; }
+  if (page === 'saved') {
+    state.filtered = [...state.anime, ...state.discover, ...[...state.external.values()].filter(a => !state.anime.some(x=>x.id===a.id) && !state.discover.some(y=>y.id===a.id))].filter(a=>state.saved.has(a.id));
+  } else state.filtered = [...state.discover];
+  renderGrid();
+  window.scrollTo({top:0,behavior:'smooth'});
+}));
+let touchStartX = 0, touchStartY = 0;
+document.addEventListener('touchstart', event => { const touch=event.changedTouches[0]; touchStartX=touch.clientX; touchStartY=touch.clientY; }, {passive:true});
+document.addEventListener('touchend', event => {
+  const touch=event.changedTouches[0], dx=touch.clientX-touchStartX, dy=Math.abs(touch.clientY-touchStartY);
+  if (dy>90) return;
+  if (touchStartX<35 && dx>90) openDrawer();
+  else if ($('#side-drawer').classList.contains('open') && dx < -70) closeDrawer();
+}, {passive:true});
 document.querySelectorAll('.nav-item').forEach(btn => btn.addEventListener('click', () => {
   cancelRemoteSearch();
+  closeDrawer();
+  $('#schedule-panel').classList.add('hidden');
+  $('#anime-grid').parentElement.classList.remove('hidden');
+  $('#continue').classList.add('hidden');
   showHomeRows(btn.dataset.tab === 'home');
   document.querySelectorAll('.nav-item').forEach(x=>x.classList.remove('active')); btn.classList.add('active');
-  if (btn.dataset.tab === 'saved') { state.filtered=[...state.anime, ...[...state.external.values()].filter(a => !state.anime.some(x => x.id === a.id))].filter(a=>state.saved.has(a.id)); $('#search-panel').classList.add('hidden'); }
-  else if (btn.dataset.tab === 'search') { $('#search-panel').classList.remove('hidden'); $('#search-input').focus(); }
-  else { state.filtered=state.anime; state.query=''; $('#search-input').value=''; $('#search-panel').classList.add('hidden'); }
+  if (btn.dataset.tab === 'saved') { state.filtered=[...state.anime, ...state.discover, ...[...state.external.values()].filter(a => !state.anime.some(x => x.id === a.id) && !state.discover.some(y=>y.id===a.id))].filter(a=>state.saved.has(a.id)); $('#search-panel').classList.add('hidden'); }
+  else if (btn.dataset.tab === 'search') { state.filtered=[...state.discover]; $('#search-panel').classList.remove('hidden'); $('#search-input').focus(); }
+  else { state.filtered=[...state.discover]; state.query=''; $('#search-input').value=''; $('#search-panel').classList.add('hidden'); $('#continue').classList.toggle('hidden',!recentlyWatched().length); }
   renderGrid();
 }));
 watchFullscreen();
