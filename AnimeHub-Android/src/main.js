@@ -7,7 +7,7 @@ import { discoverSources, isArabicTrack, listEpisodes, seedEpisodeLists } from '
 import { allRecords, saveRecord, isFresh, serverRecord, publishRecord } from './records.js';
 import { resolveAniListId, searchAniList, preferLocal, browseAniList, fetchAnime } from './anilist.js';
 import { resolveMediaFireUrl } from './mediafire-resolver.js';
-import { episodeNumbers } from './episodes.js';
+import { loadEpisodeList, providerEpisodeNumbers } from './episodes.js';
 import { rankSources, findUsable } from './source-subtitle.js';
 import { nextCandidate, rankCandidates } from './failover.js';
 import { getServerUrl, setServerUrl, centralTranslation, searchSubDL, requestInfo, sendRequest } from './central.js';
@@ -168,7 +168,7 @@ function renderEpisodes(a, numbers) {
   }).join('');
   document.querySelectorAll('.episode-btn').forEach(btn => btn.addEventListener('click', () => playEpisode(a, btn.dataset.episode)));
 }
-const FALLBACK_NOTE = 'لا توجد حلقات لدى المزودات الحالية؛ عُرضت حلقات AniList، وتُجلب سيرفرات PD وMF عند فتح الحلقة.';
+const FALLBACK_NOTE = 'لم تصل قائمة من Anivexa؛ عُرضت الحلقات المبثوثة حسب AniList، وتُجلب سيرفرات PD وMF وMF2 عند فتح الحلقة.';
 const EMPTY_NOTE = 'لا توجد روابط حلقات متاحة لهذا العنوان حالياً.';
 async function loadProviderEpisodes(a) {
   const controller = new AbortController();
@@ -183,7 +183,9 @@ async function loadProviderEpisodes(a) {
     box.innerHTML = [...statuses.values()].join('');
   };
   note.textContent = 'جارٍ البحث عن الحلقات لدى المزودات...';
-  try {
+
+  // قائمة المزودات (الكاش المركزي ثم Anivexa). فشلها لا يمنع عرض الحلقات.
+  async function listProviders({ onUpdate }) {
     const anilistId = await resolveAniListId(a, { signal: controller.signal });
     let record = allRecords()[a.id];
     if (!isFresh(record)) {
@@ -191,37 +193,40 @@ async function loadProviderEpisodes(a) {
       if (remote?.anime && a.external) saveRecord({ ...a, ...remote.anime, id: a.id });
       if (isFresh(remote)) record = remote;
     }
-    if (!alive()) return;
+    if (!alive()) return [];
     if (isFresh(record)) {
       seedEpisodeLists(anilistId, record.providers);
       for (const [name, list] of Object.entries(record.providers)) show(name, list.length + ' حلقة', 'done');
-      const cached = episodeNumbers(record.providers, a);
-      renderEpisodes(a, cached.numbers);
-      note.textContent = cached.fallback ? FALLBACK_NOTE : (cached.numbers.length ? '' : EMPTY_NOTE);
       if (a.external) saveRecord(a, { providers: record.providers, providersAt: record.providersAt });
-      return;
+      return providerEpisodeNumbers(record.providers);
     }
-    await listEpisodes(anilistId, {
+    const numbers = await listEpisodes(anilistId, {
       signal: controller.signal,
-      onUpdate: list => { if (alive()) renderEpisodes(a, list); },
+      onUpdate: list => { if (alive()) onUpdate(list); },
       onProvider: (name, result) => {
         if (!alive()) return;
         if (result.list.length) providers[name] = result.list;
         show(name, result.state === 'done' ? result.list.length + ' حلقة' : result.message || 'غير متوفر', result.state);
       }
     });
-    if (!alive()) return;
-    // Anivexa لا يملك هذا العنوان: نعرض حلقات AniList كي تبقى سيرفرات PD وMF وMF2 متاحة عند فتح الحلقة.
-    const listed = episodeNumbers(providers, a);
-    if (listed.fallback) renderEpisodes(a, listed.numbers);
-    note.textContent = listed.fallback ? FALLBACK_NOTE : (listed.numbers.length ? '' : EMPTY_NOTE);
-    if (Object.keys(providers).length) {
+    if (alive() && Object.keys(providers).length) {
       if (a.external) saveRecord(a, { providers, providersAt: Date.now() });
       publishRecord(anilistId);
     }
-  } catch (error) {
-    if (alive()) note.textContent = error.message || 'تعذر جلب الحلقات';
+    return numbers;
   }
+
+  const listed = await loadEpisodeList({
+    anime: a,
+    listProviders,
+    fetchMeta: async () => fetchAnime(await resolveAniListId(a, { signal: controller.signal }), { signal: controller.signal }),
+    render: (numbers, { fallback }) => {
+      if (!alive()) return;
+      renderEpisodes(a, numbers);
+      note.textContent = fallback ? FALLBACK_NOTE : '';
+    }
+  });
+  if (alive() && !listed.numbers.length) note.textContent = listed.error?.message || EMPTY_NOTE;
 }
 function toggleSaved(id) {
   state.saved.has(id) ? state.saved.delete(id) : state.saved.add(id);

@@ -104,6 +104,8 @@ export function toAnime(m) {
     story: String(m.description || '').replace(/<[^>]*>/g, '').slice(0, 3000),
     episodes: m.episodes || 0,
     airedEpisodes: m.nextAiringEpisode?.episode > 1 ? m.nextAiringEpisode.episode - 1 : 0,
+    nextEpisode: m.nextAiringEpisode?.episode || 0,
+    anilistStatus: m.status || '',
     year: m.seasonYear || '', status: STATUS[m.status] || '',
     genres: (m.genres || []).join('، '),
     info: [m.format, m.episodes ? m.episodes + ' حلقة' : '', m.averageScore ? '★ ' + m.averageScore + '%' : ''].filter(Boolean).join(' · '),
