@@ -166,3 +166,5 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .anivexa-section .subtitle-controls{margin-top:12px}
 .anivexa-section .player-wrap .subtitle-controls{background:#191522}
 @media(min-width:600px){.server-section{padding:18px 20px}.server-choice{min-width:90px}}
+
+#source-controls{display:none!important}
