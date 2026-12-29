@@ -151,7 +151,7 @@ export async function fetchAnime(anilistId, { signal } = {}) {
 /** قوائم الرئيسية (الأكثر شهرة أو الأعلى تقييماً). تُحفظ 12 ساعة، وعند الانقطاع نعرض آخر نسخة. */
 export async function browseAniList(sort, { signal } = {}) {
   if (!['POPULARITY_DESC', 'SCORE_DESC'].includes(sort)) throw new Error('ترتيب غير معروف');
-  const key = 'animehub:browse:' + sort;
+  const key = 'animehub:browse:v2:' + sort;
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(key)); } catch {}
   if (saved?.list?.length && Date.now() - saved.at < 12 * 3600000) return saved.list;
