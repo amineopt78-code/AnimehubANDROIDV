@@ -79,6 +79,20 @@ test('Witcher short labels SF and ST are recognized even when their URLs use alt
   assert.deepEqual(data.items.map(x => x.serverType), ['STREAMWISH', 'VIDHIDE', 'GOFILE']);
 }));
 
+
+test('new providers are detected from original_link and direct_link fields', () => withSource({
+  servers: [
+    ['MG', 'https://redirect.example/gofile/wrapper', '1080p', { original_link: 'https://gofile.io/d/real-file' }],
+    ['SF', 'https://redirect.example/stream/wrapper', '720p', { direct_link: 'https://streamwish.to/e/real-episode' }]
+  ]
+}, async () => {
+  const data = await get(d1());
+  assert.deepEqual(data.items.map(x => [x.serverType, x.originalUrl]), [
+    ['GOFILE', 'https://gofile.io/d/real-file'],
+    ['STREAMWISH', 'https://streamwish.to/e/real-episode']
+  ]);
+}));
+
 test('host-based StreamWish and VidHide detection works without recognized source labels', () => withSource({
   servers: [
     ['UNKNOWN', 'https://www.streamwish.fun/e/episode'],
