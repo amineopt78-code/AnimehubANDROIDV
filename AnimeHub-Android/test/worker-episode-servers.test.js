@@ -26,9 +26,9 @@ const server = entry => {
   return { mapValue: { fields: { name: { stringValue: name }, quality: { stringValue: quality }, link: { stringValue: link }, ...Object.fromEntries(Object.entries(extra).map(([key, value]) => [key, { stringValue: value }])) } } };
 };
 
-async function withSource({ algolia = 200, servers = ['PD', 'MF', 'MF2'] }, run) {
+async function withSource({ algolia = 200, servers = ['PD', 'MF', 'MF2'], legacyServers = [] }, run) {
   const real = globalThis.fetch, logs = [console.log, console.error];
-  const state = { calls: 0, servers };
+  const state = { calls: 0, servers, legacyServers };
   console.log = console.error = () => {};
   globalThis.fetch = async input => {
     state.calls++;
@@ -37,6 +37,7 @@ async function withSource({ algolia = 200, servers = ['PD', 'MF', 'MF2'] }, run)
     const path = decodeURIComponent(url.pathname.split('/documents/')[1]);
     if (path.endsWith('/summery')) return Response.json({ fields: { episodes: { arrayValue: { values: [{ mapValue: { fields: { doc_id: { stringValue: 'e1' }, number: { integerValue: '1' } } } }] } } } });
     if (path.endsWith('/all_servers')) return Response.json({ fields: { servers: { arrayValue: { values: state.servers.map(server) } } } });
+    if (path.endsWith('/servers')) return Response.json({ documents: state.legacyServers.map(server) });
     return Response.json({});
   };
   try { await run(state); } finally { globalThis.fetch = real; [console.log, console.error] = logs; }
@@ -108,6 +109,18 @@ test('SF and ST labelled redirect/wrapper links remain visible when provider hos
     ['STREAMWISH', 'https://streamwish.to/e/real-episode'],
     ['VIDHIDE', 'https://vidhidepro.com/v/real-episode']
   ]);
+}));
+
+
+test('legacy StreamWish and VidHide are merged even when modern servers already contain PD/MF', () => withSource({
+  servers: ['PD', 'MF', 'MF2'],
+  legacyServers: [
+    ['SF', 'https://streamwish.fun/e/episode'],
+    ['ST', 'https://vidhidepro.com/v/episode']
+  ]
+}, async () => {
+  const data = await get(d1());
+  assert.deepEqual(data.items.map(x => x.serverType), ['PD', 'MF', 'MF2', 'STREAMWISH', 'VIDHIDE']);
 }));
 
 test('stale episode cache is refreshed after 30 seconds to discover added servers', () => withSource({}, async state => {
