@@ -324,7 +324,7 @@ async function fetchWitcherEpisode(env, animeId, episode, suppliedTitles = [], t
       // For external providers, never label an unrelated fallback URL as the
       // requested provider. Require the actual provider host in one of the fields.
       const providerCandidate = candidates.find(x => typeForHost(x.parsed.hostname) === serverType);
-      if (['GOFILE', 'STREAMWISH', 'VIDHIDE'].includes(serverType) && !providerCandidate) continue;
+      if (['STREAMWISH', 'VIDHIDE'].includes(serverType) && !providerCandidate) continue;
       const selected = providerCandidate || candidates[0];
       const originalUrl = selected.value;
       const u = selected.parsed;
