@@ -1429,6 +1429,8 @@ $('#drawer-backdrop').addEventListener('click', closeDrawer);
 function showAppPage(page) {
   state.page = page;
   cancelRemoteSearch();
+  if (page !== 'discover') $('#search-panel').classList.add('hidden');
+  $('#genres').classList.toggle('hidden', page === 'saved');
   $('#schedule-panel').classList.add('hidden');
   $('#popular').classList.add('hidden');
   $('#top').classList.add('hidden');
