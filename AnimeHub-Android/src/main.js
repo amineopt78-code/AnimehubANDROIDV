@@ -45,7 +45,6 @@ async function loadLibrary() {
     renderGenres();
     renderHome();
     loadRows();
-    $('#hero-action').onclick = () => showAppPage('anime');
   } catch (err) {
     if (!state.discover.length) {
       $('#anime-grid').innerHTML = `<div class="error">تعذّر تحميل الأنميات. تحقق من اتصال الإنترنت ثم أعد المحاولة.<small>${escapeHtml(err.message)}</small><button class="secondary-btn" id="retry">إعادة المحاولة</button></div>`;
@@ -60,13 +59,13 @@ const genresOf = a => String(a.genres || '').split(/[،,|]/).map(v => v.trim()).
 const genreLabel = value => GENRE_AR[value] || value;
 function renderHome() {
   const recent = recentlyWatched().map(item => ({ ...item, anime: findAnime(item.id) })).filter(item => item.anime);
-  $('#continue').classList.toggle('hidden', !recent.length);
-  $('#continue-list').innerHTML = recent.map(item => `
+  $('#continue').classList.remove('hidden');
+  $('#continue-list').innerHTML = recent.length ? recent.map(item => `
     <button class="continue-card" data-id="${escapeHtml(item.id)}" data-episode="${escapeHtml(item.episode)}">
       ${posterOf(item.anime) ? `<img src="${escapeHtml(posterOf(item.anime))}" loading="lazy" alt="">` : ''}
       <span>${escapeHtml(item.anime.title || '')}<small>الحلقة ${escapeHtml(item.episode)}</small></span>
       <i style="width:${Math.round((item.done ? 1 : item.ratio || 0) * 100)}%"></i>
-    </button>`).join('');
+    </button>`).join('') : '<div class="continue-empty">ستظهر هنا الحلقات التي تتابعها بعد بدء المشاهدة.</div>';
   document.querySelectorAll('.continue-card').forEach(card => card.addEventListener('click', () => {
     openAnime(card.dataset.id);
     const a = findAnime(card.dataset.id);
@@ -1383,7 +1382,7 @@ function cancelRemoteSearch() {
   state.searchAbort?.abort();
 }
 async function showSchedule() {
-  $('#anime-grid').parentElement.classList.add('hidden');
+  $('#catalog-panel').classList.add('hidden');
   $('#home-rows').classList.add('hidden');
   $('#continue').classList.add('hidden');
   $('#schedule-panel').classList.remove('hidden');
@@ -1417,13 +1416,18 @@ function showAppPage(page) {
   cancelRemoteSearch();
   if (page !== 'anime') $('#search-panel').classList.add('hidden');
   $('#schedule-panel').classList.add('hidden');
-  $('#hero').classList.toggle('hidden', page !== 'home');
-  $('#continue').classList.toggle('hidden', page !== 'home' || !recentlyWatched().length);
+  $('#continue').classList.toggle('hidden', page !== 'home');
   $('#home-rows').classList.toggle('hidden', page !== 'anime');
   $('#popular').classList.toggle('hidden', page !== 'anime');
   $('#top').classList.toggle('hidden', page !== 'anime');
-  $('#catalog-panel').classList.toggle('hidden', page !== 'anime' && page !== 'saved');
-  if (page === 'anime') {
+  $('#catalog-panel').classList.toggle('hidden', !['home','anime','saved'].includes(page));
+  if (page === 'home') {
+    $('#catalog-title').textContent = 'استكشف الآن';
+    $('#genres').classList.add('hidden');
+    state.filtered = [...state.discover];
+    renderGrid();
+    renderHome();
+  } else if (page === 'anime') {
     $('#catalog-title').textContent = 'اكتشف الأنمي';
     $('#genres').classList.remove('hidden');
     state.filtered = [...state.discover];
