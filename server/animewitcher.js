@@ -4,7 +4,7 @@ const FIRESTORE='https://firestore.googleapis.com/v1/projects/'+PROJECT+'/databa
 const PAGE_HOSTS=new Set(['mediafire.com','www.mediafire.com','m.mediafire.com']);
 const DIRECT_HOST=/^download\d+\.mediafire\.com$/i;
 const SUPPORTED=new Set(['PD','MF','MF2','GOFILE','STREAMWISH','VIDHIDE']);
-const hostType=host=>{const h=String(host||'').toLowerCase().replace(/^www\\./,'');return h==='gofile.io'?'GOFILE':h==='streamwish.fun'?'STREAMWISH':h==='vidhidepro.com'?'VIDHIDE':''};
+const hostType=host=>{const h=String(host||'').toLowerCase().replace(/^www\./,'');return h==='gofile.io'?'GOFILE':h==='streamwish.fun'?'STREAMWISH':h==='vidhidepro.com'?'VIDHIDE':''};
 const fail=(status,message)=>Object.assign(new Error(message),{status});
 const textField=(fields,key)=>fields?.[key]?.stringValue??'';
 const numberField=(fields,key)=>{const v=fields?.[key];return Number(v?.integerValue??v?.doubleValue??v?.stringValue)};
