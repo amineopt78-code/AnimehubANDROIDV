@@ -503,6 +503,47 @@ async function fetchAllowed(serverType, startUrl, method, headers) {
   throw streamError('redirect', 502, 'تحويلات كثيرة من مصدر الفيديو');
 }
 
+const GOFILE_WEBSITE_TOKEN = '4fd6sg89d7s6';
+
+async function resolveWitcherGoFile(originalUrl) {
+  const page = safeWitcherHttps(originalUrl);
+  if (!page || page.hostname.toLowerCase() !== 'gofile.io' || !/^\/d\/[A-Za-z0-9_-]+\/?$/.test(page.pathname)) {
+    throw streamError('resolve', 400, 'رابط GoFile غير صالح');
+  }
+  const contentId = page.pathname.replace(/\/$/, '').split('/').pop();
+  const accountResponse = await fetch('https://api.gofile.io/accounts', {
+    method: 'POST',
+    headers: { 'X-Website-Token': GOFILE_WEBSITE_TOKEN, 'Accept': 'application/json' }
+  });
+  if (!accountResponse.ok) throw streamError('resolve', 502, 'تعذر إنشاء جلسة GoFile عبر الخادم (HTTP ' + accountResponse.status + ')');
+  const accountJson = await accountResponse.json();
+  const token = String(accountJson?.data?.token || '');
+  if (!token) throw streamError('resolve', 502, 'لم يُرجع GoFile رمز جلسة صالحاً');
+  const contentResponse = await fetch('https://api.gofile.io/contents/' + encodeURIComponent(contentId) + '?wt=' + GOFILE_WEBSITE_TOKEN, {
+    headers: { 'Authorization': 'Bearer ' + token, 'X-Website-Token': GOFILE_WEBSITE_TOKEN, 'Accept': 'application/json' }
+  });
+  if (!contentResponse.ok) throw streamError('resolve', 502, 'تعذر قراءة ملفات GoFile عبر الخادم (HTTP ' + contentResponse.status + ')');
+  const payload = await contentResponse.json();
+  const files = [];
+  const walk = (children, depth = 0) => {
+    if (!children || typeof children !== 'object' || depth > 3) return;
+    for (const item of Object.values(children)) {
+      if (!item || typeof item !== 'object') continue;
+      const name = String(item.name || '');
+      const link = String(item.link || '');
+      const target = safeWitcherHttps(link);
+      if (target && /\.(mp4|mkv|webm|m4v|mov|avi)$/i.test(name) && target.hostname.toLowerCase().endsWith('gofile.io')) {
+        files.push({ name, url: target.href });
+      }
+      walk(item.children, depth + 1);
+    }
+  };
+  walk(payload?.data?.children);
+  if (!files.length) throw streamError('resolve', 404, 'لم يُعثر على فيديو داخل مجلد GoFile');
+  files.sort((a, b) => qualityScore(a.name) - qualityScore(b.name));
+  return { resolvedUrl: files[files.length - 1].url, headers: { Cookie: 'accountToken=' + token, Referer: 'https://gofile.io/', 'User-Agent': 'Mozilla/5.0' } };
+}
+
 async function streamEpisodeServer(request, env, url) {
   const animeId = Number(url.searchParams.get('animeId')), episode = Number(url.searchParams.get('episode'));
   const serverType = String(url.searchParams.get('serverType') || '').toUpperCase();
@@ -629,10 +670,10 @@ export default {
         const row = await env.DB.prepare('SELECT original_url, resolved_url, resolved_at FROM episode_servers WHERE anime_id = ? AND episode_number = ? AND server_type = ? AND quality = ? AND original_url = ?').bind(animeId, episode, serverType, quality, originalUrl).first();
         if (!row) throw fail(404, 'رابط السيرفر غير موجود في كاش الحلقة');
         if (row.resolved_url && row.resolved_at && Date.now() - Date.parse(row.resolved_at) < 600000) return json({ resolvedUrl: row.resolved_url, resolvedAt: row.resolved_at, cached: true });
-        const resolvedUrl = serverType === 'PD' ? normalizeWitcherPixeldrain(originalUrl) : (serverType === 'MF' || serverType === 'MF2') ? await resolveWitcherMediaFire(originalUrl) : originalUrl;
+        const gofile = serverType === 'GOFILE' ? await resolveWitcherGoFile(originalUrl) : null;\n        const resolvedUrl = serverType === 'PD' ? normalizeWitcherPixeldrain(originalUrl) : (serverType === 'MF' || serverType === 'MF2') ? await resolveWitcherMediaFire(originalUrl) : gofile ? gofile.resolvedUrl : originalUrl;
         const stamp = new Date().toISOString();
         await env.DB.prepare('UPDATE episode_servers SET resolved_url = ?, resolved_at = ?, updated_at = ? WHERE anime_id = ? AND episode_number = ? AND server_type = ? AND quality = ? AND original_url = ?').bind(resolvedUrl, stamp, stamp, animeId, episode, serverType, quality, originalUrl).run();
-        return json({ resolvedUrl, resolvedAt: stamp, cached: false });
+        return json({ resolvedUrl, resolvedAt: stamp, cached: false, headers: gofile?.headers || {} });
       }
       if (version === 'v1' && resource === 'episode-servers' && !raw && request.method === 'GET') {
         const limit = Math.min(500, Math.max(1, Number(url.searchParams.get('limit')) || 200));
