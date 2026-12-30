@@ -17,6 +17,14 @@ CREATE TABLE IF NOT EXISTS uploads (month TEXT PRIMARY KEY, n INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY, bytes BLOB NOT NULL);
 
 -- Independent metadata cache for video servers; subtitles table remains unchanged.
+-- Shared GoFile account session survives Cloudflare isolate/colo changes.
+CREATE TABLE IF NOT EXISTS gofile_sessions (
+ id INTEGER PRIMARY KEY CHECK(id = 1),
+ token TEXT NOT NULL,
+ expires_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS episode_servers (
  id INTEGER PRIMARY KEY AUTOINCREMENT, anime_id INTEGER NOT NULL, episode_number REAL NOT NULL,
  server_type TEXT NOT NULL CHECK(server_type IN ('PD','MF','MF2','GOFILE','STREAMWISH','VIDHIDE')), quality TEXT NOT NULL DEFAULT '',
