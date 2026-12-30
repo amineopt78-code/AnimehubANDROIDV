@@ -534,8 +534,17 @@ async function fetchAllowed(serverType, startUrl, method, headers) {
   throw streamError('redirect', 502, 'تحويلات كثيرة من مصدر الفيديو');
 }
 
-const GOFILE_WEBSITE_TOKEN = '4fd6sg89d7s6';
+const GOFILE_USER_AGENT = 'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
+const GOFILE_LANGUAGE = 'en-US';
+const GOFILE_WT_SALT = '12af056dacea0b';
+const GOFILE_WT_WINDOW_SECONDS = 14400;
 
+async function gofileWebsiteToken(accountToken, windowOffset = 0) {
+  const window = Math.floor(Date.now() / 1000 / GOFILE_WT_WINDOW_SECONDS) + windowOffset;
+  const input = GOFILE_USER_AGENT + '::' + GOFILE_LANGUAGE + '::' + accountToken + '::' + window + '::' + GOFILE_WT_SALT;
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
 
 async function getGoFileSession(env, forceRefresh = false) {
   if (!forceRefresh) {
@@ -546,18 +555,25 @@ async function getGoFileSession(env, forceRefresh = false) {
     gofileAccountFlight = (async () => {
       const response = await fetch('https://api.gofile.io/accounts', {
         method: 'POST',
-        headers: { 'X-Website-Token': GOFILE_WEBSITE_TOKEN, 'Accept': 'application/json' }
+        headers: {
+          'Accept': 'application/json',
+          'X-BL': GOFILE_LANGUAGE,
+          'Origin': 'https://gofile.io',
+          'Referer': 'https://gofile.io/'
+        }
       });
       if (response.status === 429) {
         const retryAfter = response.headers.get('Retry-After');
         throw streamError('resolve', 429, 'GoFile فرض حدّاً مؤقتاً للطلبات' + (retryAfter ? '، أعد المحاولة بعد ' + retryAfter + ' ثانية' : '، انتظر قبل إعادة المحاولة'));
       }
-      if (!response.ok) throw streamError('resolve', 502, 'تعذر إنشاء جلسة GoFile عبر الخادم (HTTP ' + response.status + ')');
-      const payload = await response.json();
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || payload?.status !== 'ok') {
+        throw streamError('resolve', 502, 'تعذر إنشاء جلسة GoFile عبر الخادم (' + (payload?.status || 'HTTP ' + response.status) + ')');
+      }
       const token = String(payload?.data?.token || '');
       if (!token) throw streamError('resolve', 502, 'لم يُرجع GoFile رمز جلسة صالحاً');
       const now = new Date();
-      const expires = new Date(now.getTime() + 25 * 60 * 1000).toISOString();
+      const expires = new Date(now.getTime() + 20 * 60 * 60 * 1000).toISOString();
       await env.DB.prepare('INSERT INTO gofile_sessions (id, token, expires_at, updated_at) VALUES (1, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET token=excluded.token, expires_at=excluded.expires_at, updated_at=excluded.updated_at').bind(token, expires, now.toISOString()).run();
       return token;
     })().finally(() => { gofileAccountFlight = null; });
@@ -597,11 +613,23 @@ async function resolveWitcherGoFile(originalUrl, env) {
   const contentId = page.pathname.replace(/\/$/, '').split('/').pop();
   let token = await getGoFileSession(env);
   let contentResponse;
+  let payload = null;
   for (let attempt = 0; attempt < 2; attempt++) {
-    contentResponse = await fetch('https://api.gofile.io/contents/' + encodeURIComponent(contentId) + '?wt=' + GOFILE_WEBSITE_TOKEN, {
-      headers: { 'Authorization': 'Bearer ' + token, 'X-Website-Token': GOFILE_WEBSITE_TOKEN, 'Accept': 'application/json' }
+    const wt = await gofileWebsiteToken(token);
+    contentResponse = await fetch('https://api.gofile.io/contents/' + encodeURIComponent(contentId) + '?page=1&pageSize=1000&maxdepth=4&sortField=createTime&sortDirection=-1', {
+      headers: {
+        'Authorization': 'Bearer ' + token,
+        'X-Website-Token': wt,
+        'X-BL': GOFILE_LANGUAGE,
+        'Accept': 'application/json',
+        'Origin': 'https://gofile.io',
+        'Referer': 'https://gofile.io/',
+        'User-Agent': GOFILE_USER_AGENT
+      }
     });
-    if (contentResponse.status !== 401 || attempt === 1) break;
+    payload = await contentResponse.json().catch(() => null);
+    if (contentResponse.status !== 401 && contentResponse.status !== 403 &&
+        payload?.status !== 'error-token') break;
     await env.DB.prepare('DELETE FROM gofile_sessions WHERE id = 1 AND token = ?').bind(token).run();
     token = await getGoFileSession(env, true);
   }
@@ -611,7 +639,7 @@ async function resolveWitcherGoFile(originalUrl, env) {
   }
   if (contentResponse.status === 401) throw streamError('resolve', 502, 'رفض GoFile جلسة الحساب بعد إعادة إنشائها (HTTP 401)');
   if (!contentResponse.ok) throw streamError('resolve', 502, 'تعذر قراءة ملفات GoFile عبر الخادم (HTTP ' + contentResponse.status + ')');
-  const payload = await contentResponse.json();
+  if (!payload || payload.status !== 'ok') throw streamError('resolve', 502, 'GoFile رفض بيانات الجلسة (' + (payload?.status || 'استجابة غير صالحة') + ')');
   const selectedFile = selectGoFileVideo(payload?.data?.children);
   if (!selectedFile) throw streamError('resolve', 404, 'لم يُعثر على فيديو داخل مجلد GoFile');
   return { resolvedUrl: selectedFile.url, headers: { Cookie: 'accountToken=' + token, Referer: 'https://gofile.io/', 'User-Agent': 'Mozilla/5.0' } };
