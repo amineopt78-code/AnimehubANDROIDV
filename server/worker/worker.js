@@ -783,9 +783,10 @@ export default {
         if (!row) throw fail(404, 'رابط السيرفر غير موجود في كاش الحلقة');
         const cacheAge = serverType === 'GOFILE' ? 180000 : 600000;
         if (row.resolved_url && row.resolved_at && Date.now() - Date.parse(row.resolved_at) < cacheAge) {
-          if (serverType !== 'GOFILE') return json({ resolvedUrl: row.resolved_url, resolvedAt: row.resolved_at, cached: true });
-          const session = await env.DB.prepare('SELECT token, expires_at FROM gofile_sessions WHERE id = 1').first();
-          if (session?.token && Date.parse(session.expires_at) > Date.now()) return json({ resolvedUrl: row.resolved_url, resolvedAt: row.resolved_at, cached: true, headers: { Referer: 'https://gofile.io/', Origin: 'https://gofile.io', 'User-Agent': 'Mozilla/5.0' } });
+          const headers = serverType === 'GOFILE'
+            ? { Referer: 'https://gofile.io/', Origin: 'https://gofile.io', 'User-Agent': 'Mozilla/5.0' }
+            : {};
+          return json({ resolvedUrl: row.resolved_url, resolvedAt: row.resolved_at, cached: true, headers });
         }
         const gofile = serverType === 'GOFILE' ? await resolveWitcherGoFile(originalUrl, env) : null;
         const resolvedUrl = serverType === 'PD' ? normalizeWitcherPixeldrain(originalUrl) : (serverType === 'MF' || serverType === 'MF2') ? await resolveWitcherMediaFire(originalUrl) : gofile ? gofile.resolvedUrl : originalUrl;
