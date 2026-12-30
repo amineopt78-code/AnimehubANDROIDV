@@ -299,18 +299,28 @@ async function fetchWitcherEpisode(env, animeId, episode, suppliedTitles = [], t
       // visibility filter; only the legacy collection honors visible=false.
       if (!f || (respectVisible && f.visible?.booleanValue === false)) continue;
       const sourceName = witcherText(f, 'name').trim().toUpperCase();
-      const originalUrl = witcherText(f, 'link').trim();
-      let u; try { u = new URL(originalUrl); } catch { continue; }
-      if (u.protocol !== 'https:' || u.username || u.password) continue;
-      const host = u.hostname.toLowerCase().replace(/^www\./, '');
-      const externalType = host === 'gofile.io' || host.endsWith('.gofile.io') ? 'GOFILE'
-        : /(^|\.)streamwish\.(fun|to|com|net|site|top|live)$/i.test(host) ? 'STREAMWISH'
-        : /(^|\.)vidhide(pro)?\.(com|net|site|to|me)$/i.test(host) ? 'VIDHIDE' : '';
+      // AnimeWitcher may keep the provider page in original_link/direct_link
+      // while link contains a redirect or a different playback URL.
+      const candidates = ['link', 'original_link', 'direct_link'].map(key => {
+        const value = witcherText(f, key).trim();
+        try { const parsed = new URL(value); return parsed.protocol === 'https:' && !parsed.username && !parsed.password ? { value, parsed } : null; }
+        catch { return null; }
+      }).filter(Boolean);
+      if (!candidates.length) continue;
+      const typeForHost = hostname => {
+        const host = hostname.toLowerCase().replace(/^www\./, '');
+        return host === 'gofile.io' || host.endsWith('.gofile.io') ? 'GOFILE'
+          : /(^|\.)streamwish\.(fun|to|com|net|site|top|live)$/i.test(host) ? 'STREAMWISH'
+          : /(^|\.)vidhide(pro)?\.(com|net|site|to|me)$/i.test(host) ? 'VIDHIDE' : '';
+      };
       const namedType = ['GOFILE', 'GF', 'MG', 'GO FILE'].includes(sourceName) ? 'GOFILE'
         : ['STREAMWISH', 'SF', 'STREAM WISH'].includes(sourceName) ? 'STREAMWISH'
         : ['VIDHIDE', 'ST', 'VID HIDE'].includes(sourceName) ? 'VIDHIDE' : '';
-      const serverType = ['PD', 'MF', 'MF2'].includes(sourceName) ? sourceName : (namedType || externalType);
+      const serverType = ['PD', 'MF', 'MF2'].includes(sourceName) ? sourceName : (namedType || candidates.map(x => typeForHost(x.parsed.hostname)).find(Boolean));
       if (!serverType) continue;
+      const selected = candidates.find(x => typeForHost(x.parsed.hostname) === serverType) || candidates[0];
+      const originalUrl = selected.value;
+      const u = selected.parsed;
       const quality = witcherText(f, 'quality').trim().slice(0, 40);
       let resolvedUrl = '';
       if (serverType === 'PD' && /(^|\.)pixeldrain\.com$/i.test(u.hostname)) {
