@@ -35,8 +35,13 @@ export function patchMainActivity(source, registrations = REGISTRATIONS) {
 
 export function patchManifest(xml, includeMedia3 = true) {
   let out = xml;
-  if (!/android:icon\s*=/.test(out)) {
+  if (/android:icon\s*=/.test(out)) {
+    out = out.replace(/android:icon\s*=\s*"[^"]*"/, 'android:icon="@drawable/az_launcher"');
+  } else {
     out = out.replace(/<application\b/, '<application android:icon="@drawable/az_launcher"');
+  }
+  if (/android:roundIcon\s*=/.test(out)) {
+    out = out.replace(/android:roundIcon\s*=\s*"[^"]*"/, 'android:roundIcon="@drawable/az_launcher"');
   }
   if (/android:usesCleartextTraffic\s*=/.test(out)) {
     out = out.replace(/android:usesCleartextTraffic\s*=\s*"[^"]*"/, 'android:usesCleartextTraffic="true"');
