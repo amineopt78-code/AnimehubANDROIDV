@@ -305,7 +305,7 @@ function playEpisode(a, number) {
   $('#player-area').innerHTML = `
     <div class="episode-nav episode-nav-top"><button id="prev-episode" class="secondary-btn">الحلقة السابقة</button><strong>الحلقة ${escapeHtml(number)}</strong><button id="next-episode" class="secondary-btn">الحلقة التالية</button></div>
     <section id="cloud-server-section" class="server-section">
-      <div class="server-section-heading"><h3>السيرفرات الخارجية</h3><span>تفتح في AH Player</span></div>
+      <div class="server-section-heading"><h3>السيرفرات الخارجية</h3><span>تفتح في AZ Player</span></div>
       <div id="cloud-server-list" class="server-button-list server-groups"><p class="server-empty">جارٍ البحث عن PD وMF وMF2...</p></div>
       <ul id="witcher-status" class="provider-status"></ul>
     </section>
@@ -1355,7 +1355,7 @@ $('#modal-close').onclick = () => { if (history.state?.modal) history.back(); el
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') $('#modal-close').click(); });
 $('#search-input').addEventListener('input', e => {
   state.query = e.target.value.trim().toLowerCase();
-  showHomeRows(!state.query);
+  if (state.page !== 'discover' && state.page !== 'saved') showAppPage('discover');
   const matches = a => `${a.title||''} ${a.titleJa||''} ${(a.names||[]).join(' ')} ${a.keywords||''} ${a.genres||''}`.toLowerCase().includes(state.query);
   const library = [...state.anime, ...state.discover].filter(matches);
   // الأنميات المكتشفة سابقاً تظهر من السجل المحفوظ دون تكرار.
@@ -1426,22 +1426,47 @@ function openDrawer() {
 }
 $('#menu-toggle').addEventListener('click', () => $('#side-drawer').classList.contains('open') ? closeDrawer() : openDrawer());
 $('#drawer-backdrop').addEventListener('click', closeDrawer);
+function showAppPage(page) {
+  state.page = page;
+  cancelRemoteSearch();
+  $('#schedule-panel').classList.add('hidden');
+  $('#popular').classList.add('hidden');
+  $('#top').classList.add('hidden');
+  $('#catalog-panel').classList.add('hidden');
+  $('#hero').classList.toggle('hidden', page !== 'home');
+  $('#continue').classList.toggle('hidden', page !== 'home' || !recentlyWatched().length);
+  if (page === 'home') {
+    $('#home-rows').classList.add('hidden');
+  } else if (page === 'popular') {
+    $('#popular').classList.remove('hidden');
+    $('#home-rows').classList.remove('hidden');
+  } else if (page === 'top') {
+    $('#top').classList.remove('hidden');
+    $('#home-rows').classList.remove('hidden');
+  } else if (page === 'schedule') {
+    showSchedule();
+  } else {
+    $('#catalog-panel').classList.remove('hidden');
+    $('#home-rows').classList.add('hidden');
+    $('#catalog-title').textContent = page === 'saved' ? 'مكتبتي' : 'اكتشف الأنمي';
+    $('#genres').classList.toggle('hidden', page === 'saved');
+    const all = [...state.anime, ...state.discover, ...[...state.external.values()].filter(a => !state.anime.some(x => x.id === a.id) && !state.discover.some(y => y.id === a.id))];
+    state.filtered = page === 'saved' ? all.filter(a => state.saved.has(a.id)) : [...state.discover];
+    renderGrid();
+  }
+  document.querySelectorAll('.drawer-item').forEach(item => item.classList.toggle('active', item.dataset.page === page));
+  window.scrollTo({top:0,behavior:'smooth'});
+}
 document.querySelectorAll('.drawer-item').forEach(button => button.addEventListener('click', () => {
   closeDrawer();
-  const page = button.dataset.page;
-  $('#schedule-panel').classList.add('hidden');
-  $('#anime-grid').parentElement.classList.remove('hidden');
-  $('#continue').classList.toggle('hidden', page !== 'home');
-  $('#home-rows').classList.toggle('hidden', page !== 'home');
-  $('#search-panel').classList.add('hidden');
-  cancelRemoteSearch();
-  if (page === 'schedule') { showSchedule(); return; }
-  if (page === 'saved') {
-    state.filtered = [...state.anime, ...state.discover, ...[...state.external.values()].filter(a => !state.anime.some(x=>x.id===a.id) && !state.discover.some(y=>y.id===a.id))].filter(a=>state.saved.has(a.id));
-  } else state.filtered = [...state.discover];
-  renderGrid();
-  window.scrollTo({top:0,behavior:'smooth'});
+  showAppPage(button.dataset.page);
 }));
+$('#search-toggle').addEventListener('click', () => {
+  closeDrawer();
+  showAppPage('discover');
+  $('#search-panel').classList.remove('hidden');
+  $('#search-input').focus();
+});
 let touchStartX = 0, touchStartY = 0;
 document.addEventListener('touchstart', event => { const touch=event.changedTouches[0]; touchStartX=touch.clientX; touchStartY=touch.clientY; }, {passive:true});
 document.addEventListener('touchend', event => {
@@ -1450,19 +1475,7 @@ document.addEventListener('touchend', event => {
   if (touchStartX<35 && dx>90) openDrawer();
   else if ($('#side-drawer').classList.contains('open') && dx < -70) closeDrawer();
 }, {passive:true});
-document.querySelectorAll('.nav-item').forEach(btn => btn.addEventListener('click', () => {
-  cancelRemoteSearch();
-  closeDrawer();
-  $('#schedule-panel').classList.add('hidden');
-  $('#anime-grid').parentElement.classList.remove('hidden');
-  $('#continue').classList.add('hidden');
-  showHomeRows(btn.dataset.tab === 'home');
-  document.querySelectorAll('.nav-item').forEach(x=>x.classList.remove('active')); btn.classList.add('active');
-  if (btn.dataset.tab === 'saved') { state.filtered=[...state.anime, ...state.discover, ...[...state.external.values()].filter(a => !state.anime.some(x => x.id === a.id) && !state.discover.some(y=>y.id===a.id))].filter(a=>state.saved.has(a.id)); $('#search-panel').classList.add('hidden'); }
-  else if (btn.dataset.tab === 'search') { state.filtered=[...state.discover]; $('#search-panel').classList.remove('hidden'); $('#search-input').focus(); }
-  else { state.filtered=[...state.discover]; state.query=''; $('#search-input').value=''; $('#search-panel').classList.add('hidden'); $('#continue').classList.toggle('hidden',!recentlyWatched().length); }
-  renderGrid();
-}));
 watchFullscreen();
+state.page = 'home';
 loadLibrary();
 
