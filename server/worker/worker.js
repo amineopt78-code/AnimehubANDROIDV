@@ -317,7 +317,7 @@ async function fetchWitcherEpisode(env, animeId, episode, suppliedTitles = [], t
           : /(^|\.)vidhide(pro)?\.(com|net|site|to|me)$/i.test(host) ? 'VIDHIDE' : '';
       };
       const namedType = ['GOFILE', 'GF', 'MG', 'GO FILE'].includes(sourceName) ? 'GOFILE'
-        : ['STREAMWISH', 'SF', 'STREAM WISH'].includes(sourceName) ? 'STREAMWISH'
+        : ['STREAMWISH', 'SF', 'STREAM WISH', 'FIRESTREAM', 'FIRE STREAM'].includes(sourceName) ? 'STREAMWISH'
         : ['VIDHIDE', 'ST', 'VID HIDE'].includes(sourceName) ? 'VIDHIDE' : '';
       const serverType = ['PD', 'MF', 'MF2'].includes(sourceName) ? sourceName : (namedType || candidates.map(x => typeForHost(x.parsed.hostname)).find(Boolean));
       if (!serverType) continue;
