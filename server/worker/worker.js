@@ -505,16 +505,29 @@ async function fetchAllowed(serverType, startUrl, method, headers) {
 
 const GOFILE_WEBSITE_TOKEN = '4fd6sg89d7s6';
 
-async function resolveWitcherGoFile(originalUrl) {
+async function resolveWitcherGoFile(originalUrl, env) {
   const page = safeWitcherHttps(originalUrl);
   if (!page || page.hostname.toLowerCase() !== 'gofile.io' || !/^\/d\/[A-Za-z0-9_-]+\/?$/.test(page.pathname)) {
     throw streamError('resolve', 400, 'رابط GoFile غير صالح');
   }
   const contentId = page.pathname.replace(/\/$/, '').split('/').pop();
+  // Cache the resolved URL together with its account cookie. GoFile rate-limits
+  // account creation, so never create a fresh account on every playback tap.
+  const cache = caches.default;
+  const cacheKey = new Request('https://animehub-gofile-cache.invalid/v1/' + encodeURIComponent(contentId));
+  const cached = await cache.match(cacheKey);
+  if (cached) {
+    const value = await cached.json();
+    if (value?.resolvedUrl && value?.headers?.Cookie) return { ...value, cached: true };
+  }
   const accountResponse = await fetch('https://api.gofile.io/accounts', {
     method: 'POST',
     headers: { 'X-Website-Token': GOFILE_WEBSITE_TOKEN, 'Accept': 'application/json' }
   });
+  if (accountResponse.status === 429) {
+    const retryAfter = accountResponse.headers.get('Retry-After');
+    throw streamError('resolve', 429, 'GoFile فرض حدّاً مؤقتاً للطلبات' + (retryAfter ? '، أعد المحاولة بعد ' + retryAfter + ' ثانية' : '، انتظر قليلاً ثم أعد المحاولة'));
+  }
   if (!accountResponse.ok) throw streamError('resolve', 502, 'تعذر إنشاء جلسة GoFile عبر الخادم (HTTP ' + accountResponse.status + ')');
   const accountJson = await accountResponse.json();
   const token = String(accountJson?.data?.token || '');
@@ -522,6 +535,10 @@ async function resolveWitcherGoFile(originalUrl) {
   const contentResponse = await fetch('https://api.gofile.io/contents/' + encodeURIComponent(contentId) + '?wt=' + GOFILE_WEBSITE_TOKEN, {
     headers: { 'Authorization': 'Bearer ' + token, 'X-Website-Token': GOFILE_WEBSITE_TOKEN, 'Accept': 'application/json' }
   });
+  if (contentResponse.status === 429) {
+    const retryAfter = contentResponse.headers.get('Retry-After');
+    throw streamError('resolve', 429, 'GoFile قيّد قراءة الملفات مؤقتاً' + (retryAfter ? '، أعد المحاولة بعد ' + retryAfter + ' ثانية' : '، انتظر قليلاً ثم أعد المحاولة'));
+  }
   if (!contentResponse.ok) throw streamError('resolve', 502, 'تعذر قراءة ملفات GoFile عبر الخادم (HTTP ' + contentResponse.status + ')');
   const payload = await contentResponse.json();
   const files = [];
@@ -542,7 +559,9 @@ async function resolveWitcherGoFile(originalUrl) {
   if (!files.length) throw streamError('resolve', 404, 'لم يُعثر على فيديو داخل مجلد GoFile');
   const qualityRank = name => Number((String(name).match(/(2160|1440|1080|720|480|360)p?/i) || [])[1] || 0);
   files.sort((a, b) => qualityRank(a.name) - qualityRank(b.name));
-  return { resolvedUrl: files[files.length - 1].url, headers: { Cookie: 'accountToken=' + token, Referer: 'https://gofile.io/', 'User-Agent': 'Mozilla/5.0' } };
+  const result = { resolvedUrl: files[files.length - 1].url, headers: { Cookie: 'accountToken=' + token, Referer: 'https://gofile.io/', 'User-Agent': 'Mozilla/5.0' } };
+  await cache.put(cacheKey, new Response(JSON.stringify(result), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=180' } }));
+  return result;
 }
 
 async function streamEpisodeServer(request, env, url) {
@@ -671,7 +690,7 @@ export default {
         const row = await env.DB.prepare('SELECT original_url, resolved_url, resolved_at FROM episode_servers WHERE anime_id = ? AND episode_number = ? AND server_type = ? AND quality = ? AND original_url = ?').bind(animeId, episode, serverType, quality, originalUrl).first();
         if (!row) throw fail(404, 'رابط السيرفر غير موجود في كاش الحلقة');
         if (serverType !== 'GOFILE' && row.resolved_url && row.resolved_at && Date.now() - Date.parse(row.resolved_at) < 600000) return json({ resolvedUrl: row.resolved_url, resolvedAt: row.resolved_at, cached: true });
-        const gofile = serverType === 'GOFILE' ? await resolveWitcherGoFile(originalUrl) : null;
+        const gofile = serverType === 'GOFILE' ? await resolveWitcherGoFile(originalUrl, env) : null;
         const resolvedUrl = serverType === 'PD' ? normalizeWitcherPixeldrain(originalUrl) : (serverType === 'MF' || serverType === 'MF2') ? await resolveWitcherMediaFire(originalUrl) : gofile ? gofile.resolvedUrl : originalUrl;
         const stamp = new Date().toISOString();
         await env.DB.prepare('UPDATE episode_servers SET resolved_url = ?, resolved_at = ?, updated_at = ? WHERE anime_id = ? AND episode_number = ? AND server_type = ? AND quality = ? AND original_url = ?').bind(resolvedUrl, stamp, stamp, animeId, episode, serverType, quality, originalUrl).run();
