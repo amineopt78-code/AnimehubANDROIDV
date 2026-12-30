@@ -252,3 +252,22 @@ html,body,#app,#app *{-webkit-user-select:none!important;user-select:none!import
 #catalog-panel .section-heading h2{font-size:23px;font-weight:900}
 #home-rows{display:block}
 #home-rows.hidden{display:none!important}
+
+/* Expanded AnimeZenKora drawer and standalone destination pages */
+.side-drawer{overflow-y:auto;overscroll-behavior:contain;padding-bottom:calc(28px + env(safe-area-inset-bottom))}
+.drawer-item{position:relative;min-height:48px;padding:12px 13px;font-size:14px;justify-content:flex-start}
+.drawer-group-title{margin-top:10px;padding:15px 13px 5px}
+.coming-tag{margin-inline-start:auto;font-size:10px;color:#d8a7ff;background:#7431ad33;border:1px solid #9d4edd55;padding:3px 8px;border-radius:20px}
+#extra-page.hidden{display:none!important}
+.coming-soon-panel{min-height:260px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:28px;border:1px solid #8b5cf655;border-radius:22px;background:radial-gradient(ellipse at 50% 20%,#632c9838,#100c18 72%);gap:12px}
+.coming-soon-icon{font-size:48px;color:#c084fc;text-shadow:0 0 28px #a855f7}
+.coming-soon-panel h3{font-size:22px;margin:0;color:#f4eaff}
+.coming-soon-panel p{color:#bca9ce;line-height:1.8;margin:0}
+.coming-soon-label{color:#d9b4ff;background:#7133a533;border:1px solid #a855f766;padding:6px 16px;border-radius:20px;font-size:12px}
+.recent-page-list{display:grid;gap:10px}
+.recent-page-card{display:flex;align-items:center;gap:12px;width:100%;padding:10px;border:1px solid #ffffff18;border-radius:14px;background:#171321;color:#f6efff;text-align:right}
+.recent-page-card img{width:54px;height:72px;object-fit:cover;border-radius:8px;background:#21172e}
+.recent-page-card span:nth-child(2){display:grid;gap:6px;flex:1}
+.recent-page-card small{color:#bba4d2}
+.recent-arrow{font-size:25px;color:#bd80ff}
+.page-empty{padding:30px;text-align:center;color:#bba9ca;border:1px dashed #8b5cf655;border-radius:16px}
