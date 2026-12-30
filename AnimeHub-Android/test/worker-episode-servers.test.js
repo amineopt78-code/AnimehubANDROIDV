@@ -84,14 +84,16 @@ test('Witcher short labels SF and ST are recognized even when their URLs use alt
 test('FireStream URLs are preserved as StreamWish-compatible sources for AZ Player', () => withSource({
   servers: [
     ['SF', 'https://firestream.to/d/labelled123'],
-    ['UNKNOWN', 'https://firestream.to/e/detected456']
+    ['UNKNOWN', 'https://firestream.to/e/detected456'],
+    ['FIRESTREAM', 'https://firestream.to/d/labelled789']
   ]
 }, async () => {
   const data = await get(d1());
-  assert.deepEqual(data.items.map(x => x.serverType), ['STREAMWISH', 'STREAMWISH']);
+  assert.deepEqual(data.items.map(x => x.serverType), ['STREAMWISH', 'STREAMWISH', 'STREAMWISH']);
   assert.deepEqual(data.items.map(x => x.originalUrl), [
     'https://firestream.to/d/labelled123',
-    'https://firestream.to/e/detected456'
+    'https://firestream.to/e/detected456',
+    'https://firestream.to/d/labelled789'
   ]);
 }));
 
