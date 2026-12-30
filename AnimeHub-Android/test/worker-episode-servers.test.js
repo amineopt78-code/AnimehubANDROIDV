@@ -93,6 +93,33 @@ test('new providers are detected from original_link and direct_link fields', () 
   ]);
 }));
 
+test('StreamWish and VidHide labels never accept an unrelated fallback URL', () => withSource({
+  servers: [
+    ['SF', 'https://redirect.example/not-streamwish'],
+    ['ST', 'https://unrelated.example/not-vidhide'],
+    ['SF', 'https://redirect.example/wrapper', '720p', { original_link: 'https://streamwish.to/e/real-episode' }],
+    ['ST', 'https://redirect.example/wrapper', '1080p', { direct_link: 'https://vidhidepro.com/v/real-episode' }]
+  ]
+}, async () => {
+  const data = await get(d1());
+  assert.deepEqual(data.items.map(x => [x.serverType, x.originalUrl]), [
+    ['STREAMWISH', 'https://streamwish.to/e/real-episode'],
+    ['VIDHIDE', 'https://vidhidepro.com/v/real-episode']
+  ]);
+}));
+
+test('stale episode cache is refreshed after 30 seconds to discover added servers', () => withSource({}, async state => {
+  const env = d1();
+  assert.equal((await get(env)).items.length, 3);
+  env.sql.prepare('UPDATE episode_server_fetches SET checked_at = ? WHERE anime_id = 5 AND episode_number = 1')
+    .run(new Date(Date.now() - 31000).toISOString());
+  state.servers = [...state.servers, ['SF', 'https://streamwish.fun/e/new-episode']];
+  const refreshed = await get(env);
+  assert.equal(refreshed.cached, false);
+  assert.equal(refreshed.items.length, 4);
+  assert.equal(refreshed.items.at(-1).serverType, 'STREAMWISH');
+}));
+
 test('host-based StreamWish and VidHide detection works without recognized source labels', () => withSource({
   servers: [
     ['UNKNOWN', 'https://www.streamwish.fun/e/episode'],
