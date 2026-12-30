@@ -58,6 +58,7 @@ jobs:
             printf '\n[[r2_buckets]]\nbinding = "BUCKET"\nbucket_name = "animehub-subtitles"\n' >> wrangler.toml
           fi
           $WRANGLER d1 execute animehub-cache --remote --yes --file=schema.sql
+          $WRANGLER d1 execute animehub-cache --remote --yes --file=migrate-episode-server-types.sql
           $WRANGLER deploy
           printf '%s' "$CACHE_API_KEY" | $WRANGLER secret put CACHE_API_KEY
           if [ -n "$PIXELDRAIN_API_KEY" ]; then printf '%s' "$PIXELDRAIN_API_KEY" | $WRANGLER secret put PIXELDRAIN_API_KEY; fi
