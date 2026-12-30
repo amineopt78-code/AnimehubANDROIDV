@@ -79,7 +79,7 @@ test('Witcher short labels SF and ST are recognized even when their URLs use alt
   assert.deepEqual(data.items.map(x => x.serverType), ['STREAMWISH', 'VIDHIDE', 'GOFILE']);
 }));
 
-test('an empty result is not cached, including an old empty marker', () => withSource({ servers: ['OTHER'] }, async state => {
+test('host-based StreamWish and VidHide detection works without recognized source labels', () => withSource({\n  servers: [\n    ['UNKNOWN', 'https://www.streamwish.fun/e/episode'],\n    ['UNKNOWN', 'https://vidhide.net/v/episode']\n  ]\n}, async () => {\n  const data = await get(d1());\n  assert.deepEqual(data.items.map(x => x.serverType), ['STREAMWISH', 'VIDHIDE']);\n}));\n\ntest('MG is accepted as a GoFile alias for redirect wrapper links', () => withSource({\n  servers: [['MG', 'https://redirect.example/gofile/abc123']]\n}, async () => {\n  const data = await get(d1());\n  assert.deepEqual(data.items.map(x => x.serverType), ['GOFILE']);\n}));\n\ntest('an empty result is not cached, including an old empty marker', () => withSource({ servers: ['OTHER'] }, async state => {
   const env = d1();
   env.sql.prepare('INSERT INTO episode_server_fetches VALUES (5, 1, ?, ?, ?)').run('', '', new Date().toISOString());
   assert.equal((await get(env)).code, 'NAME_MISMATCH');
