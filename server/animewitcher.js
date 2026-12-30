@@ -41,11 +41,15 @@ export function parseSupportedServers(documents,{legacy=false}={}){
   const f=doc?.fields||doc?.mapValue?.fields;
   if(!f||f.visible?.booleanValue===false)continue;
   const sourceName=textField(f,'name').trim().toUpperCase();
-  const originalUrl=textField(f,'link').trim();
-  const u=safeHttps(originalUrl);
-  if(!u)continue;
-  const serverType=['PD','MF','MF2'].includes(sourceName)?sourceName:(nameType(sourceName)||hostType(u.hostname));
+  // Some AnimeWitcher entries store the provider URL outside the primary link.
+  const candidates=['link','original_link','direct_link'].map(key=>{const value=textField(f,key).trim();const parsed=safeHttps(value);return parsed?{value,parsed}:null}).filter(Boolean);
+  if(!candidates.length)continue;
+  const named=nameType(sourceName);
+  const serverType=['PD','MF','MF2'].includes(sourceName)?sourceName:(named||candidates.map(x=>hostType(x.parsed.hostname)).find(Boolean));
   if(!SUPPORTED.has(serverType))continue;
+  const selected=candidates.find(x=>hostType(x.parsed.hostname)===serverType)||candidates[0];
+  const originalUrl=selected.value;
+  const u=selected.parsed;
   const quality=textField(f,'quality').trim();
   const sourceOriginalUrl=textField(f,'original_link').trim();
   out.push({serverType,quality:quality.slice(0,40),originalUrl,sourceOriginalUrl:safeHttps(sourceOriginalUrl)?sourceOriginalUrl:'',resolvedUrl:serverType==='PD'?normalizePixeldrain(originalUrl):''});
