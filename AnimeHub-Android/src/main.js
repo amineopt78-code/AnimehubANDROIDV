@@ -1411,27 +1411,45 @@ function openDrawer() {
 }
 $('#menu-toggle').addEventListener('click', () => $('#side-drawer').classList.contains('open') ? closeDrawer() : openDrawer());
 $('#drawer-backdrop').addEventListener('click', closeDrawer);
+function renderRecentPage() {
+  const items = recentlyWatched(50).map(item => ({...item, anime:findAnime(item.id)})).filter(item=>item.anime);
+  $('#extra-content').innerHTML = items.length ? '<div class="recent-page-list">'+items.map(item=>`<button class="recent-page-card" data-id="${escapeHtml(item.id)}"><img src="${escapeHtml(posterOf(item.anime)||'')}" alt=""><span><b>${escapeHtml(item.anime.title||'')}</b><small>آخر حلقة: ${escapeHtml(item.episode||'—')}</small></span><span class="recent-arrow">‹</span></button>`).join('')+'</div>' : '<div class="page-empty">لا توجد مشاهدات سابقة على هذا الجهاز حتى الآن.</div>';
+  document.querySelectorAll('.recent-page-card').forEach(button=>button.addEventListener('click',()=>openAnime(button.dataset.id)));
+}
+function showExtraPage(page) {
+  const pages = {
+    stats: ['الإحصائيات العالمية','ستتوفر الإحصائيات العالمية قريباً.'],
+    upcoming: ['قادم قريباً','سنضيف هنا قائمة الأنميات المنتظرة ومواعيد صدورها قريباً.'],
+    characters: ['الشخصيات','صفحة الشخصيات قادمة قريباً.'],
+    news: ['الأخبار','أخبار الأنمي والتحديثات ستتوفر هنا قريباً.']
+  };
+  $('#extra-title').textContent = pages[page]?.[0] || '';
+  $('#extra-content').innerHTML = '<div class="coming-soon-panel"><span class="coming-soon-icon">✦</span><h3>'+escapeHtml(pages[page]?.[0]||'')+'</h3><p>'+escapeHtml(pages[page]?.[1]||'قريباً')+'</p><span class="coming-soon-label">قريباً</span></div>';
+}
 function showAppPage(page) {
   state.page = page;
   cancelRemoteSearch();
-  if (page !== 'anime') $('#search-panel').classList.add('hidden');
+  if (page !== 'anime' && page !== 'discover') $('#search-panel').classList.add('hidden');
   $('#schedule-panel').classList.add('hidden');
+  $('#extra-page').classList.toggle('hidden', !['stats','upcoming','recent','characters','news'].includes(page));
   $('#continue').classList.toggle('hidden', page !== 'home');
-  $('#home-rows').classList.toggle('hidden', page !== 'anime');
-  $('#popular').classList.toggle('hidden', page !== 'anime');
-  $('#top').classList.toggle('hidden', page !== 'anime');
-  $('#catalog-panel').classList.toggle('hidden', !['home','anime','saved'].includes(page));
+  $('#home-rows').classList.toggle('hidden', !['anime','popular','top','discover'].includes(page));
+  $('#popular').classList.toggle('hidden', !['anime','popular'].includes(page));
+  $('#top').classList.toggle('hidden', !['anime','top'].includes(page));
+  $('#catalog-panel').classList.toggle('hidden', !['home','anime','popular','top','discover','saved'].includes(page));
   if (page === 'home') {
     $('#catalog-title').textContent = 'استكشف الآن';
     $('#genres').classList.add('hidden');
     state.filtered = [...state.discover];
     renderGrid();
     renderHome();
-  } else if (page === 'anime') {
-    $('#catalog-title').textContent = 'اكتشف الأنمي';
-    $('#genres').classList.remove('hidden');
-    state.filtered = [...state.discover];
+  } else if (['anime','discover','popular','top'].includes(page)) {
+    $('#genres').classList.toggle('hidden', page !== 'anime' && page !== 'discover');
+    $('#catalog-title').textContent = page === 'popular' ? 'الأكثر شهرة' : page === 'top' ? 'الأعلى تقييماً' : 'اكتشف الأنمي';
+    const list = page === 'top' ? [...state.discover].sort((a,b)=>(Number(b.averageScore)||0)-(Number(a.averageScore)||0)) : [...state.discover];
+    state.filtered = list;
     renderGrid();
+    if (page === 'popular') $('#catalog-title').textContent = 'الأكثر شهرة';
   } else if (page === 'saved') {
     $('#catalog-title').textContent = 'مكتبتي';
     $('#genres').classList.add('hidden');
@@ -1441,7 +1459,14 @@ function showAppPage(page) {
   } else if (page === 'schedule') {
     $('#catalog-panel').classList.add('hidden');
     $('#home-rows').classList.add('hidden');
+    $('#continue').classList.add('hidden');
     showSchedule();
+  } else if (page === 'recent') {
+    $('#catalog-panel').classList.add('hidden'); $('#home-rows').classList.add('hidden'); $('#continue').classList.add('hidden');
+    $('#extra-title').textContent = 'آخر المشاهدات'; renderRecentPage();
+  } else if (['stats','upcoming','characters','news'].includes(page)) {
+    $('#catalog-panel').classList.add('hidden'); $('#home-rows').classList.add('hidden'); $('#continue').classList.add('hidden');
+    showExtraPage(page);
   }
   document.querySelectorAll('.drawer-item').forEach(item => item.classList.toggle('active', item.dataset.page === page));
   window.scrollTo({top:0,behavior:'smooth'});
