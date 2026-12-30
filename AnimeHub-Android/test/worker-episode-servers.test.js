@@ -172,3 +172,18 @@ test('a D1 failure still returns the fetched servers', () => withSource({}, asyn
   assert.equal(data.code, 'D1_FAILED');
   assert.equal(data.items.length, 3);
 }));
+
+
+test('refresh=1 bypasses a fresh D1 snapshot and stores newly added providers', () => withSource({}, async state => {
+  const env = d1();
+  assert.equal((await get(env)).items.length, 3);
+  const before = state.calls;
+  state.servers = [...state.servers, ['MG', 'https://gofile.io/d/new-file']];
+  const response = await worker.fetch(new Request('https://w/v1/episode-servers/5/1?refresh=1&titles=%5B%22Sample%22%5D'), env);
+  const refreshed = await response.json();
+  assert.equal(refreshed.cached, false);
+  assert.equal(refreshed.items.length, 4);
+  assert.equal(refreshed.items.at(-1).serverType, 'GOFILE');
+  assert.ok(state.calls > before);
+  assert.equal((await get(env)).cached, true);
+}));
