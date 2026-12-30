@@ -230,3 +230,14 @@ html,body,#app,#app *{-webkit-user-select:none!important;user-select:none!import
 .side-drawer{direction:rtl;left:auto;right:0;border-right:0;border-left:1px solid #ffffff18;transform:translateX(105%);box-shadow:-18px 0 50px #0008}
 .side-drawer.open{transform:translateX(0)}
 @media(min-width:600px){.side-drawer{right:calc((100vw - min(900px,100vw))/2)}}
+
+/* Final navigation corrections: RTL drawer must enter from the physical left. */
+.side-drawer{left:0!important;right:auto!important;transform:translateX(-105%)!important;border-left:0!important;border-right:1px solid #ffffff18!important;box-shadow:18px 0 50px #0008!important;direction:rtl}
+.side-drawer.open{transform:translateX(0)!important}
+@media(min-width:600px){.side-drawer{left:calc((100vw - min(900px,100vw))/2)!important;right:auto!important}}
+.topbar .brand{grid-column:2;gap:0}
+.brand-logo{display:none!important}
+.hero{min-height:180px;display:grid;place-items:center}
+.hero-content{padding:24px;text-align:center}
+.hero .primary-btn{min-width:190px}
+#hero-title,#hero-desc{display:none!important}
