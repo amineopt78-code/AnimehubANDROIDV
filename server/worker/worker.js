@@ -654,7 +654,7 @@ export default {
           }
           const cachedBody = () => ({ items: rows.map(toItem), checkedAt: marker?.checked_at || '', animePath: marker?.anime_path || '', sourceEpisodeId: marker?.source_episode_id || '', cached: true });
           // An empty marker (written by earlier versions) is never treated as fresh.
-          if (rows.length && marker?.checked_at && Date.now() - Date.parse(marker.checked_at) < 86400000) return json(cachedBody());
+          if (rows.length && marker?.checked_at && Date.now() - Date.parse(marker.checked_at) < 300000) return json(cachedBody());
           let found;
           try {
             let suppliedTitles = [];
