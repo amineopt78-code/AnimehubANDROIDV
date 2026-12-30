@@ -321,10 +321,11 @@ async function fetchWitcherEpisode(env, animeId, episode, suppliedTitles = [], t
         : ['VIDHIDE', 'ST', 'VID HIDE'].includes(sourceName) ? 'VIDHIDE' : '';
       const serverType = ['PD', 'MF', 'MF2'].includes(sourceName) ? sourceName : (namedType || candidates.map(x => typeForHost(x.parsed.hostname)).find(Boolean));
       if (!serverType) continue;
-      // For external providers, never label an unrelated fallback URL as the
-      // requested provider. Require the actual provider host in one of the fields.
+      // SF/ST are authoritative AnimeWitcher server labels. Their link may be
+      // a redirect/wrapper host, so keep the record instead of hiding the server.
+      // Prefer a recognized provider URL when one exists; otherwise preserve
+      // the first valid HTTPS URL supplied by the source.
       const providerCandidate = candidates.find(x => typeForHost(x.parsed.hostname) === serverType);
-      if (['STREAMWISH', 'VIDHIDE'].includes(serverType) && !providerCandidate) continue;
       const selected = providerCandidate || candidates[0];
       const originalUrl = selected.value;
       const u = selected.parsed;
