@@ -343,12 +343,15 @@ async function fetchWitcherEpisode(env, animeId, episode, suppliedTitles = [], t
   const modern = await firestore(base + '/servers2/all_servers');
   const modernDocs = modern?.fields?.servers?.arrayValue?.values || [];
   trace.modernServers = modernDocs.length;
+  // Witcher can keep older providers in servers2/all_servers and newer
+  // providers in the legacy servers collection at the same time. Always read
+  // both collections and merge them; using legacy only when modern is empty
+  // silently hides StreamWish/VidHide whenever PD/MF/MF2 already exist.
   let items = parse(modernDocs);
-  if (!items.length) {
-    const legacy = await firestore(base + '/servers');
-    trace.legacyServers = legacy?.documents?.length || 0;
-    items = parse(legacy?.documents || [], true);
-  }
+  const legacy = await firestore(base + '/servers');
+  trace.legacyServers = legacy?.documents?.length || 0;
+  const legacyItems = parse(legacy?.documents || [], true);
+  items = [...items, ...legacyItems];
   trace.serverNames = [...seenNames];
   if (!items.length) {
     if (!seenNames.size) throw stageError('NO_SERVERS', '', 404);
