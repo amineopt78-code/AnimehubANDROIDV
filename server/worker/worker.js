@@ -351,7 +351,9 @@ async function fetchWitcherEpisode(env, animeId, episode, suppliedTitles = [], t
   const legacy = await firestore(base + '/servers');
   trace.legacyServers = legacy?.documents?.length || 0;
   const legacyItems = parse(legacy?.documents || [], true);
-  items = [...items, ...legacyItems];
+  // A provider may be mirrored in both Firestore collections. The merged list
+  // must obey episode_servers' UNIQUE(anime, episode, type, quality, url).
+  items = dedupeWitcherServers([...items, ...legacyItems]);
   trace.serverNames = [...seenNames];
   if (!items.length) {
     if (!seenNames.size) throw stageError('NO_SERVERS', '', 404);
@@ -443,10 +445,28 @@ function normalizeWitcherPixeldrain(input) {
   return u.href;
 }
 
+export function dedupeWitcherServers(items) {
+  const seen = new Set();
+  return (Array.isArray(items) ? items : []).filter(item => {
+    const type = String(item?.serverType || '').toUpperCase();
+    const quality = String(item?.quality || '');
+    const originalUrl = String(item?.originalUrl || '');
+    if (!['PD', 'MF', 'MF2', 'GOFILE', 'STREAMWISH', 'VIDHIDE'].includes(type) ||
+        !/^https:\/\//i.test(originalUrl)) return false;
+    const key = [type, quality, originalUrl].join('\\u0000');
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 async function cacheWitcherEpisode(env, animeId, episode, found) {
   const stamp = new Date().toISOString();
+  // The modern and legacy Firestore collections overlap. Deduplicate across
+  // both collections before inserting because D1 has a matching UNIQUE key.
+  const items = dedupeWitcherServers(found.items);
   const statements = [env.DB.prepare('DELETE FROM episode_servers WHERE anime_id = ? AND episode_number = ?').bind(animeId, episode)];
-  for (const item of found.items) {
+  for (const item of items) {
     statements.push(env.DB.prepare('INSERT INTO episode_servers (anime_id,episode_number,server_type,quality,original_url,resolved_url,resolved_at,anime_path,source_episode_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)').bind(animeId, episode, item.serverType, item.quality, item.originalUrl, item.resolvedUrl || null, item.resolvedUrl ? stamp : null, found.animePath || '', found.sourceEpisodeId || '', stamp, stamp));
   }
   statements.push(env.DB.prepare('INSERT INTO episode_server_fetches (anime_id,episode_number,anime_path,source_episode_id,checked_at) VALUES (?,?,?,?,?) ON CONFLICT(anime_id,episode_number) DO UPDATE SET anime_path=excluded.anime_path,source_episode_id=excluded.source_episode_id,checked_at=excluded.checked_at').bind(animeId, episode, found.animePath || '', found.sourceEpisodeId || '', stamp));
