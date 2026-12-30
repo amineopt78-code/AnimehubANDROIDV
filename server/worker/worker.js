@@ -700,7 +700,7 @@ export default {
         if (!Number.isInteger(animeId) || animeId <= 0 || animeId > 100000000 || !Number.isFinite(episode) || episode < 0 || episode > 5000 || !['MF','MF2','PD','GOFILE','STREAMWISH','VIDHIDE'].includes(serverType) || !safeWitcherHttps(originalUrl)) throw fail(400, 'بيانات رابط السيرفر غير صالحة');
         const row = await env.DB.prepare('SELECT original_url, resolved_url, resolved_at FROM episode_servers WHERE anime_id = ? AND episode_number = ? AND server_type = ? AND quality = ? AND original_url = ?').bind(animeId, episode, serverType, quality, originalUrl).first();
         if (!row) throw fail(404, 'رابط السيرفر غير موجود في كاش الحلقة');
-        if (row.resolved_url && row.resolved_at && Date.now() - Date.parse(row.resolved_at) < 600000) return json({ resolvedUrl: row.resolved_url, resolvedAt: row.resolved_at, cached: true });
+        if (serverType !== 'GOFILE' && row.resolved_url && row.resolved_at && Date.now() - Date.parse(row.resolved_at) < 600000) return json({ resolvedUrl: row.resolved_url, resolvedAt: row.resolved_at, cached: true });
         const gofile = serverType === 'GOFILE' ? await resolveWitcherGoFile(originalUrl, env) : null;
         const resolvedUrl = serverType === 'PD' ? normalizeWitcherPixeldrain(originalUrl) : (serverType === 'MF' || serverType === 'MF2') ? await resolveWitcherMediaFire(originalUrl) : gofile ? gofile.resolvedUrl : originalUrl;
         const stamp = new Date().toISOString();
