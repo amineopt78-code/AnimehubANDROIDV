@@ -8,6 +8,9 @@ const hex = buffer => Array.from(new Uint8Array(buffer), b => b.toString(16).pad
 const sha256 = async text => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
 const limitOf = (value, fallback) => (Number(value) > 0 ? Number(value) : fallback);
 
+// Share account creation between concurrent GoFile resolves in the same Worker isolate.
+let gofileAccountFlight = null;
+
 function parseKey(value) {
   const match = String(value).match(/^([1-9]\d{0,8}):(\d{1,4}(?:\.\d{1,2})?)$/);
   if (!match) throw fail(400, 'مفتاح غير صالح');
@@ -511,8 +514,6 @@ async function resolveWitcherGoFile(originalUrl, env) {
     throw streamError('resolve', 400, 'رابط GoFile غير صالح');
   }
   const contentId = page.pathname.replace(/\/$/, '').split('/').pop();
-  // Cache the resolved URL together with its account cookie. GoFile rate-limits
-  // account creation, so never create a fresh account on every playback tap.
   const cache = caches.default;
   const cacheKey = new Request('https://animehub-gofile-cache.invalid/v1/' + encodeURIComponent(contentId));
   const cached = await cache.match(cacheKey);
@@ -520,36 +521,51 @@ async function resolveWitcherGoFile(originalUrl, env) {
     const value = await cached.json();
     if (value?.resolvedUrl && value?.headers?.Cookie) return { ...value, cached: true };
   }
-  // Reuse one short-lived account session across GoFile files; repeated taps must not
-  // create a new account for every resolve request.
+
   const accountKey = new Request('https://animehub-gofile-cache.invalid/v1/account-session');
-  let token = '';
-  const cachedAccount = await cache.match(accountKey);
-  if (cachedAccount) token = String((await cachedAccount.json().catch(() => ({})))?.token || '');
-  if (!token) {
-    const accountResponse = await fetch('https://api.gofile.io/accounts', {
-      method: 'POST',
-      headers: { 'X-Website-Token': GOFILE_WEBSITE_TOKEN, 'Accept': 'application/json' }
-    });
-    if (accountResponse.status === 429) {
-      const retryAfter = accountResponse.headers.get('Retry-After');
-      throw streamError('resolve', 429, 'GoFile فرض حدّاً مؤقتاً للطلبات' + (retryAfter ? '، أعد المحاولة بعد ' + retryAfter + ' ثانية' : '، انتظر قبل إعادة المحاولة'));
+  const getToken = async () => {
+    const saved = await cache.match(accountKey);
+    const savedToken = saved ? String((await saved.json().catch(() => ({})))?.token || '') : '';
+    if (savedToken) return savedToken;
+    if (!gofileAccountFlight) {
+      gofileAccountFlight = (async () => {
+        const accountResponse = await fetch('https://api.gofile.io/accounts', {
+          method: 'POST',
+          headers: { 'X-Website-Token': GOFILE_WEBSITE_TOKEN, 'Accept': 'application/json' }
+        });
+        if (accountResponse.status === 429) {
+          const retryAfter = accountResponse.headers.get('Retry-After');
+          throw streamError('resolve', 429, 'GoFile فرض حدّاً مؤقتاً للطلبات' + (retryAfter ? '، أعد المحاولة بعد ' + retryAfter + ' ثانية' : '، انتظر قبل إعادة المحاولة'));
+        }
+        if (!accountResponse.ok) throw streamError('resolve', 502, 'تعذر إنشاء جلسة GoFile عبر الخادم (HTTP ' + accountResponse.status + ')');
+        const accountJson = await accountResponse.json();
+        const token = String(accountJson?.data?.token || '');
+        if (!token) throw streamError('resolve', 502, 'لم يُرجع GoFile رمز جلسة صالحاً');
+        await cache.put(accountKey, new Response(JSON.stringify({ token }), {
+          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=1800' }
+        }));
+        return token;
+      })().finally(() => { gofileAccountFlight = null; });
     }
-    if (!accountResponse.ok) throw streamError('resolve', 502, 'تعذر إنشاء جلسة GoFile عبر الخادم (HTTP ' + accountResponse.status + ')');
-    const accountJson = await accountResponse.json();
-    token = String(accountJson?.data?.token || '');
-    if (!token) throw streamError('resolve', 502, 'لم يُرجع GoFile رمز جلسة صالحاً');
-    await cache.put(accountKey, new Response(JSON.stringify({ token }), {
-      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=1800' }
-    }));
+    return await gofileAccountFlight;
+  };
+
+  let token = await getToken();
+  let contentResponse;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    contentResponse = await fetch('https://api.gofile.io/contents/' + encodeURIComponent(contentId) + '?wt=' + GOFILE_WEBSITE_TOKEN, {
+      headers: { 'Authorization': 'Bearer ' + token, 'X-Website-Token': GOFILE_WEBSITE_TOKEN, 'Accept': 'application/json' }
+    });
+    if (contentResponse.status !== 401 || attempt === 1) break;
+    // The cached session was rejected: invalidate it and obtain one fresh session.
+    await cache.delete(accountKey);
+    token = await getToken();
   }
-  const contentResponse = await fetch('https://api.gofile.io/contents/' + encodeURIComponent(contentId) + '?wt=' + GOFILE_WEBSITE_TOKEN, {
-    headers: { 'Authorization': 'Bearer ' + token, 'X-Website-Token': GOFILE_WEBSITE_TOKEN, 'Accept': 'application/json' }
-  });
   if (contentResponse.status === 429) {
     const retryAfter = contentResponse.headers.get('Retry-After');
     throw streamError('resolve', 429, 'GoFile قيّد قراءة الملفات مؤقتاً' + (retryAfter ? '، أعد المحاولة بعد ' + retryAfter + ' ثانية' : '، انتظر قليلاً ثم أعد المحاولة'));
   }
+  if (contentResponse.status === 401) throw streamError('resolve', 502, 'رفض GoFile جلسة الحساب بعد إعادة إنشائها (HTTP 401)');
   if (!contentResponse.ok) throw streamError('resolve', 502, 'تعذر قراءة ملفات GoFile عبر الخادم (HTTP ' + contentResponse.status + ')');
   const payload = await contentResponse.json();
   const files = [];
