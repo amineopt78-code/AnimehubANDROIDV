@@ -399,22 +399,48 @@ function playEpisode(a, number) {
           if (!workerUrl) throw new Error('عنوان خادم حل GoFile غير مضبوط');
           const controller = new AbortController();
           const resolveTimer = setTimeout(() => controller.abort(), 25000);
-          let response;
-          let payload;
-          try {
-            response = await fetch(workerUrl + '/v1/episode-servers/resolve', {
+          const resolveBody = {
+            animeId: Number(anilistId),
+            episode: Number(number),
+            serverType: 'GOFILE',
+            quality: currentCandidate.quality || '',
+            originalUrl: original
+          };
+          const sendResolve = async () => {
+            const result = await fetch(workerUrl + '/v1/episode-servers/resolve', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               signal: controller.signal,
-              body: JSON.stringify({
-                animeId: Number(anilistId),
-                episode: Number(number),
-                serverType: 'GOFILE',
-                quality: currentCandidate.quality || '',
-                originalUrl: original
-              })
+              body: JSON.stringify(resolveBody)
             });
-            payload = await response.json().catch(() => ({}));
+            return { response: result, payload: await result.json().catch(() => ({})) };
+          };
+          let response;
+          let payload;
+          try {
+            ({ response, payload } = await sendResolve());
+            // The server list can arrive before its D1 row is visible (or a
+            // previous cache write can fail). Force one source refresh, verify
+            // this exact GoFile entry, then retry the same resolve request once.
+            if (response.status === 404 && /كاش الحلقة/.test(String(payload.error || payload.message || ''))) {
+              const titles = [...new Set([a.title, a.titleJa, ...(Array.isArray(a.names) ? a.names : [])]
+                .map(value => String(value || '').trim()).filter(Boolean))].slice(0, 8);
+              const refreshUrl = new URL(workerUrl + '/v1/episode-servers/' + encodeURIComponent(anilistId) + '/' + encodeURIComponent(number));
+              refreshUrl.searchParams.set('refresh', '1');
+              refreshUrl.searchParams.set('titles', JSON.stringify(titles));
+              const refreshedResponse = await fetch(refreshUrl.href, { signal: controller.signal });
+              const refreshed = await refreshedResponse.json().catch(() => ({}));
+              if (!refreshedResponse.ok || refreshed.sourceUnavailable || refreshed.code === 'D1_FAILED') {
+                throw new Error(refreshed.error || 'فشل تحديث كاش الحلقة في الخادم (D1)');
+              }
+              const cachedEntry = (refreshed.items || []).some(item =>
+                String(item.serverType || '').toUpperCase() === 'GOFILE' &&
+                String(item.quality || '') === String(resolveBody.quality) &&
+                String(item.originalUrl || '') === original
+              );
+              if (!cachedEntry) throw new Error('لم يعد رابط GoFile موجوداً في بيانات الحلقة بعد تحديث الكاش');
+              ({ response, payload } = await sendResolve());
+            }
           } catch (error) {
             if (error?.name === 'AbortError') throw new Error('انتهت مهلة اتصال GoFile بالخادم (25 ثانية). أعد المحاولة بعد التحقق من الاتصال.');
             throw new Error('تعذر الاتصال بخادم GoFile: ' + (error?.message || 'خطأ شبكة'));
@@ -1233,6 +1259,7 @@ function playEpisode(a, number) {
             }
             renderSourceOptions();
             if (data.sourceUnavailable) reportWitcherStatus(data.error || 'تعذر الوصول إلى خدمة السيرفرات السحابية.');
+            else if (data.code === 'D1_FAILED') reportWitcherStatus('تم العثور على السيرفرات لكن تعذر حفظها في كاش D1؛ قد يفشل حل GoFile حتى تُصلح قاعدة البيانات.');
             else if (!(data.items || []).length) reportWitcherStatus('لم تُعثر سيرفرات خارجية مدعومة لهذه الحلقة.');
           })
           .catch(error => {
