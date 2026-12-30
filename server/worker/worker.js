@@ -321,7 +321,11 @@ async function fetchWitcherEpisode(env, animeId, episode, suppliedTitles = [], t
         : ['VIDHIDE', 'ST', 'VID HIDE'].includes(sourceName) ? 'VIDHIDE' : '';
       const serverType = ['PD', 'MF', 'MF2'].includes(sourceName) ? sourceName : (namedType || candidates.map(x => typeForHost(x.parsed.hostname)).find(Boolean));
       if (!serverType) continue;
-      const selected = candidates.find(x => typeForHost(x.parsed.hostname) === serverType) || candidates[0];
+      // For external providers, never label an unrelated fallback URL as the
+      // requested provider. Require the actual provider host in one of the fields.
+      const providerCandidate = candidates.find(x => typeForHost(x.parsed.hostname) === serverType);
+      if (['GOFILE', 'STREAMWISH', 'VIDHIDE'].includes(serverType) && !providerCandidate) continue;
+      const selected = providerCandidate || candidates[0];
       const originalUrl = selected.value;
       const u = selected.parsed;
       const quality = witcherText(f, 'quality').trim().slice(0, 40);
@@ -735,7 +739,9 @@ export default {
           }
           const cachedBody = () => ({ items: rows.map(toItem), checkedAt: marker?.checked_at || '', animePath: marker?.anime_path || '', sourceEpisodeId: marker?.source_episode_id || '', cached: true });
           // An empty marker (written by earlier versions) is never treated as fresh.
-          if (rows.length && marker?.checked_at && Date.now() - Date.parse(marker.checked_at) < 300000) return json(cachedBody());
+          // Keep the cache window short so newly added/changed external providers
+          // appear quickly instead of being hidden behind a five-minute snapshot.
+          if (rows.length && marker?.checked_at && Date.now() - Date.parse(marker.checked_at) < 30000) return json(cachedBody());
           let found;
           try {
             let suppliedTitles = [];
