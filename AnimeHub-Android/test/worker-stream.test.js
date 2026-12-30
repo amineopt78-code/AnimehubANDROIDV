@@ -351,6 +351,26 @@ test('GoFile: امتداد اسم الملف يُقرأ كنقطة فعلية و
 });
 
 
+test('GoFile: direct root video and extensionless MIME video are recognized', () => {
+  assert.deepEqual(selectGoFileVideo({
+    type: 'file',
+    name: 'episode-direct.mp4',
+    link: 'https://store.gofile.io/download/web/direct'
+  }), {
+    name: 'episode-direct.mp4',
+    url: 'https://store.gofile.io/download/web/direct'
+  });
+  assert.deepEqual(selectGoFileVideo({
+    type: 'file',
+    name: 'episode-final',
+    mimetype: 'video/mp4',
+    link: 'https://store.gofile.io/download/web/final'
+  }), {
+    name: 'episode-final',
+    url: 'https://store.gofile.io/download/web/final'
+  });
+});
+
 test('Firestore providers duplicated between modern and legacy collections are stored once', () => {
   const { sql, env } = d1();
   const stamp = new Date().toISOString();
