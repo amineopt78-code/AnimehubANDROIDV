@@ -93,7 +93,7 @@ test('new providers are detected from original_link and direct_link fields', () 
   ]);
 }));
 
-test('StreamWish and VidHide labels never accept an unrelated fallback URL', () => withSource({
+test('SF and ST labelled redirect/wrapper links remain visible when provider host is not in the URL', () => withSource({
   servers: [
     ['SF', 'https://redirect.example/not-streamwish'],
     ['ST', 'https://unrelated.example/not-vidhide'],
@@ -103,6 +103,8 @@ test('StreamWish and VidHide labels never accept an unrelated fallback URL', () 
 }, async () => {
   const data = await get(d1());
   assert.deepEqual(data.items.map(x => [x.serverType, x.originalUrl]), [
+    ['STREAMWISH', 'https://redirect.example/not-streamwish'],
+    ['VIDHIDE', 'https://unrelated.example/not-vidhide'],
     ['STREAMWISH', 'https://streamwish.to/e/real-episode'],
     ['VIDHIDE', 'https://vidhidepro.com/v/real-episode']
   ]);
