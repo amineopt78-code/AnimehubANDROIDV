@@ -279,6 +279,17 @@ function playEpisode(a, number) {
   function playCandidate(candidate, resumeAt = 0) {
     const index = streams.findIndex(x => x.url === candidate.url);
     sourceSelect.value = candidate.key === 'library' || index < 0 ? '' : String(index);
+    if (candidate.type === 'external') {
+      const headers = candidate.referer ? { Referer: candidate.referer } : {};
+      const query = new URLSearchParams({
+        url: candidate.url,
+        title: `${a.title || 'Anime'} - الحلقة ${number}`,
+        headersJson: JSON.stringify(headers)
+      });
+      // AH/AZ Player exposes this verified Android VIEW scheme in its manifest.
+      window.location.href = `ahplayer://play?${query.toString()}`;
+      return;
+    }
     playSource(candidate.url, resumeAt, candidate.referer);
   }
 
