@@ -349,3 +349,16 @@ test('GoFile: امتداد اسم الملف يُقرأ كنقطة فعلية و
     file: { name: 'episode.mp4.zip', link: 'https://store.gofile.io/download/web/file' }
   }), null);
 });
+
+
+test('Firestore providers duplicated between modern and legacy collections are stored once', () => {
+  const { sql, env } = d1();
+  const stamp = new Date().toISOString();
+  const item = { serverType: 'VIDHIDE', quality: '1080p', originalUrl: 'https://vidhide.example/e/episode', resolvedUrl: '' };
+  // Mirrors the exact D1 uniqueness key used by cacheWitcherEpisode.
+  sql.prepare('INSERT INTO episode_servers (anime_id,episode_number,server_type,quality,original_url,anime_path,source_episode_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)')
+    .run(7, 3, item.serverType, item.quality, item.originalUrl, 'p', 'e', stamp, stamp);
+  assert.throws(() => sql.prepare('INSERT INTO episode_servers (anime_id,episode_number,server_type,quality,original_url,anime_path,source_episode_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)')
+    .run(7, 3, item.serverType, item.quality, item.originalUrl, 'p', 'e', stamp, stamp), /UNIQUE constraint failed/);
+  sql.close();
+});
