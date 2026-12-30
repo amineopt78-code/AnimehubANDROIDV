@@ -36,12 +36,12 @@ export function patchMainActivity(source, registrations = REGISTRATIONS) {
 export function patchManifest(xml, includeMedia3 = true) {
   let out = xml;
   if (/android:icon\s*=/.test(out)) {
-    out = out.replace(/android:icon\s*=\s*"[^"]*"/, 'android:icon="@drawable/az_launcher"');
+    out = out.replace(/android:icon\s*=\s*"[^"]*"/, 'android:icon="@mipmap/ic_launcher"');
   } else {
-    out = out.replace(/<application\b/, '<application android:icon="@drawable/az_launcher"');
+    out = out.replace(/<application\b/, '<application android:icon="@mipmap/ic_launcher"');
   }
   if (/android:roundIcon\s*=/.test(out)) {
-    out = out.replace(/android:roundIcon\s*=\s*"[^"]*"/, 'android:roundIcon="@drawable/az_launcher"');
+    out = out.replace(/android:roundIcon\s*=\s*"[^"]*"/, 'android:roundIcon="@mipmap/ic_launcher"');
   }
   if (/android:usesCleartextTraffic\s*=/.test(out)) {
     out = out.replace(/android:usesCleartextTraffic\s*=\s*"[^"]*"/, 'android:usesCleartextTraffic="true"');
@@ -95,18 +95,12 @@ export function install(root) {
   const registrations = media3Available ? REGISTRATIONS : [REGISTRATIONS[0]];
   writeFileSync(mainActivity, patchMainActivity(readFileSync(mainActivity, 'utf8'), registrations));
 
-  const iconDir = join(root, 'android/app/src/main/res/drawable');
+  const iconSource = join(root, 'assets/android-icons/ic_launcher.png');
+  if (!existsSync(iconSource)) throw new Error('AnimeZenKora launcher image is missing: ' + iconSource);
+  const iconDir = join(root, 'android/app/src/main/res/mipmap-nodpi');
   mkdirSync(iconDir, { recursive: true });
-  const launcherIcon = `<?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp"
-    android:viewportWidth="512" android:viewportHeight="512">
-    <path android:fillColor="#08060E" android:pathData="M0,0h512v512h-512z"/>
-    <path android:fillColor="#5B16C8" android:pathData="M62,88h388l-34,74h-194l180,126 -39,80h-325l37,-76h172l-185,-130z"/>
-    <path android:fillColor="#F7F2FF" android:pathData="M90,112h330l-28,58h-166l169,116 -31,64h-278l30,-60h150l-173,-119z"/>
-    <path android:fillColor="#A855F7" android:pathData="M286,170h106l-24,50h-81l-118,133h-79z"/>
-</vector>`;
-  writeFileSync(join(iconDir, 'az_launcher.xml'), launcherIcon);
+  copyFileSync(iconSource, join(iconDir, 'ic_launcher.png'));
+  copyFileSync(iconSource, join(iconDir, 'ic_launcher_round.png'));
 
   const manifest = join(root, 'android/app/src/main/AndroidManifest.xml');
   writeFileSync(manifest, patchManifest(readFileSync(manifest, 'utf8'), media3Available));
