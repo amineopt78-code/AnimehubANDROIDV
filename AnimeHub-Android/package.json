@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@capacitor/android": "^7.4.3",
+    "@capacitor/app-launcher": "^7.0.1",
     "@capacitor/core": "^7.4.3",
     "hls.js": "^1.6.13",
     "libass-wasm": "4.1.0"
