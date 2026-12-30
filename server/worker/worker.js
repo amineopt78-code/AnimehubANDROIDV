@@ -520,18 +520,29 @@ async function resolveWitcherGoFile(originalUrl, env) {
     const value = await cached.json();
     if (value?.resolvedUrl && value?.headers?.Cookie) return { ...value, cached: true };
   }
-  const accountResponse = await fetch('https://api.gofile.io/accounts', {
-    method: 'POST',
-    headers: { 'X-Website-Token': GOFILE_WEBSITE_TOKEN, 'Accept': 'application/json' }
-  });
-  if (accountResponse.status === 429) {
-    const retryAfter = accountResponse.headers.get('Retry-After');
-    throw streamError('resolve', 429, 'GoFile فرض حدّاً مؤقتاً للطلبات' + (retryAfter ? '، أعد المحاولة بعد ' + retryAfter + ' ثانية' : '، انتظر قليلاً ثم أعد المحاولة'));
+  // Reuse one short-lived account session across GoFile files; repeated taps must not
+  // create a new account for every resolve request.
+  const accountKey = new Request('https://animehub-gofile-cache.invalid/v1/account-session');
+  let token = '';
+  const cachedAccount = await cache.match(accountKey);
+  if (cachedAccount) token = String((await cachedAccount.json().catch(() => ({})))?.token || '');
+  if (!token) {
+    const accountResponse = await fetch('https://api.gofile.io/accounts', {
+      method: 'POST',
+      headers: { 'X-Website-Token': GOFILE_WEBSITE_TOKEN, 'Accept': 'application/json' }
+    });
+    if (accountResponse.status === 429) {
+      const retryAfter = accountResponse.headers.get('Retry-After');
+      throw streamError('resolve', 429, 'GoFile فرض حدّاً مؤقتاً للطلبات' + (retryAfter ? '، أعد المحاولة بعد ' + retryAfter + ' ثانية' : '، انتظر قبل إعادة المحاولة'));
+    }
+    if (!accountResponse.ok) throw streamError('resolve', 502, 'تعذر إنشاء جلسة GoFile عبر الخادم (HTTP ' + accountResponse.status + ')');
+    const accountJson = await accountResponse.json();
+    token = String(accountJson?.data?.token || '');
+    if (!token) throw streamError('resolve', 502, 'لم يُرجع GoFile رمز جلسة صالحاً');
+    await cache.put(accountKey, new Response(JSON.stringify({ token }), {
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=1800' }
+    }));
   }
-  if (!accountResponse.ok) throw streamError('resolve', 502, 'تعذر إنشاء جلسة GoFile عبر الخادم (HTTP ' + accountResponse.status + ')');
-  const accountJson = await accountResponse.json();
-  const token = String(accountJson?.data?.token || '');
-  if (!token) throw streamError('resolve', 502, 'لم يُرجع GoFile رمز جلسة صالحاً');
   const contentResponse = await fetch('https://api.gofile.io/contents/' + encodeURIComponent(contentId) + '?wt=' + GOFILE_WEBSITE_TOKEN, {
     headers: { 'Authorization': 'Bearer ' + token, 'X-Website-Token': GOFILE_WEBSITE_TOKEN, 'Accept': 'application/json' }
   });
@@ -689,7 +700,7 @@ export default {
         if (!Number.isInteger(animeId) || animeId <= 0 || animeId > 100000000 || !Number.isFinite(episode) || episode < 0 || episode > 5000 || !['MF','MF2','PD','GOFILE','STREAMWISH','VIDHIDE'].includes(serverType) || !safeWitcherHttps(originalUrl)) throw fail(400, 'بيانات رابط السيرفر غير صالحة');
         const row = await env.DB.prepare('SELECT original_url, resolved_url, resolved_at FROM episode_servers WHERE anime_id = ? AND episode_number = ? AND server_type = ? AND quality = ? AND original_url = ?').bind(animeId, episode, serverType, quality, originalUrl).first();
         if (!row) throw fail(404, 'رابط السيرفر غير موجود في كاش الحلقة');
-        if (serverType !== 'GOFILE' && row.resolved_url && row.resolved_at && Date.now() - Date.parse(row.resolved_at) < 600000) return json({ resolvedUrl: row.resolved_url, resolvedAt: row.resolved_at, cached: true });
+        if (row.resolved_url && row.resolved_at && Date.now() - Date.parse(row.resolved_at) < 600000) return json({ resolvedUrl: row.resolved_url, resolvedAt: row.resolved_at, cached: true });
         const gofile = serverType === 'GOFILE' ? await resolveWitcherGoFile(originalUrl, env) : null;
         const resolvedUrl = serverType === 'PD' ? normalizeWitcherPixeldrain(originalUrl) : (serverType === 'MF' || serverType === 'MF2') ? await resolveWitcherMediaFire(originalUrl) : gofile ? gofile.resolvedUrl : originalUrl;
         const stamp = new Date().toISOString();
