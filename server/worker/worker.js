@@ -540,7 +540,7 @@ async function resolveWitcherGoFile(originalUrl) {
   };
   walk(payload?.data?.children);
   if (!files.length) throw streamError('resolve', 404, 'لم يُعثر على فيديو داخل مجلد GoFile');
-  files.sort((a, b) => qualityScore(a.name) - qualityScore(b.name));
+  const qualityRank = name => Number((String(name).match(/(2160|1440|1080|720|480|360)p?/i) || [])[1] || 0);\n  files.sort((a, b) => qualityRank(a.name) - qualityRank(b.name));
   return { resolvedUrl: files[files.length - 1].url, headers: { Cookie: 'accountToken=' + token, Referer: 'https://gofile.io/', 'User-Agent': 'Mozilla/5.0' } };
 }
 
