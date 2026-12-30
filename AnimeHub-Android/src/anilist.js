@@ -91,7 +91,7 @@ export async function resolveAniListId(anime, { signal } = {}) {
   return task;
 }
 
-const FIELDS = 'id title { romaji english native } synonyms coverImage { large } description(asHtml: false) averageScore episodes status seasonYear format genres';
+const FIELDS = 'id title { romaji english native } synonyms coverImage { large } description(asHtml: false) averageScore episodes nextAiringEpisode { episode } status seasonYear format genres';
 const STATUS = { FINISHED: 'مكتمل', RELEASING: 'يُعرض حالياً', NOT_YET_RELEASED: 'لم يُعرض بعد', CANCELLED: 'ملغى', HIATUS: 'متوقف مؤقتاً' };
 
 export function toAnime(m) {
@@ -103,6 +103,9 @@ export function toAnime(m) {
     poster: m.coverImage?.large || '',
     story: String(m.description || '').replace(/<[^>]*>/g, '').slice(0, 3000),
     episodes: m.episodes || 0,
+    airedEpisodes: m.nextAiringEpisode?.episode > 1 ? m.nextAiringEpisode.episode - 1 : 0,
+    nextEpisode: m.nextAiringEpisode?.episode || 0,
+    anilistStatus: m.status || '',
     year: m.seasonYear || '', status: STATUS[m.status] || '',
     genres: (m.genres || []).join('، '),
     info: [m.format, m.episodes ? m.episodes + ' حلقة' : '', m.averageScore ? '★ ' + m.averageScore + '%' : ''].filter(Boolean).join(' · '),
@@ -148,12 +151,12 @@ export async function fetchAnime(anilistId, { signal } = {}) {
 /** قوائم الرئيسية (الأكثر شهرة أو الأعلى تقييماً). تُحفظ 12 ساعة، وعند الانقطاع نعرض آخر نسخة. */
 export async function browseAniList(sort, { signal } = {}) {
   if (!['POPULARITY_DESC', 'SCORE_DESC'].includes(sort)) throw new Error('ترتيب غير معروف');
-  const key = 'animehub:browse:' + sort;
+  const key = 'animehub:browse:v2:' + sort;
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(key)); } catch {}
   if (saved?.list?.length && Date.now() - saved.at < 12 * 3600000) return saved.list;
   try {
-    const data = await graphql(`query ($sort: [MediaSort]) { Page(perPage: 15) { media(sort: $sort, type: ANIME, isAdult: false) { ${FIELDS} } } }`, { sort: [sort] }, signal);
+    const data = await graphql(`query ($sort: [MediaSort]) { Page(perPage: 30) { media(sort: $sort, type: ANIME, isAdult: false) { ${FIELDS} } } }`, { sort: [sort] }, signal);
     const list = (data?.Page?.media || []).map(toAnime);
     if (list.length) try { localStorage.setItem(key, JSON.stringify({ at: Date.now(), list })); } catch {}
     return list;
@@ -176,4 +179,14 @@ export function preferLocal(results, library) {
       : names.some(n => x.names.has(n)) && (!x.year || !remote.year || Math.abs(x.year - remote.year) <= 1));
     return match ? match.local : remote;
   }).filter(a => !used.has(a.id) && used.add(a.id));
+}
+
+/** جدول الحلقات القادمة من AniList. */
+export async function browseAiringSchedule({ signal } = {}) {
+  const data = await graphql(`query { Page(page: 1, perPage: 40) { airingSchedules(notYetAired: true, sort: TIME) { airingAt episode media { ${FIELDS} } } } }`, {}, signal);
+  return (data?.Page?.airingSchedules || []).map(item => ({
+    airingAt: item.airingAt,
+    episode: item.episode,
+    anime: item.media ? toAnime(item.media) : null
+  })).filter(item => item.anime);
 }

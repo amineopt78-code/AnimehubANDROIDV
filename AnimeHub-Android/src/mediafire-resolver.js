@@ -1,5 +1,5 @@
 const MEDIAFIRE_PAGE_HOSTS = new Set(['mediafire.com', 'www.mediafire.com', 'm.mediafire.com']);
-const DIRECT_HOST = /^download\d+\.mediafire\.com$/i;
+const DIRECT_HOST = /^download\d*\.mediafire\.com$/i;
 
 function parseTrustedUrl(value, base) {
   if (typeof value !== 'string' || !value.trim()) return null;
@@ -29,20 +29,70 @@ function decodeHtml(value) {
     .replace(/&gt;/gi, '>');
 }
 
+function decodeBase64Url(value) {
+  try {
+    const normalized = value.trim().replace(/-/g, '+').replace(/_/g, '/');
+    const padded = normalized + '='.repeat((4 - normalized.length % 4) % 4);
+    return atob(padded);
+  } catch { return ''; }
+}
+
+function normalizeSerializedText(value) {
+  let text = String(value || '')
+    .replace(/\\u002f/gi, '/')
+    .replace(/\\u003a/gi, ':')
+    .replace(/\\u003d/gi, '=')
+    .replace(/\\x2f/gi, '/')
+    .replace(/\\x3a/gi, ':')
+    .replace(/\\\//g, '/')
+    .replace(/&sol;|&#0*47;|&#x0*2f;|&#x0*2F;/gi, '/')
+    .replace(/&colon;|&#0*58;|&#x0*3a;|&#x0*3A;/gi, ':')
+    .replace(/&period;|&#0*46;|&#x0*2e;|&#x0*2E;/gi, '.');
+  // Some page revisions store the download URL percent-encoded in inline state.
+  for (let i = 0; i < 2; i += 1) {
+    try {
+      const decoded = decodeURIComponent(text);
+      if (decoded === text) break;
+      text = decoded;
+    } catch { break; }
+  }
+  return text;
+}
+
 function findDirectLink(html, pageUrl) {
   const links = [];
-  // MediaFire may encode the actual download URL in base64.
-  for (const match of html.matchAll(/data-scrambled-url\s*=\s*["']([^"']+)["']/gi)) {
-    try { links.push(atob(match[1].trim())); } catch { /* ignore invalid base64 */ }
+  const original = String(html || '');
+  const normalized = normalizeSerializedText(original);
+
+  // The page may store the URL in a standard or URL-safe Base64 data attribute.
+  for (const match of original.matchAll(/data-scrambled-url\s*=\s*["']([^"']+)["']/gi)) {
+    const decoded = decodeBase64Url(match[1]);
+    if (decoded) links.push(decoded);
   }
+
+  // Read ordinary anchors, including attributes that moved away from the old button id.
   const anchorPattern = /<a\b[^>]*?href\s*=\s*(["'])(.*?)\1[^>]*>/gis;
-  for (const match of html.matchAll(anchorPattern)) links.push(match[2]);
-  // MediaFire may place the same download URL in a script/config attribute.
-  const fallbackPattern = /(?:https?:)?\/\/download\d+\.mediafire\.com\/[^\s"'<>\\]+/gi;
-  for (const match of html.matchAll(fallbackPattern)) links.push(match[0]);
+  for (const match of original.matchAll(anchorPattern)) links.push(match[2]);
+
+  // Newer page variants serialize the direct URL in scripts or JSON.
+  const directPattern = /(?:https?:)?\/\/download\d*\.mediafire\.com\/[^\s"'<>\\]+/gi;
+  for (const match of normalized.matchAll(directPattern)) links.push(match[0]);
+
+  // Inspect data attributes too; MediaFire has moved serialized state between them.
+  for (const match of original.matchAll(/\bdata-[\w:-]+\s*=\s*(["'])(.*?)\1/gis)) {
+    const value = decodeHtml(match[2].trim());
+    if (value) links.push(value, decodeBase64Url(value));
+  }
+
+  // Some responses percent-encode the entire URL inside serialized state.
+  const encodedPattern = /https?(?::|%3a)(?:\/|%2f){2}download\d*(?:\.|%2e)mediafire(?:\.|%2e)com(?:\/|%2f)[^\s"'<>\\]+/gi;
+  for (const match of original.matchAll(encodedPattern)) {
+    try { links.push(decodeURIComponent(match[0])); } catch { /* ignore malformed encoding */ }
+  }
 
   for (const raw of links) {
-    const candidate = parseTrustedUrl(decodeHtml(raw), pageUrl);
+    const decoded = decodeHtml(String(raw || '').trim());
+    const candidate = parseTrustedUrl(decoded, pageUrl);
     if (candidate && directDownload(candidate)) return candidate.href;
   }
   return '';
@@ -86,7 +136,21 @@ export async function resolveMediaFireUrl(input, {
     }
     const direct = findDirectLink(String(response.data ?? ''), finalUrl.href);
     if (direct) return direct;
-    throw new Error('لم يُعثر على رابط تنزيل مباشر في صفحة MediaFire');
+    const body = String(response.data ?? '');
+    const contentType = response.headers?.['content-type'] || response.headers?.get?.('content-type') || 'unknown';
+    const markers = [...body.matchAll(/mediafire|download|scrambled|button|captcha|challenge|error/gi)]
+      .slice(0, 8)
+      .map(match => body.slice(Math.max(0, match.index - 100), Math.min(body.length, match.index + 220)).replace(/\s+/g, ' '))
+      .join(' || ');
+    const excerpt = (markers || body.slice(0, 500)).slice(0, 1400);
+    console.error('[AnimeHub MediaFireResolver] direct URL not found', {
+      status: response.status,
+      finalUrl: finalUrl.href,
+      contentType,
+      bodyLength: body.length,
+      excerpt
+    });
+    throw new Error('لم يُعثر على رابط تنزيل مباشر في صفحة MediaFire (HTTP ' + response.status + ', type=' + contentType + ', bytes=' + body.length + ', sample=' + excerpt.slice(0, 350) + ')');
   }
   throw new Error('تعذر حل رابط MediaFire');
 }

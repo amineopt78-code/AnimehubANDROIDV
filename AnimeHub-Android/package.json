@@ -8,6 +8,7 @@
     "build": "vite build",
     "android:add": "npx cap add android",
     "android:sync": "npm run build && npx cap sync android",
+    "android:install-native": "node scripts/add-native-plugins.mjs",
     "android:open": "npx cap open android",
     "prebuild": "node scripts/copy-libass.mjs",
     "prestart": "node scripts/copy-libass.mjs",
