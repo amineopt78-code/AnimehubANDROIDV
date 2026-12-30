@@ -1087,14 +1087,23 @@ function playEpisode(a, number) {
     errorBox.querySelector('.official-page')?.remove();
   }
 
+  let cloudLaunchPending = false;
   async function selectCloudServer(candidate) {
-    const seconds = video.currentTime || episodeState(a.id, number)?.time || 0;
-    candidateGeneration += 1;
-    unloadWebPlayer();
-    currentCandidate = candidate;
-    currentCandidateUrl = candidate.url;
-    // ترجمة ASS لا يدعمها Media3: يبقى هذا السيرفر على المشغّل القديم.
-    if (await openNative(seconds) === 'ass') playCandidate(candidate, seconds);
+    // Ignore rapid repeated taps while a provider resolver/session request is active.
+    if (cloudLaunchPending) return;
+    cloudLaunchPending = true;
+    try {
+      const seconds = video.currentTime || episodeState(a.id, number)?.time || 0;
+      candidateGeneration += 1;
+      unloadWebPlayer();
+      currentCandidate = candidate;
+      currentCandidateUrl = candidate.url;
+      nativePlaybackHeaders = {};
+      // ترجمة ASS لا يدعمها Media3: يبقى هذا السيرفر على المشغّل القديم.
+      if (await openNative(seconds) === 'ass') playCandidate(candidate, seconds);
+    } finally {
+      cloudLaunchPending = false;
+    }
   }
 
   sourceSelect.addEventListener('change', () => {
