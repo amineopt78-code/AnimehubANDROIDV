@@ -313,7 +313,7 @@ async function fetchWitcherEpisode(env, animeId, episode, suppliedTitles = [], t
       const typeForHost = hostname => {
         const host = hostname.toLowerCase().replace(/^www\./, '');
         return host === 'gofile.io' || host.endsWith('.gofile.io') ? 'GOFILE'
-          : /(^|\.)(streamwish\.(fun|to|com|net|site|top|live)|firestream\\.to)$/i.test(host) ? 'STREAMWISH'
+          : /(^|\.)(streamwish\.(fun|to|com|net|site|top|live)|firestream\.to)$/i.test(host) ? 'STREAMWISH'
           : /(^|\.)vidhide(pro)?\.(com|net|site|to|me)$/i.test(host) ? 'VIDHIDE' : '';
       };
       const namedType = ['GOFILE', 'GF', 'MG', 'GO FILE'].includes(sourceName) ? 'GOFILE'
