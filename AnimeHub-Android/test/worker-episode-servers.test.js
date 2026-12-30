@@ -68,6 +68,17 @@ test('GoFile, StreamWish and VidHide are recognized by their verified page host'
   ]);
 }));
 
+test('Witcher short labels SF and ST are recognized even when their URLs use alternate domains', () => withSource({
+  servers: [
+    ['SF', 'https://streamwish.to/e/episode'],
+    ['ST', 'https://vidhide.com/v/episode'],
+    ['GF', 'https://gofile.io/d/abc123']
+  ]
+}, async () => {
+  const data = await get(d1());
+  assert.deepEqual(data.items.map(x => x.serverType), ['STREAMWISH', 'VIDHIDE', 'GOFILE']);
+}));
+
 test('an empty result is not cached, including an old empty marker', () => withSource({ servers: ['ST'] }, async state => {
   const env = d1();
   env.sql.prepare('INSERT INTO episode_server_fetches VALUES (5, 1, ?, ?, ?)').run('', '', new Date().toISOString());
