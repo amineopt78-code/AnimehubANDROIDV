@@ -303,10 +303,13 @@ async function fetchWitcherEpisode(env, animeId, episode, suppliedTitles = [], t
       let u; try { u = new URL(originalUrl); } catch { continue; }
       if (u.protocol !== 'https:' || u.username || u.password) continue;
       const host = u.hostname.toLowerCase().replace(/^www\./, '');
-      const externalType = host === 'gofile.io' ? 'GOFILE'
-        : host === 'streamwish.fun' ? 'STREAMWISH'
-        : host === 'vidhidepro.com' ? 'VIDHIDE' : '';
-      const serverType = ['PD', 'MF', 'MF2'].includes(sourceName) ? sourceName : externalType;
+      const externalType = host === 'gofile.io' || host.endsWith('.gofile.io') ? 'GOFILE'
+        : /(^|\\.)streamwish\\.(fun|to|com|net|site|top|live)$/i.test(host) ? 'STREAMWISH'
+        : /(^|\\.)vidhide(pro)?\\.(com|net|site|to|me)$/i.test(host) ? 'VIDHIDE' : '';
+      const namedType = ['GOFILE', 'GF', 'GO FILE'].includes(sourceName) ? 'GOFILE'
+        : ['STREAMWISH', 'SF', 'STREAM WISH'].includes(sourceName) ? 'STREAMWISH'
+        : ['VIDHIDE', 'ST', 'VID HIDE'].includes(sourceName) ? 'VIDHIDE' : '';
+      const serverType = ['PD', 'MF', 'MF2'].includes(sourceName) ? sourceName : (namedType || externalType);
       if (!serverType) continue;
       const quality = witcherText(f, 'quality').trim().slice(0, 40);
       let resolvedUrl = '';
