@@ -158,8 +158,8 @@ const WITCHER_MESSAGES = {
   SUMMARY_MISSING: 'لا يوجد ملخص حلقات لهذا الأنمي في المصدر',
   EPISODE_NOT_FOUND: 'الحلقة غير موجودة في ملخص المصدر',
   FIRESTORE_FAILED: 'فشلت القراءة من Firestore',
-  NAME_MISMATCH: 'توجد سيرفرات لكن ليس بينها PD أو MF أو MF2',
-  UNUSABLE_LINKS: 'توجد PD/MF/MF2 لكنها مخفية أو روابطها غير صالحة',
+  NAME_MISMATCH: 'توجد سيرفرات لكن لا يوجد بينها PD أو MF أو MF2 أو GoFile أو StreamWish أو VidHide مدعوم',
+  UNUSABLE_LINKS: 'توجد سيرفرات مدعومة لكنها مخفية أو روابطها غير صالحة',
   NO_SERVERS: 'لا توجد أي بيانات سيرفرات لهذه الحلقة في المصدر',
   D1_FAILED: 'فشل التخزين أو القراءة من D1'
 };
@@ -298,15 +298,20 @@ async function fetchWitcherEpisode(env, animeId, episode, suppliedTitles = [], t
       // The modern all_servers array in the test app is parsed without a
       // visibility filter; only the legacy collection honors visible=false.
       if (!f || (respectVisible && f.visible?.booleanValue === false)) continue;
-      const serverType = witcherText(f, 'name').trim().toUpperCase();
-      if (!['PD', 'MF', 'MF2'].includes(serverType)) continue;
+      const sourceName = witcherText(f, 'name').trim().toUpperCase();
       const originalUrl = witcherText(f, 'link').trim();
       let u; try { u = new URL(originalUrl); } catch { continue; }
-      if (u.protocol !== 'https:') continue;
+      if (u.protocol !== 'https:' || u.username || u.password) continue;
+      const host = u.hostname.toLowerCase().replace(/^www\\./, '');
+      const externalType = host === 'gofile.io' ? 'GOFILE'
+        : host === 'streamwish.fun' ? 'STREAMWISH'
+        : host === 'vidhidepro.com' ? 'VIDHIDE' : '';
+      const serverType = ['PD', 'MF', 'MF2'].includes(sourceName) ? sourceName : externalType;
+      if (!serverType) continue;
       const quality = witcherText(f, 'quality').trim().slice(0, 40);
       let resolvedUrl = '';
-      if (serverType === 'PD' && /(^|\.)pixeldrain\.com$/i.test(u.hostname)) {
-        const id = u.pathname.match(/^\/u\/([A-Za-z0-9_-]+)\/?$/)?.[1];
+      if (serverType === 'PD' && /(^|\\.)pixeldrain\\.com$/i.test(u.hostname)) {
+        const id = u.pathname.match(/^\\/u\\/([A-Za-z0-9_-]+)\\/?$/)?.[1];
         if (id) { u.pathname = '/api/file/' + id; u.search = ''; u.hash = ''; resolvedUrl = u.href; }
       }
       out.push({ serverType, quality, originalUrl, resolvedUrl });
