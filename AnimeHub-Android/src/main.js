@@ -291,7 +291,7 @@ function playEpisode(a, number) {
     <div class="episode-nav episode-nav-top"><button id="prev-episode" class="secondary-btn">الحلقة السابقة</button><strong>الحلقة ${escapeHtml(number)}</strong><button id="next-episode" class="secondary-btn">الحلقة التالية</button></div>
     <section id="cloud-server-section" class="server-section">
       <div class="server-section-heading"><h3>السيرفرات الخارجية</h3><span>تفتح في AZ Player</span></div>
-      <div id="cloud-server-list" class="server-button-list server-groups"><p class="server-empty">جارٍ البحث عن PD وMF وMF2...</p></div>
+      <div id="cloud-server-list" class="server-button-list server-groups"><p class="server-empty">جارٍ البحث عن السيرفرات الخارجية...</p></div>
       <ul id="witcher-status" class="provider-status"></ul>
     </section>
     <section id="anivexa-section" class="server-section anivexa-section">
@@ -642,7 +642,9 @@ function playEpisode(a, number) {
   }
 
   // سيرفرات PD/MF/MF2 القادمة من الكاش السحابي فقط (provider = animehub). بقية مصادر Anivexa لا تمر من هنا.
-  const isCloudServer = candidate => candidate.provider === 'animehub' && ['PD', 'MF', 'MF2'].includes(String(candidate.server || '').toUpperCase());
+  const CLOUD_SERVER_TYPES = ['PD', 'MF', 'MF2', 'GOFILE', 'STREAMWISH', 'VIDHIDE'];
+  const CLOUD_SERVER_LABELS = { PD: 'PD', MF: 'MF', MF2: 'MF2', GOFILE: 'GoFile', STREAMWISH: 'StreamWish', VIDHIDE: 'VidHide' };
+  const isCloudServer = candidate => candidate.provider === 'animehub' && CLOUD_SERVER_TYPES.includes(String(candidate.server || '').toUpperCase());
   function renderServerSections() {
     const cloudBox = $('#cloud-server-list');
     const anivexaBox = $('#anivexa-server-list');
@@ -667,16 +669,16 @@ function playEpisode(a, number) {
       return button;
     };
     cloudBox.replaceChildren();
-    if (!cloud.length) cloudBox.innerHTML = '<p class="server-empty">لم يتم العثور على سيرفرات PD أو MF أو MF2 حتى الآن.</p>';
+    if (!cloud.length) cloudBox.innerHTML = '<p class="server-empty">لم يتم العثور على سيرفرات خارجية مدعومة لهذه الحلقة.</p>';
     else {
-      for (const server of ['PD', 'MF', 'MF2']) {
+      for (const server of CLOUD_SERVER_TYPES) {
         const entries = cloud.filter(candidate => String(candidate.server || '').toUpperCase() === server);
         if (!entries.length) continue;
         const group = document.createElement('div');
         group.className = 'server-provider-group';
         const heading = document.createElement('h4');
         heading.className = 'server-provider-title';
-        heading.textContent = server;
+        heading.textContent = CLOUD_SERVER_LABELS[server] || server;
         const qualities = document.createElement('div');
         qualities.className = 'server-quality-list';
         entries.forEach((candidate, index) => {
@@ -1176,15 +1178,15 @@ function playEpisode(a, number) {
             if (!alive() || controller.signal.aborted) return;
             for (const item of data.items || []) {
               const server = String(item.serverType || '').toUpperCase();
-              if (!['PD','MF','MF2'].includes(server)) continue;
+              if (!CLOUD_SERVER_TYPES.includes(server)) continue;
               const originalUrl = item.originalUrl;
               const url = server === 'PD' ? (item.resolvedUrl || originalUrl) : originalUrl;
               if (!url || streams.some(existing => existing.server === server && existing.quality === (item.quality || '') && existing.originalUrl === originalUrl)) continue;
-              streams.push({ url, originalUrl, quality: item.quality || '', type: server === 'PD' ? 'mp4' : 'mediafire', server, provider: 'animehub' });
+              streams.push({ url, originalUrl, quality: item.quality || '', type: server === 'PD' ? 'mp4' : (server === 'MF' || server === 'MF2' ? 'mediafire' : 'external'), server, provider: 'animehub' });
             }
             renderSourceOptions();
             if (data.sourceUnavailable) reportWitcherStatus(data.error || 'تعذر الوصول إلى خدمة السيرفرات السحابية.');
-            else if (!(data.items || []).length) reportWitcherStatus('لم تُعثر روابط PD أو MF أو MF2 لهذه الحلقة.');
+            else if (!(data.items || []).length) reportWitcherStatus('لم تُعثر سيرفرات خارجية مدعومة لهذه الحلقة.');
           })
           .catch(error => {
             if (!alive() || controller.signal.aborted) return;
