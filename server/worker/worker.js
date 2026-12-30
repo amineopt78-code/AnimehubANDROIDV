@@ -588,7 +588,7 @@ export function selectGoFileVideo(children) {
   const seen = new Set();
   const walk = (items, depth = 0) => {
     if (!items || typeof items !== 'object' || depth > 8) return;
-    const values = Array.isArray(items) ? items : Object.values(items);
+    const values = Array.isArray(items) ? items : (items.name || items.link || items.directLink || items.downloadUrl || items.url ? [items] : Object.values(items));
     for (const item of values) {
       if (!item || typeof item !== 'object') continue;
       const name = String(item.name || item.filename || '').trim();
@@ -648,7 +648,7 @@ async function resolveWitcherGoFile(originalUrl, env) {
   if (contentResponse.status === 401) throw streamError('resolve', 502, 'رفض GoFile جلسة الحساب بعد إعادة إنشائها (HTTP 401)');
   if (!contentResponse.ok) throw streamError('resolve', 502, 'تعذر قراءة ملفات GoFile عبر الخادم (HTTP ' + contentResponse.status + ')');
   if (!payload || payload.status !== 'ok') throw streamError('resolve', 502, 'GoFile رفض بيانات الجلسة (' + (payload?.status || 'استجابة غير صالحة') + ')');
-  const selectedFile = selectGoFileVideo(payload?.data?.children);
+  const selectedFile = selectGoFileVideo(payload?.data);
   if (!selectedFile) throw streamError('resolve', 404, 'لم يُعثر على فيديو داخل مجلد GoFile');
   return { resolvedUrl: selectedFile.url, headers: { Referer: 'https://gofile.io/', Origin: 'https://gofile.io', 'User-Agent': 'Mozilla/5.0' } };
 }
