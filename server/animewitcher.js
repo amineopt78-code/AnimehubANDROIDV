@@ -3,7 +3,8 @@ const PROJECT='animewitcher-1c66d';
 const FIRESTORE='https://firestore.googleapis.com/v1/projects/'+PROJECT+'/databases/(default)/documents/';
 const PAGE_HOSTS=new Set(['mediafire.com','www.mediafire.com','m.mediafire.com']);
 const DIRECT_HOST=/^download\d+\.mediafire\.com$/i;
-const SUPPORTED=new Set(['PD','MF','MF2']);
+const SUPPORTED=new Set(['PD','MF','MF2','GOFILE','STREAMWISH','VIDHIDE']);
+const hostType=host=>{const h=String(host||'').toLowerCase().replace(/^www\\./,'');return h==='gofile.io'?'GOFILE':h==='streamwish.fun'?'STREAMWISH':h==='vidhidepro.com'?'VIDHIDE':''};
 const fail=(status,message)=>Object.assign(new Error(message),{status});
 const textField=(fields,key)=>fields?.[key]?.stringValue??'';
 const numberField=(fields,key)=>{const v=fields?.[key];return Number(v?.integerValue??v?.doubleValue??v?.stringValue)};
@@ -34,8 +35,22 @@ export async function resolveMediaFire(input,{fetcher=fetch,timeoutMs=12000,maxH
 }
 export function normalizePixeldrain(value){const u=safeHttps(value);if(!u)throw fail(400,'رابط Pixeldrain غير صالح');if(/(^|\.)pixeldrain\.com$/i.test(u.hostname)){const m=u.pathname.match(/^\/u\/([A-Za-z0-9_-]+)\/?$/);if(m){u.pathname='/api/file/'+m[1];u.search='';u.hash=''}}return u.href}
 export function parseSupportedServers(documents,{legacy=false}={}){
- const out=[];for(const doc of documents||[]){const f=doc?.fields||doc?.mapValue?.fields;if(!f)continue;if(f.visible?.booleanValue===false)continue;const serverType=textField(f,'name').trim().toUpperCase();if(!SUPPORTED.has(serverType))continue;const originalUrl=textField(f,'link').trim();if(!safeHttps(originalUrl))continue;const quality=textField(f,'quality').trim();const sourceOriginalUrl=textField(f,'original_link').trim();out.push({serverType,quality:quality.slice(0,40),originalUrl,sourceOriginalUrl:safeHttps(sourceOriginalUrl)?sourceOriginalUrl:'',resolvedUrl:serverType==='PD'?normalizePixeldrain(originalUrl):''})}
- const seen=new Set();return out.filter(x=>{const k=[x.serverType,x.quality,x.originalUrl].join('|');if(seen.has(k))return false;seen.add(k);return true})
+ const out=[];
+ for(const doc of documents||[]){
+  const f=doc?.fields||doc?.mapValue?.fields;
+  if(!f||f.visible?.booleanValue===false)continue;
+  const sourceName=textField(f,'name').trim().toUpperCase();
+  const originalUrl=textField(f,'link').trim();
+  const u=safeHttps(originalUrl);
+  if(!u)continue;
+  const serverType=['PD','MF','MF2'].includes(sourceName)?sourceName:hostType(u.hostname);
+  if(!SUPPORTED.has(serverType))continue;
+  const quality=textField(f,'quality').trim();
+  const sourceOriginalUrl=textField(f,'original_link').trim();
+  out.push({serverType,quality:quality.slice(0,40),originalUrl,sourceOriginalUrl:safeHttps(sourceOriginalUrl)?sourceOriginalUrl:'',resolvedUrl:serverType==='PD'?normalizePixeldrain(originalUrl):''});
+ }
+ const seen=new Set();
+ return out.filter(x=>{const k=[x.serverType,x.quality,x.originalUrl].join('|');if(seen.has(k))return false;seen.add(k);return true});
 }
 export function createAnimeWitcherSource({apiKey='',fetcher=fetch}={}){
  let algolia=null;const timeout=15000;
@@ -57,6 +72,6 @@ export function createAnimeWitcherSource({apiKey='',fetcher=fetch}={}){
   if(!items.length){const legacy=await firestore(base+'/servers');items=parseSupportedServers(legacy?.documents||[],{legacy:true})}
   return{animePath,sourceEpisodeId,items}
  }
- async function resolve(serverType,originalUrl){if(serverType==='PD')return normalizePixeldrain(originalUrl);if(serverType==='MF'||serverType==='MF2')return resolveMediaFire(originalUrl,{fetcher});throw fail(400,'نوع السيرفر غير مدعوم')}
+ async function resolve(serverType,originalUrl){if(serverType==='PD')return normalizePixeldrain(originalUrl);if(serverType==='MF'||serverType==='MF2')return resolveMediaFire(originalUrl,{fetcher});if(['GOFILE','STREAMWISH','VIDHIDE'].includes(serverType))return originalUrl;throw fail(400,'نوع السيرفر غير مدعوم')}
  return{fetchEpisodeServers,resolve,findAnimePath}
 }
