@@ -3,7 +3,7 @@ name: Build AnimeHub Android APK
 on:
   workflow_dispatch:
   pull_request:
-    branches: [integrate/pd-mf-mf2-sources]
+    branches: [integrate/pd-mf-mf2-sources, feature/native-media3-player]
     paths:
       - "AnimeHub-Android/**"
       - ".github/workflows/android-build.yml"
