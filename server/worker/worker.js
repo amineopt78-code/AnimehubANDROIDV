@@ -730,9 +730,12 @@ export default {
       const publicEpisodeResolve = request.method === 'POST' && version === 'v1' && resource === 'episode-servers' && raw === 'resolve';
       const publicEpisodeStream = version === 'v1' && resource === 'episode-servers' && raw === 'stream' && ['GET','HEAD'].includes(request.method);
       if (!publicEpisodeRead && !publicEpisodeResolve && !publicEpisodeStream && !await authorized(request, env)) throw fail(401, 'غير مصرح');
-      const storage = createStorage(env);
+      // لا تهيّئ مخزن الترجمات في طلبات السيرفرات؛ GoFile وحل روابط الحلقات
+      // يعتمدان على D1 فقط، وأي فشل في R2/إعداد التخزين يجب ألا يعطّل تشغيلها.
+      let storage = null;
+      const getStorage = () => storage || (storage = createStorage(env));
       if (publicEpisodeStream) return await streamEpisodeServer(request, env, url);
-      if (version === 'v1' && resource === 'stats' && request.method === 'GET') return json(await stats(env, storage));
+      if (version === 'v1' && resource === 'stats' && request.method === 'GET') return json(await stats(env, getStorage()));
       if (version === 'v1' && resource === 'episode-servers' && raw === 'resolve') {
         if (request.method !== 'POST') throw fail(405, 'طريقة غير مدعومة');
         const body = await request.json().catch(() => { throw fail(400, 'JSON غير صالح'); });
@@ -821,6 +824,8 @@ export default {
         throw fail(405, 'طريقة غير مدعومة');
       }
       if (version !== 'v1' || resource !== 'subtitles') throw fail(404, 'مسار غير معروف');
+      // التهيئة الكسولة مطلوبة فقط لمسارات ملفات الترجمة.
+      storage = getStorage();
       if (!raw) {
         const anime = Number(url.searchParams.get('anilistId')) || 0;
         const query = anime
