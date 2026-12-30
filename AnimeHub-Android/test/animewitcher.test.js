@@ -22,6 +22,16 @@ test('only PD, MF and MF2 are retained and MF/MF2 remain distinct', () => {
   assert.deepEqual(items.map(x => x.serverType), ['PD', 'MF', 'MF2']);
 });
 
+test('AnimeWitcher classifies GoFile, StreamWish and VidHide by verified host', () => {
+  const items = parseSupportedServers([
+    doc('MG', 'https://gofile.io/d/abc123'),
+    doc('SF', 'https://streamwish.fun/e/episode'),
+    doc('ST', 'https://vidhidepro.com/v/episode'),
+    doc('OTHER', 'https://unrelated.example/video')
+  ]);
+  assert.deepEqual(items.map(x => x.serverType), ['GOFILE', 'STREAMWISH', 'VIDHIDE']);
+});
+
 test('MediaFire resolver follows an allowed redirect and rejects an external redirect', async () => {
   const direct = 'https://download123.mediafire.com/token/video.mp4';
   const ok = await resolveMediaFire('https://www.mediafire.com/file/id/video/file', {
