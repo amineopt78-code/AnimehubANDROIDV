@@ -49,6 +49,17 @@ test('مسار المشاهدة يطابق خادم Anivexa (الخطأ الأس
   assert.deepEqual(episodeList({ meta: {}, episodes: { sub: [item], dub: [] } }), [item]);
 });
 
+test('روابط GoFile وFireStream وصفحات StreamWish تُرسل إلى AZ Player', () => {
+  const r = parseWatch({ streams: [
+    { url: 'https://gofile.io/d/ZeoFWOtn', type: 'embed' },
+    { url: 'https://www.gofile.io/d/ZeoFWOtn', type: 'embed' },
+    { url: 'https://firestream.to/d/LuPI3HeS', type: 'embed' },
+    { url: 'https://firestream.to/e/LuPI3HeS', type: 'embed' },
+    { url: 'https://swhoi.com/e/abc', type: 'embed' }
+  ] }, 'test');
+  assert.deepEqual(r.streams.map(x => x.type), ['external', 'external', 'external', 'external', 'external']);
+});
+
 test('استخراج الترجمة والبث من رد المشاهدة', () => {
   const r = parseWatch({ streams: [
     { url: 'https://a/x.m3u8', type: 'hls', subtitles: [{ url: 'https://a/ar.ass', label: 'Arabic', srclang: 'ar' }, { url: 'https://a/t.vtt', kind: 'thumbnails' }] },
