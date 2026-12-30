@@ -395,7 +395,7 @@ function playEpisode(a, number) {
         } else if (server === 'GOFILE') {
           // GoFile API may be unreachable from some mobile networks. Resolve it
           // server-side through our Worker, then hand Media3 the fresh direct URL.
-          const workerUrl = String(import.meta.env?.VITE_CACHE_WORKER_URL || '').replace(/\\/+$/, '');
+          const workerUrl = String(import.meta.env?.VITE_CACHE_WORKER_URL || '').replace(/\/+$/, '');
           if (!workerUrl) throw new Error('عنوان خادم حل GoFile غير مضبوط');
           const response = await fetch(workerUrl + '/v1/episode-servers/resolve', {
             method: 'POST',
