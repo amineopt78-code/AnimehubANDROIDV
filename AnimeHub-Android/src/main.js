@@ -392,6 +392,28 @@ function playEpisode(a, number) {
           if (!alreadyDirect) nativeUrl = original;
         } else if (server === 'PD') {
           nativeUrl = pixeldrainDirect(original) || original;
+        } else if (server === 'GOFILE') {
+          // GoFile API may be unreachable from some mobile networks. Resolve it
+          // server-side through our Worker, then hand Media3 the fresh direct URL.
+          const workerUrl = String(import.meta.env?.VITE_CACHE_WORKER_URL || '').replace(/\\/+$/, '');
+          if (!workerUrl) throw new Error('عنوان خادم حل GoFile غير مضبوط');
+          const response = await fetch(workerUrl + '/v1/episode-servers/resolve', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              animeId: Number(anilistId),
+              episode: Number(number),
+              serverType: 'GOFILE',
+              quality: currentCandidate.quality || '',
+              originalUrl: original
+            })
+          });
+          const payload = await response.json().catch(() => ({}));
+          if (!response.ok || !payload.resolvedUrl) {
+            throw new Error(payload.error || payload.message || 'تعذر حل رابط GoFile عبر الخادم');
+          }
+          nativeUrl = payload.resolvedUrl;
+          nativePlaybackHeaders = payload.headers || {};
         }
       }
       if (!nativeUrl) throw new Error('لم يتم العثور على رابط صالح للمشغّل الجديد');
@@ -400,9 +422,11 @@ function playEpisode(a, number) {
       // Launch the standalone AH Player. Headers and subtitle data are sent as
       // Android intent extras, not packed into a fragile/oversized deep-link URL.
       if (currentCandidate && isCloudServer(currentCandidate) && typeof nativeMedia3.launchAhPlayer === 'function') {
-        const launchHeaders = Object.keys(currentCandidate?.headers || {}).length
-          ? currentCandidate.headers
-          : (currentCandidate?.referer ? { Referer: currentCandidate.referer } : nativePlaybackHeaders);
+        const launchHeaders = server === 'GOFILE' && Object.keys(nativePlaybackHeaders || {}).length
+          ? nativePlaybackHeaders
+          : Object.keys(currentCandidate?.headers || {}).length
+            ? currentCandidate.headers
+            : (currentCandidate?.referer ? { Referer: currentCandidate.referer } : nativePlaybackHeaders);
         video.pause();
         if (state.hls) { state.hls.destroy(); state.hls = null; }
         video.removeAttribute('src');
