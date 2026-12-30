@@ -206,3 +206,27 @@ html,body,#app,#app *{-webkit-user-select:none!important;user-select:none!import
 /* Hide any legacy Library tab left by older markup; Library remains in the side drawer. */
 .bottom-nav .nav-item[data-tab="saved"], .bottom-nav .nav-item[data-tab="library"]{display:none!important}
 .bottom-nav{grid-template-columns:repeat(2,minmax(0,1fr))}
+
+
+/* AnimeZenKora rebrand and dedicated navigation pages */
+.topbar{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;justify-items:center;padding:0 16px}
+.topbar .brand{grid-column:2;justify-self:center;display:flex;align-items:center;gap:9px;font-size:20px;font-weight:900;white-space:nowrap}
+.brand-logo{width:38px;height:38px;object-fit:contain;border-radius:11px;box-shadow:0 4px 20px #a855f755}
+.menu-toggle{position:static;grid-column:3;transform:none;width:42px;height:42px}
+.top-search{grid-column:1;grid-row:1;width:42px;height:42px;border:1px solid #ffffff20;border-radius:13px;background:#171321;color:#f3e8ff;font-size:29px;line-height:1}
+.drawer-title{font-size:21px}
+.drawer-group-title{padding:18px 13px 4px;color:#9f8bb5;font-size:11px;font-weight:800}
+.drawer-item{direction:rtl;text-align:right;gap:13px}
+.drawer-icon{display:inline-grid;place-items:center;width:25px;color:#c084fc;font-size:20px}
+.drawer-subitem{padding-right:27px;font-size:14px}
+.drawer-item.active{background:linear-gradient(100deg,#8b5cf633,#a855f711);color:#ead7ff}
+#catalog-panel{padding-top:10px}
+#catalog-panel .section-heading{margin-bottom:14px}
+#popular,#top{padding-top:12px}
+#popular h2,#top h2{font-size:20px}
+#hero.hidden,#continue.hidden,#catalog-panel.hidden,#popular.hidden,#top.hidden{display:none!important}
+#search-panel{padding-top:12px}
+#search-panel input{min-height:48px;border-radius:15px}
+.side-drawer{direction:rtl;left:auto;right:0;border-right:0;border-left:1px solid #ffffff18;transform:translateX(105%);box-shadow:-18px 0 50px #0008}
+.side-drawer.open{transform:translateX(0)}
+@media(min-width:600px){.side-drawer{right:calc((100vw - min(900px,100vw))/2)}}
