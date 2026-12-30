@@ -45,14 +45,7 @@ async function loadLibrary() {
     renderGenres();
     renderHome();
     loadRows();
-    const featured = data.find(a => a.poster) || data[0];
-    if (featured?.poster) $('#hero').style.setProperty('--hero-art', `url("${encodeURI(posterOf(featured))}")`);
-    if (featured) {
-      $('#hero-title').textContent = featured.title || 'اكتشف أنميك القادم';
-      $('#hero-desc').textContent = featured.story || 'اكتشف عالم الأنمي.';
-      translateAnimeDescription(featured, $('#hero-desc'));
-      $('#hero-action').onclick = () => openAnime(featured.id);
-    }
+    $('#hero-action').onclick = () => showAppPage('anime');
   } catch (err) {
     if (!state.discover.length) {
       $('#anime-grid').innerHTML = `<div class="error">تعذّر تحميل الأنميات. تحقق من اتصال الإنترنت ثم أعد المحاولة.<small>${escapeHtml(err.message)}</small><button class="secondary-btn" id="retry">إعادة المحاولة</button></div>`;
@@ -101,14 +94,7 @@ async function loadDiscover() {
     state.filtered = [...list];
     renderGenres();
     renderGrid();
-    const featured = list[0] || state.anime.find(a => a.poster) || state.anime[0];
-    if (featured) {
-      $('#hero-title').textContent = featured.title || 'اكتشف أنميك القادم';
-      $('#hero-desc').textContent = featured.story || 'اكتشف عالم الأنمي.';
-      translateAnimeDescription(featured, $('#hero-desc'));
-      if (featured.poster) $('#hero').style.setProperty('--hero-art', `url("${encodeURI(posterOf(featured))}")`);
-      $('#hero-action').onclick = () => openAnime(featured.id);
-    }
+    $('#hero-action').onclick = () => showAppPage('anime');
   } catch (error) {
     if (!state.discover.length) $('#anime-grid').innerHTML = `<div class="error">تعذّر تحميل الأنميات المشهورة من AniList.<small>${escapeHtml(error.message)}</small><button class="secondary-btn" id="retry-discover">إعادة المحاولة</button></div>`;
     $('#retry-discover')?.addEventListener('click', loadDiscover);
@@ -1355,7 +1341,7 @@ $('#modal-close').onclick = () => { if (history.state?.modal) history.back(); el
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') $('#modal-close').click(); });
 $('#search-input').addEventListener('input', e => {
   state.query = e.target.value.trim().toLowerCase();
-  if (state.page !== 'discover' && state.page !== 'saved') showAppPage('discover');
+  if (state.page !== 'discover' && state.page !== 'saved') showAppPage('anime');
   const matches = a => `${a.title||''} ${a.titleJa||''} ${(a.names||[]).join(' ')} ${a.keywords||''} ${a.genres||''}`.toLowerCase().includes(state.query);
   const library = [...state.anime, ...state.discover].filter(matches);
   // الأنميات المكتشفة سابقاً تظهر من السجل المحفوظ دون تكرار.
@@ -1429,32 +1415,29 @@ $('#drawer-backdrop').addEventListener('click', closeDrawer);
 function showAppPage(page) {
   state.page = page;
   cancelRemoteSearch();
-  if (page !== 'discover') $('#search-panel').classList.add('hidden');
-  $('#genres').classList.toggle('hidden', page === 'saved');
+  if (page !== 'anime') $('#search-panel').classList.add('hidden');
   $('#schedule-panel').classList.add('hidden');
-  $('#popular').classList.add('hidden');
-  $('#top').classList.add('hidden');
-  $('#catalog-panel').classList.add('hidden');
   $('#hero').classList.toggle('hidden', page !== 'home');
   $('#continue').classList.toggle('hidden', page !== 'home' || !recentlyWatched().length);
-  if (page === 'home') {
-    $('#home-rows').classList.add('hidden');
-  } else if (page === 'popular') {
-    $('#popular').classList.remove('hidden');
-    $('#home-rows').classList.remove('hidden');
-  } else if (page === 'top') {
-    $('#top').classList.remove('hidden');
-    $('#home-rows').classList.remove('hidden');
-  } else if (page === 'schedule') {
-    showSchedule();
-  } else {
-    $('#catalog-panel').classList.remove('hidden');
-    $('#home-rows').classList.add('hidden');
-    $('#catalog-title').textContent = page === 'saved' ? 'مكتبتي' : 'اكتشف الأنمي';
-    $('#genres').classList.toggle('hidden', page === 'saved');
-    const all = [...state.anime, ...state.discover, ...[...state.external.values()].filter(a => !state.anime.some(x => x.id === a.id) && !state.discover.some(y => y.id === a.id))];
-    state.filtered = page === 'saved' ? all.filter(a => state.saved.has(a.id)) : [...state.discover];
+  $('#home-rows').classList.toggle('hidden', page !== 'anime');
+  $('#popular').classList.toggle('hidden', page !== 'anime');
+  $('#top').classList.toggle('hidden', page !== 'anime');
+  $('#catalog-panel').classList.toggle('hidden', page !== 'anime' && page !== 'saved');
+  if (page === 'anime') {
+    $('#catalog-title').textContent = 'اكتشف الأنمي';
+    $('#genres').classList.remove('hidden');
+    state.filtered = [...state.discover];
     renderGrid();
+  } else if (page === 'saved') {
+    $('#catalog-title').textContent = 'مكتبتي';
+    $('#genres').classList.add('hidden');
+    const all = [...state.anime, ...state.discover, ...[...state.external.values()].filter(a => !state.anime.some(x => x.id === a.id) && !state.discover.some(y => y.id === a.id))];
+    state.filtered = all.filter(a => state.saved.has(a.id));
+    renderGrid();
+  } else if (page === 'schedule') {
+    $('#catalog-panel').classList.add('hidden');
+    $('#home-rows').classList.add('hidden');
+    showSchedule();
   }
   document.querySelectorAll('.drawer-item').forEach(item => item.classList.toggle('active', item.dataset.page === page));
   window.scrollTo({top:0,behavior:'smooth'});
@@ -1465,7 +1448,7 @@ document.querySelectorAll('.drawer-item').forEach(button => button.addEventListe
 }));
 $('#search-toggle').addEventListener('click', () => {
   closeDrawer();
-  showAppPage('discover');
+  showAppPage('anime');
   $('#search-panel').classList.remove('hidden');
   $('#search-input').focus();
 });
