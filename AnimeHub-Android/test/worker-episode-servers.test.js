@@ -79,7 +79,7 @@ test('Witcher short labels SF and ST are recognized even when their URLs use alt
   assert.deepEqual(data.items.map(x => x.serverType), ['STREAMWISH', 'VIDHIDE', 'GOFILE']);
 }));
 
-test('an empty result is not cached, including an old empty marker', () => withSource({ servers: ['ST'] }, async state => {
+test('an empty result is not cached, including an old empty marker', () => withSource({ servers: ['OTHER'] }, async state => {
   const env = d1();
   env.sql.prepare('INSERT INTO episode_server_fetches VALUES (5, 1, ?, ?, ?)').run('', '', new Date().toISOString());
   assert.equal((await get(env)).code, 'NAME_MISMATCH');
