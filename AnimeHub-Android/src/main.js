@@ -1,6 +1,7 @@
 import './style.css';
 import Hls from 'hls.js';
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
+import { AppLauncher } from '@capacitor/app-launcher';
 import { createNativeLoader } from './native-hls.js';
 import { discoverSources, isArabicTrack, listEpisodes, seedEpisodeLists } from './anivexa.js';
 import { allRecords, saveRecord, isFresh, serverRecord, publishRecord } from './records.js';
@@ -286,8 +287,16 @@ function playEpisode(a, number) {
         title: `${a.title || 'Anime'} - الحلقة ${number}`,
         headersJson: JSON.stringify(headers)
       });
-      // AH/AZ Player exposes this verified Android VIEW scheme in its manifest.
-      window.location.href = `ahplayer://play?${query.toString()}`;
+      // Use Android's native launcher from Capacitor WebView; custom schemes
+      // assigned to window.location are not dispatched consistently by embedded WebViews.
+      const playerUrl = `ahplayer://play?${query.toString()}`;
+      if (Capacitor.isNativePlatform()) {
+        AppLauncher.openUrl({ url: playerUrl }).then(({ completed }) => {
+          if (!completed) toast('تعذر فتح AZ Player. تأكد من تثبيته.');
+        }).catch(() => toast('تعذر فتح AZ Player. تأكد من تثبيته.'));
+      } else {
+        window.location.href = playerUrl;
+      }
       return;
     }
     playSource(candidate.url, resumeAt, candidate.referer);
