@@ -507,7 +507,7 @@ async function fetchAllowed(serverType, startUrl, method, headers) {
 }
 
 const GOFILE_WEBSITE_TOKEN = '4fd6sg89d7s6';
-let gofileAccountFlight = null;
+
 
 async function getGoFileSession(env, forceRefresh = false) {
   if (!forceRefresh) {
