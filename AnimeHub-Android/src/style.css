@@ -241,3 +241,14 @@ html,body,#app,#app *{-webkit-user-select:none!important;user-select:none!import
 .hero-content{padding:24px;text-align:center}
 .hero .primary-btn{min-width:190px}
 #hero-title,#hero-desc{display:none!important}
+
+/* Home layout: continue watching first, then always-visible Explore section. */
+#hero{display:none!important}
+#continue{display:block!important;margin-top:18px}
+#continue.hidden{display:none!important}
+.continue-empty{width:100%;padding:18px 16px;border:1px dashed #8b5cf655;border-radius:15px;background:linear-gradient(120deg,#1b1228,#100d18);color:#bba9ca;text-align:center;font-size:14px}
+#catalog-panel{display:block}
+#catalog-panel.hidden{display:none!important}
+#catalog-panel .section-heading h2{font-size:23px;font-weight:900}
+#home-rows{display:block}
+#home-rows.hidden{display:none!important}
