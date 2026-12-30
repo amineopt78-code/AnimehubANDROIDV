@@ -507,59 +507,51 @@ async function fetchAllowed(serverType, startUrl, method, headers) {
 }
 
 const GOFILE_WEBSITE_TOKEN = '4fd6sg89d7s6';
+let gofileAccountFlight = null;
+
+async function getGoFileSession(env, forceRefresh = false) {
+  if (!forceRefresh) {
+    const saved = await env.DB.prepare('SELECT token, expires_at FROM gofile_sessions WHERE id = 1').first();
+    if (saved?.token && Date.parse(saved.expires_at) > Date.now() + 30000) return saved.token;
+  }
+  if (!gofileAccountFlight) {
+    gofileAccountFlight = (async () => {
+      const response = await fetch('https://api.gofile.io/accounts', {
+        method: 'POST',
+        headers: { 'X-Website-Token': GOFILE_WEBSITE_TOKEN, 'Accept': 'application/json' }
+      });
+      if (response.status === 429) {
+        const retryAfter = response.headers.get('Retry-After');
+        throw streamError('resolve', 429, 'GoFile فرض حدّاً مؤقتاً للطلبات' + (retryAfter ? '، أعد المحاولة بعد ' + retryAfter + ' ثانية' : '، انتظر قبل إعادة المحاولة'));
+      }
+      if (!response.ok) throw streamError('resolve', 502, 'تعذر إنشاء جلسة GoFile عبر الخادم (HTTP ' + response.status + ')');
+      const payload = await response.json();
+      const token = String(payload?.data?.token || '');
+      if (!token) throw streamError('resolve', 502, 'لم يُرجع GoFile رمز جلسة صالحاً');
+      const now = new Date();
+      const expires = new Date(now.getTime() + 25 * 60 * 1000).toISOString();
+      await env.DB.prepare('INSERT INTO gofile_sessions (id, token, expires_at, updated_at) VALUES (1, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET token=excluded.token, expires_at=excluded.expires_at, updated_at=excluded.updated_at').bind(token, expires, now.toISOString()).run();
+      return token;
+    })().finally(() => { gofileAccountFlight = null; });
+  }
+  return await gofileAccountFlight;
+}
 
 async function resolveWitcherGoFile(originalUrl, env) {
   const page = safeWitcherHttps(originalUrl);
-  if (!page || page.hostname.toLowerCase() !== 'gofile.io' || !/^\/d\/[A-Za-z0-9_-]+\/?$/.test(page.pathname)) {
+  if (!page || page.hostname.toLowerCase() !== 'gofile.io' || !/^\\/d\\/[A-Za-z0-9_-]+\\/?$/.test(page.pathname)) {
     throw streamError('resolve', 400, 'رابط GoFile غير صالح');
   }
-  const contentId = page.pathname.replace(/\/$/, '').split('/').pop();
-  const cache = caches.default;
-  const cacheKey = new Request('https://animehub-gofile-cache.invalid/v1/' + encodeURIComponent(contentId));
-  const cached = await cache.match(cacheKey);
-  if (cached) {
-    const value = await cached.json();
-    if (value?.resolvedUrl && value?.headers?.Cookie) return { ...value, cached: true };
-  }
-
-  const accountKey = new Request('https://animehub-gofile-cache.invalid/v1/account-session');
-  const getToken = async () => {
-    const saved = await cache.match(accountKey);
-    const savedToken = saved ? String((await saved.json().catch(() => ({})))?.token || '') : '';
-    if (savedToken) return savedToken;
-    if (!gofileAccountFlight) {
-      gofileAccountFlight = (async () => {
-        const accountResponse = await fetch('https://api.gofile.io/accounts', {
-          method: 'POST',
-          headers: { 'X-Website-Token': GOFILE_WEBSITE_TOKEN, 'Accept': 'application/json' }
-        });
-        if (accountResponse.status === 429) {
-          const retryAfter = accountResponse.headers.get('Retry-After');
-          throw streamError('resolve', 429, 'GoFile فرض حدّاً مؤقتاً للطلبات' + (retryAfter ? '، أعد المحاولة بعد ' + retryAfter + ' ثانية' : '، انتظر قبل إعادة المحاولة'));
-        }
-        if (!accountResponse.ok) throw streamError('resolve', 502, 'تعذر إنشاء جلسة GoFile عبر الخادم (HTTP ' + accountResponse.status + ')');
-        const accountJson = await accountResponse.json();
-        const token = String(accountJson?.data?.token || '');
-        if (!token) throw streamError('resolve', 502, 'لم يُرجع GoFile رمز جلسة صالحاً');
-        await cache.put(accountKey, new Response(JSON.stringify({ token }), {
-          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=1800' }
-        }));
-        return token;
-      })().finally(() => { gofileAccountFlight = null; });
-    }
-    return await gofileAccountFlight;
-  };
-
-  let token = await getToken();
+  const contentId = page.pathname.replace(/\\/$/, '').split('/').pop();
+  let token = await getGoFileSession(env);
   let contentResponse;
   for (let attempt = 0; attempt < 2; attempt++) {
     contentResponse = await fetch('https://api.gofile.io/contents/' + encodeURIComponent(contentId) + '?wt=' + GOFILE_WEBSITE_TOKEN, {
       headers: { 'Authorization': 'Bearer ' + token, 'X-Website-Token': GOFILE_WEBSITE_TOKEN, 'Accept': 'application/json' }
     });
     if (contentResponse.status !== 401 || attempt === 1) break;
-    // The cached session was rejected: invalidate it and obtain one fresh session.
-    await cache.delete(accountKey);
-    token = await getToken();
+    await env.DB.prepare('DELETE FROM gofile_sessions WHERE id = 1 AND token = ?').bind(token).run();
+    token = await getGoFileSession(env, true);
   }
   if (contentResponse.status === 429) {
     const retryAfter = contentResponse.headers.get('Retry-After');
@@ -573,12 +565,9 @@ async function resolveWitcherGoFile(originalUrl, env) {
     if (!children || typeof children !== 'object' || depth > 3) return;
     for (const item of Object.values(children)) {
       if (!item || typeof item !== 'object') continue;
-      const name = String(item.name || '');
-      const link = String(item.link || '');
+      const name = String(item.name || ''), link = String(item.link || '');
       const target = safeWitcherHttps(link);
-      if (target && /\.(mp4|mkv|webm|m4v|mov|avi)$/i.test(name) && (target.hostname.toLowerCase() === 'gofile.io' || target.hostname.toLowerCase().endsWith('.gofile.io'))) {
-        files.push({ name, url: target.href });
-      }
+      if (target && /\\.(mp4|mkv|webm|m4v|mov|avi)$/i.test(name) && target.hostname.toLowerCase().endsWith('.gofile.io')) files.push({ name, url: target.href });
       walk(item.children, depth + 1);
     }
   };
@@ -586,9 +575,7 @@ async function resolveWitcherGoFile(originalUrl, env) {
   if (!files.length) throw streamError('resolve', 404, 'لم يُعثر على فيديو داخل مجلد GoFile');
   const qualityRank = name => Number((String(name).match(/(2160|1440|1080|720|480|360)p?/i) || [])[1] || 0);
   files.sort((a, b) => qualityRank(a.name) - qualityRank(b.name));
-  const result = { resolvedUrl: files[files.length - 1].url, headers: { Cookie: 'accountToken=' + token, Referer: 'https://gofile.io/', 'User-Agent': 'Mozilla/5.0' } };
-  await cache.put(cacheKey, new Response(JSON.stringify(result), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=180' } }));
-  return result;
+  return { resolvedUrl: files[files.length - 1].url, headers: { Cookie: 'accountToken=' + token, Referer: 'https://gofile.io/', 'User-Agent': 'Mozilla/5.0' } };
 }
 
 async function streamEpisodeServer(request, env, url) {
@@ -716,7 +703,12 @@ export default {
         if (!Number.isInteger(animeId) || animeId <= 0 || animeId > 100000000 || !Number.isFinite(episode) || episode < 0 || episode > 5000 || !['MF','MF2','PD','GOFILE','STREAMWISH','VIDHIDE'].includes(serverType) || !safeWitcherHttps(originalUrl)) throw fail(400, 'بيانات رابط السيرفر غير صالحة');
         const row = await env.DB.prepare('SELECT original_url, resolved_url, resolved_at FROM episode_servers WHERE anime_id = ? AND episode_number = ? AND server_type = ? AND quality = ? AND original_url = ?').bind(animeId, episode, serverType, quality, originalUrl).first();
         if (!row) throw fail(404, 'رابط السيرفر غير موجود في كاش الحلقة');
-        if (serverType !== 'GOFILE' && row.resolved_url && row.resolved_at && Date.now() - Date.parse(row.resolved_at) < 600000) return json({ resolvedUrl: row.resolved_url, resolvedAt: row.resolved_at, cached: true });
+        const cacheAge = serverType === 'GOFILE' ? 180000 : 600000;
+        if (row.resolved_url && row.resolved_at && Date.now() - Date.parse(row.resolved_at) < cacheAge) {
+          if (serverType !== 'GOFILE') return json({ resolvedUrl: row.resolved_url, resolvedAt: row.resolved_at, cached: true });
+          const session = await env.DB.prepare('SELECT token, expires_at FROM gofile_sessions WHERE id = 1').first();
+          if (session?.token && Date.parse(session.expires_at) > Date.now()) return json({ resolvedUrl: row.resolved_url, resolvedAt: row.resolved_at, cached: true, headers: { Cookie: 'accountToken=' + session.token, Referer: 'https://gofile.io/', 'User-Agent': 'Mozilla/5.0' } });
+        }
         const gofile = serverType === 'GOFILE' ? await resolveWitcherGoFile(originalUrl, env) : null;
         const resolvedUrl = serverType === 'PD' ? normalizeWitcherPixeldrain(originalUrl) : (serverType === 'MF' || serverType === 'MF2') ? await resolveWitcherMediaFire(originalUrl) : gofile ? gofile.resolvedUrl : originalUrl;
         const stamp = new Date().toISOString();
