@@ -21,7 +21,10 @@ function d1() {
   return { sql, DB: { prepare: query => statement(query), batch: async list => list.map(s => s.exec()) } };
 }
 
-const server = name => ({ mapValue: { fields: { name: { stringValue: name }, quality: { stringValue: '1080p' }, link: { stringValue: 'https://example.com/' + name } } } });
+const server = entry => {
+  const [name, link] = Array.isArray(entry) ? entry : [entry, 'https://example.com/' + entry];
+  return { mapValue: { fields: { name: { stringValue: name }, quality: { stringValue: '1080p' }, link: { stringValue: link } } } };
+};
 
 async function withSource({ algolia = 200, servers = ['PD', 'MF', 'MF2'] }, run) {
   const real = globalThis.fetch, logs = [console.log, console.error];
@@ -46,6 +49,23 @@ test('servers are stored in D1 and the second read does not call the source', ()
   const calls = state.calls;
   assert.equal((await get(env)).cached, true);
   assert.equal(state.calls, calls);
+}));
+
+test('GoFile, StreamWish and VidHide are recognized by their verified page host', () => withSource({
+  servers: [
+    ['MG', 'https://gofile.io/d/abc123'],
+    ['SF', 'https://streamwish.fun/e/episode'],
+    ['ST', 'https://vidhidepro.com/v/episode'],
+    ['OTHER', 'https://unrelated.example/video']
+  ]
+}, async () => {
+  const data = await get(d1());
+  assert.deepEqual(data.items.map(x => x.serverType), ['GOFILE', 'STREAMWISH', 'VIDHIDE']);
+  assert.deepEqual(data.items.map(x => x.originalUrl), [
+    'https://gofile.io/d/abc123',
+    'https://streamwish.fun/e/episode',
+    'https://vidhidepro.com/v/episode'
+  ]);
 }));
 
 test('an empty result is not cached, including an old empty marker', () => withSource({ servers: ['ST'] }, async state => {
