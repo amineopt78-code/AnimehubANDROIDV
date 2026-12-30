@@ -599,7 +599,7 @@ function playEpisode(a, number) {
     ...streams.map(x => ({ key: x.server ? `animehub:${x.server}:${x.quality || ''}` : x.provider, url: x.url, originalUrl: x.originalUrl || x.url, quality: x.quality || '', referer: x.referer || DEFAULT_REFERERS[x.provider] || '', provider: x.provider, server: x.server, type: x.type, headers: x.headers }))
   ];
 
-  // مع توفر Media3 لا يُختار PD/MF/MF2 تلقائياً: اختياره من القائمة هو ما يفتح المشغّل.
+  // لا تُشغّل السيرفرات الخارجية تلقائياً؛ اختيارها من مجموعتها هو ما يفتح AZ Player.
   const autoCandidates = () => nativeMedia3 ? candidates().filter(c => !isCloudServer(c)) : candidates();
   const cloudChosen = () => Boolean(nativeMedia3 && currentCandidate && isCloudServer(currentCandidate));
 
@@ -641,7 +641,7 @@ function playEpisode(a, number) {
     } finally { clearTimeout(timer); }
   }
 
-  // سيرفرات PD/MF/MF2 القادمة من الكاش السحابي فقط (provider = animehub). بقية مصادر Anivexa لا تمر من هنا.
+  // السيرفرات الخارجية المدعومة القادمة من الكاش السحابي فقط (provider = animehub). بقية مصادر Anivexa لا تمر من هنا.
   const CLOUD_SERVER_TYPES = ['PD', 'MF', 'MF2', 'GOFILE', 'STREAMWISH', 'VIDHIDE'];
   const CLOUD_SERVER_LABELS = { PD: 'PD', MF: 'MF', MF2: 'MF2', GOFILE: 'GoFile', STREAMWISH: 'StreamWish', VIDHIDE: 'VidHide' };
   const isCloudServer = candidate => candidate.provider === 'animehub' && CLOUD_SERVER_TYPES.includes(String(candidate.server || '').toUpperCase());
@@ -765,7 +765,7 @@ function playEpisode(a, number) {
     currentMode = mode;
     const serverType = String(candidate.server || '').toUpperCase();
     if (isCloudServer(candidate)) {
-      // Cloud PD/MF/MF2 playback is handed off to the standalone AH Player.
+      // Supported cloud servers are handed off to the standalone AZ Player.
       // Keep the existing in-app resolver path only as a compatibility fallback.
       if (nativeMedia3 && typeof nativeMedia3.launchAhPlayer === 'function') {
         await openNative(resumeAt);
