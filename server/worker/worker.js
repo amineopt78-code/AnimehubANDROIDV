@@ -545,6 +545,30 @@ async function getGoFileSession(env, forceRefresh = false) {
   return await gofileAccountFlight;
 }
 
+export function selectGoFileVideo(children) {
+  const files = [];
+  const allowedHost = /(^|\.)gofile\.io$/i;
+  const videoName = /\.(mp4|mkv|webm|m4v|mov|avi)$/i;
+  const walk = (items, depth = 0) => {
+    if (!items || typeof items !== 'object' || depth > 3) return;
+    for (const item of Object.values(items)) {
+      if (!item || typeof item !== 'object') continue;
+      const name = String(item.name || '').trim();
+      const target = safeWitcherHttps(item.link);
+      const filename = name.split(/[?#]/, 1)[0];
+      if (target && videoName.test(filename) && allowedHost.test(target.hostname)) {
+        files.push({ name, url: target.href });
+      }
+      walk(item.children, depth + 1);
+    }
+  };
+  walk(children);
+  if (!files.length) return null;
+  const qualityRank = name => Number((String(name).match(/(2160|1440|1080|720|480|360)p?/i) || [])[1] || 0);
+  files.sort((a, b) => qualityRank(a.name) - qualityRank(b.name));
+  return files[files.length - 1];
+}
+
 async function resolveWitcherGoFile(originalUrl, env) {
   const page = safeWitcherHttps(originalUrl);
   if (!page || page.hostname.toLowerCase() !== 'gofile.io' || !/^\/d\/[A-Za-z0-9_-]+\/?$/.test(page.pathname)) {
@@ -568,22 +592,9 @@ async function resolveWitcherGoFile(originalUrl, env) {
   if (contentResponse.status === 401) throw streamError('resolve', 502, 'رفض GoFile جلسة الحساب بعد إعادة إنشائها (HTTP 401)');
   if (!contentResponse.ok) throw streamError('resolve', 502, 'تعذر قراءة ملفات GoFile عبر الخادم (HTTP ' + contentResponse.status + ')');
   const payload = await contentResponse.json();
-  const files = [];
-  const walk = (children, depth = 0) => {
-    if (!children || typeof children !== 'object' || depth > 3) return;
-    for (const item of Object.values(children)) {
-      if (!item || typeof item !== 'object') continue;
-      const name = String(item.name || ''), link = String(item.link || '');
-      const target = safeWitcherHttps(link);
-      if (target && /\\.(mp4|mkv|webm|m4v|mov|avi)$/i.test(name) && target.hostname.toLowerCase().endsWith('.gofile.io')) files.push({ name, url: target.href });
-      walk(item.children, depth + 1);
-    }
-  };
-  walk(payload?.data?.children);
-  if (!files.length) throw streamError('resolve', 404, 'لم يُعثر على فيديو داخل مجلد GoFile');
-  const qualityRank = name => Number((String(name).match(/(2160|1440|1080|720|480|360)p?/i) || [])[1] || 0);
-  files.sort((a, b) => qualityRank(a.name) - qualityRank(b.name));
-  return { resolvedUrl: files[files.length - 1].url, headers: { Cookie: 'accountToken=' + token, Referer: 'https://gofile.io/', 'User-Agent': 'Mozilla/5.0' } };
+  const selectedFile = selectGoFileVideo(payload?.data?.children);
+  if (!selectedFile) throw streamError('resolve', 404, 'لم يُعثر على فيديو داخل مجلد GoFile');
+  return { resolvedUrl: selectedFile.url, headers: { Cookie: 'accountToken=' + token, Referer: 'https://gofile.io/', 'User-Agent': 'Mozilla/5.0' } };
 }
 
 async function streamEpisodeServer(request, env, url) {
@@ -745,7 +756,8 @@ export default {
           // An empty marker (written by earlier versions) is never treated as fresh.
           // Keep the cache window short so newly added/changed external providers
           // appear quickly instead of being hidden behind a five-minute snapshot.
-          if (rows.length && marker?.checked_at && Date.now() - Date.parse(marker.checked_at) < 30000) return json(cachedBody());
+          const forceRefresh = url.searchParams.get('refresh') === '1';
+          if (!forceRefresh && rows.length && marker?.checked_at && Date.now() - Date.parse(marker.checked_at) < 30000) return json(cachedBody());
           let found;
           try {
             let suppliedTitles = [];
