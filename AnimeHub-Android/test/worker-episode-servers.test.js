@@ -22,8 +22,8 @@ function d1() {
 }
 
 const server = entry => {
-  const [name, link] = Array.isArray(entry) ? entry : [entry, 'https://example.com/' + entry];
-  return { mapValue: { fields: { name: { stringValue: name }, quality: { stringValue: '1080p' }, link: { stringValue: link } } } };
+  const [name, link, quality = '1080p', extra = {}] = Array.isArray(entry) ? entry : [entry, 'https://example.com/' + entry];
+  return { mapValue: { fields: { name: { stringValue: name }, quality: { stringValue: quality }, link: { stringValue: link }, ...Object.fromEntries(Object.entries(extra).map(([key, value]) => [key, { stringValue: value }])) } } };
 };
 
 async function withSource({ algolia = 200, servers = ['PD', 'MF', 'MF2'] }, run) {
