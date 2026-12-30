@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.animehub.mobile',
-  appName: 'AnimeHub',
+  appName: 'AnimeZenKora',
   webDir: 'dist',
   bundledWebRuntime: false,
   server: {
