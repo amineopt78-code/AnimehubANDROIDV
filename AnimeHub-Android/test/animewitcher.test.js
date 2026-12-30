@@ -32,6 +32,19 @@ test('AnimeWitcher classifies GoFile, StreamWish and VidHide by verified host', 
   assert.deepEqual(items.map(x => x.serverType), ['GOFILE', 'STREAMWISH', 'VIDHIDE']);
 });
 
+
+test('new providers are detected from original_link or direct_link when link is only a wrapper', () => {
+  const fields = doc('MG', 'https://redirect.example/watch').mapValue.fields;
+  fields.original_link = { stringValue: 'https://gofile.io/d/real-file' };
+  const second = doc('SF', 'https://redirect.example/stream').mapValue.fields;
+  second.direct_link = { stringValue: 'https://streamwish.to/e/real-episode' };
+  const items = parseSupportedServers([{ mapValue: { fields } }, { mapValue: { fields: second } }]);
+  assert.deepEqual(items.map(x => [x.serverType, x.originalUrl]), [
+    ['GOFILE', 'https://gofile.io/d/real-file'],
+    ['STREAMWISH', 'https://streamwish.to/e/real-episode']
+  ]);
+});
+
 test('AnimeWitcher detects StreamWish and VidHide from host even with unknown source labels', () => {
   const items = parseSupportedServers([
     doc('UNKNOWN', 'https://www.streamwish.fun/e/episode'),
