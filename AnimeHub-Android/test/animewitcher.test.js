@@ -32,7 +32,7 @@ test('AnimeWitcher classifies GoFile, StreamWish and VidHide by verified host', 
   assert.deepEqual(items.map(x => x.serverType), ['GOFILE', 'STREAMWISH', 'VIDHIDE']);
 });
 
-test('MediaFire resolver follows an allowed redirect and rejects an external redirect', async () => {
+test('AnimeWitcher detects StreamWish and VidHide from host even with unknown source labels', () => {\n  const items = parseSupportedServers([\n    doc('UNKNOWN', 'https://www.streamwish.fun/e/episode'),\n    doc('UNKNOWN', 'https://vidhide.net/v/episode')\n  ]);\n  assert.deepEqual(items.map(x => x.serverType), ['STREAMWISH', 'VIDHIDE']);\n});\n\ntest('MG is accepted as a GoFile alias even when its URL is a redirect wrapper', () => {\n  const items = parseSupportedServers([doc('MG', 'https://redirect.example/gofile/abc123')]);\n  assert.deepEqual(items.map(x => x.serverType), ['GOFILE']);\n});\n\ntest('MediaFire resolver follows an allowed redirect and rejects an external redirect', async () => {
   const direct = 'https://download123.mediafire.com/token/video.mp4';
   const ok = await resolveMediaFire('https://www.mediafire.com/file/id/video/file', {
     fetcher: async () => new Response(null, { status: 302, headers: { location: direct } })
