@@ -11,12 +11,12 @@ test('Pixeldrain /u links become API file URLs without rewriting other HTTPS lin
   assert.equal(normalizePixeldrain('https://pixeldrain.com/api/file/AbC_123'), 'https://pixeldrain.com/api/file/AbC_123');
 });
 
-test('only PD, MF and MF2 are retained and MF/MF2 remain distinct', () => {
+test('PD, MF and MF2 remain distinct while unsupported labels are ignored', () => {
   const items = parseSupportedServers([
     doc('PD', 'https://pixeldrain.com/u/one'),
     doc('MF', 'https://www.mediafire.com/file/a/video.mp4'),
     doc('MF2', 'https://www.mediafire.com/file/b/video.mp4'),
-    doc('ST', 'https://example.org/video.mp4'),
+    doc('OTHER', 'https://example.org/video.mp4'),
     { mapValue: { fields: { ...doc('MF','https://www.mediafire.com/file/c/x.mp4').mapValue.fields, visible: { booleanValue: false } } } }
   ]);
   assert.deepEqual(items.map(x => x.serverType), ['PD', 'MF', 'MF2']);
