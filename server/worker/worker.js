@@ -650,7 +650,7 @@ async function resolveWitcherGoFile(originalUrl, env) {
   if (!payload || payload.status !== 'ok') throw streamError('resolve', 502, 'GoFile رفض بيانات الجلسة (' + (payload?.status || 'استجابة غير صالحة') + ')');
   const selectedFile = selectGoFileVideo(payload?.data?.children);
   if (!selectedFile) throw streamError('resolve', 404, 'لم يُعثر على فيديو داخل مجلد GoFile');
-  return { resolvedUrl: selectedFile.url, headers: { Cookie: 'accountToken=' + token, Referer: 'https://gofile.io/', 'User-Agent': 'Mozilla/5.0' } };
+  return { resolvedUrl: selectedFile.url, headers: { Referer: 'https://gofile.io/', Origin: 'https://gofile.io', 'User-Agent': 'Mozilla/5.0' } };
 }
 
 async function streamEpisodeServer(request, env, url) {
@@ -785,7 +785,7 @@ export default {
         if (row.resolved_url && row.resolved_at && Date.now() - Date.parse(row.resolved_at) < cacheAge) {
           if (serverType !== 'GOFILE') return json({ resolvedUrl: row.resolved_url, resolvedAt: row.resolved_at, cached: true });
           const session = await env.DB.prepare('SELECT token, expires_at FROM gofile_sessions WHERE id = 1').first();
-          if (session?.token && Date.parse(session.expires_at) > Date.now()) return json({ resolvedUrl: row.resolved_url, resolvedAt: row.resolved_at, cached: true, headers: { Cookie: 'accountToken=' + session.token, Referer: 'https://gofile.io/', 'User-Agent': 'Mozilla/5.0' } });
+          if (session?.token && Date.parse(session.expires_at) > Date.now()) return json({ resolvedUrl: row.resolved_url, resolvedAt: row.resolved_at, cached: true, headers: { Referer: 'https://gofile.io/', Origin: 'https://gofile.io', 'User-Agent': 'Mozilla/5.0' } });
         }
         const gofile = serverType === 'GOFILE' ? await resolveWitcherGoFile(originalUrl, env) : null;
         const resolvedUrl = serverType === 'PD' ? normalizeWitcherPixeldrain(originalUrl) : (serverType === 'MF' || serverType === 'MF2') ? await resolveWitcherMediaFire(originalUrl) : gofile ? gofile.resolvedUrl : originalUrl;
