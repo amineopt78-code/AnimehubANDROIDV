@@ -583,8 +583,8 @@ async function getGoFileSession(env, forceRefresh = false) {
 
 export function selectGoFileVideo(children) {
   const files = [];
-  const allowedHost = /(^|\\.)gofile\\.io$/i;
-  const videoName = /\\.(mp4|mkv|webm|m4v|mov|avi|ts|m3u8)$/i;
+  const allowedHost = /(^|\.)gofile\.io$/i;
+  const videoName = /\.(mp4|mkv|webm|m4v|mov|avi|ts|m3u8)$/i;
   const seen = new Set();
   const walk = (items, depth = 0) => {
     if (!items || typeof items !== 'object' || depth > 8) return;
