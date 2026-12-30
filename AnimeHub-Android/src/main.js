@@ -1466,5 +1466,6 @@ document.addEventListener('touchend', event => {
 }, {passive:true});
 watchFullscreen();
 state.page = 'home';
+showAppPage('home');
 loadLibrary();
 
