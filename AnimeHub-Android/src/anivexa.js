@@ -69,10 +69,13 @@ export function parseWatch(data, provider) {
     const type = String(stream?.type || (url.includes('.m3u8') ? 'hls' : url.includes('.mp4') ? 'mp4' : '')).toLowerCase();
     const host = (() => { try { return new URL(url).hostname.toLowerCase(); } catch { return ''; } })();
     const path = (() => { try { return new URL(url).pathname; } catch { return ''; } })();
+    const goFileHost = host === 'gofile.io' || host === 'www.gofile.io';
+    const fireStreamHost = host === 'firestream.to' || host.endsWith('.firestream.to');
     const externalPlayerPage =
-      (host === 'gofile.io' && /^\/d\/[A-Za-z0-9_-]+\/?$/.test(path)) ||
+      (goFileHost && /^\/d\/[A-Za-z0-9_-]+\/?$/.test(path)) ||
+      (fireStreamHost && /^\/(?:d|e)\/[A-Za-z0-9_-]+\/?$/.test(path)) ||
       /(^|\.)(streamwish\.(fun|to|com|net|site|top|live|xyz|one)|swhoi\.com|swdyu\.com|vidhide(pro)?\.(com|net|site|to|me|org|tv)|vidhidehub\.com)$/.test(host);
-    // GoFile/StreamWish/VidHide pages are not media files: hand them to AZ Player.
+    // GoFile/StreamWish/VidHide/FireStream pages are not media files: hand them to AZ Player.
     // Keep the other providers on the existing in-app HLS/MP4 path.
     if (!url || (!externalPlayerPage && (!['hls', 'mp4', 'm3u8'].includes(type) || stream.playlist_key))) continue;
     streams.push({ url, type: externalPlayerPage ? 'external' : type === 'mp4' ? 'mp4' : 'hls', server: String(stream.server || provider), referer: String(stream.referer || stream.headers?.Referer || data.headers?.Referer || ''), provider });
