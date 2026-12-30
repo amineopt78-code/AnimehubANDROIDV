@@ -670,7 +670,8 @@ export default {
         const row = await env.DB.prepare('SELECT original_url, resolved_url, resolved_at FROM episode_servers WHERE anime_id = ? AND episode_number = ? AND server_type = ? AND quality = ? AND original_url = ?').bind(animeId, episode, serverType, quality, originalUrl).first();
         if (!row) throw fail(404, 'رابط السيرفر غير موجود في كاش الحلقة');
         if (serverType !== 'GOFILE' && row.resolved_url && row.resolved_at && Date.now() - Date.parse(row.resolved_at) < 600000) return json({ resolvedUrl: row.resolved_url, resolvedAt: row.resolved_at, cached: true });
-        const gofile = serverType === 'GOFILE' ? await resolveWitcherGoFile(originalUrl) : null;\n        const resolvedUrl = serverType === 'PD' ? normalizeWitcherPixeldrain(originalUrl) : (serverType === 'MF' || serverType === 'MF2') ? await resolveWitcherMediaFire(originalUrl) : gofile ? gofile.resolvedUrl : originalUrl;
+        const gofile = serverType === 'GOFILE' ? await resolveWitcherGoFile(originalUrl) : null;
+        const resolvedUrl = serverType === 'PD' ? normalizeWitcherPixeldrain(originalUrl) : (serverType === 'MF' || serverType === 'MF2') ? await resolveWitcherMediaFire(originalUrl) : gofile ? gofile.resolvedUrl : originalUrl;
         const stamp = new Date().toISOString();
         await env.DB.prepare('UPDATE episode_servers SET resolved_url = ?, resolved_at = ?, updated_at = ? WHERE anime_id = ? AND episode_number = ? AND server_type = ? AND quality = ? AND original_url = ?').bind(resolvedUrl, stamp, stamp, animeId, episode, serverType, quality, originalUrl).run();
         return json({ resolvedUrl, resolvedAt: stamp, cached: false, headers: gofile?.headers || {} });
