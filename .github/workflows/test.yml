@@ -2,7 +2,7 @@ name: Test AnimeHub
 
 on:
   push:
-    branches: [fix/subdl-auto-arabic, integrate/pd-mf-mf2-sources]
+    branches: [fix/subdl-auto-arabic, integrate/pd-mf-mf2-sources, feature/gofile-streamwish-vidhide]
     paths:
       - "AnimeHub-Android/**"
       - "server/**"
