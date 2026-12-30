@@ -3,7 +3,7 @@ name: Deploy subtitle cache
 on:
   workflow_dispatch:
   push:
-    branches: [fix/subdl-auto-arabic, integrate/pd-mf-mf2-sources, feature/native-media3-player]
+    branches: [fix/subdl-auto-arabic, integrate/pd-mf-mf2-sources, feature/native-media3-player, feature/gofile-streamwish-vidhide]
     paths:
       - "server/worker/**"
       - ".github/workflows/deploy-cache.yml"
