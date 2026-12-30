@@ -543,10 +543,10 @@ async function getGoFileSession(env, forceRefresh = false) {
 
 async function resolveWitcherGoFile(originalUrl, env) {
   const page = safeWitcherHttps(originalUrl);
-  if (!page || page.hostname.toLowerCase() !== 'gofile.io' || !/^\\/d\\/[A-Za-z0-9_-]+\\/?$/.test(page.pathname)) {
+  if (!page || page.hostname.toLowerCase() !== 'gofile.io' || !/^\/d\/[A-Za-z0-9_-]+\/?$/.test(page.pathname)) {
     throw streamError('resolve', 400, 'رابط GoFile غير صالح');
   }
-  const contentId = page.pathname.replace(/\\/$/, '').split('/').pop();
+  const contentId = page.pathname.replace(/\/$/, '').split('/').pop();
   let token = await getGoFileSession(env);
   let contentResponse;
   for (let attempt = 0; attempt < 2; attempt++) {
