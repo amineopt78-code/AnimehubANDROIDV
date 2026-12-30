@@ -532,7 +532,7 @@ async function resolveWitcherGoFile(originalUrl) {
       const name = String(item.name || '');
       const link = String(item.link || '');
       const target = safeWitcherHttps(link);
-      if (target && /\.(mp4|mkv|webm|m4v|mov|avi)$/i.test(name) && target.hostname.toLowerCase().endsWith('gofile.io')) {
+      if (target && /\.(mp4|mkv|webm|m4v|mov|avi)$/i.test(name) && (target.hostname.toLowerCase() === 'gofile.io' || target.hostname.toLowerCase().endsWith('.gofile.io'))) {
         files.push({ name, url: target.href });
       }
       walk(item.children, depth + 1);
