@@ -302,7 +302,7 @@ async function fetchWitcherEpisode(env, animeId, episode, suppliedTitles = [], t
       const originalUrl = witcherText(f, 'link').trim();
       let u; try { u = new URL(originalUrl); } catch { continue; }
       if (u.protocol !== 'https:' || u.username || u.password) continue;
-      const host = u.hostname.toLowerCase().replace(/^www\\./, '');
+      const host = u.hostname.toLowerCase().replace(/^www\./, '');
       const externalType = host === 'gofile.io' ? 'GOFILE'
         : host === 'streamwish.fun' ? 'STREAMWISH'
         : host === 'vidhidepro.com' ? 'VIDHIDE' : '';
@@ -310,8 +310,8 @@ async function fetchWitcherEpisode(env, animeId, episode, suppliedTitles = [], t
       if (!serverType) continue;
       const quality = witcherText(f, 'quality').trim().slice(0, 40);
       let resolvedUrl = '';
-      if (serverType === 'PD' && /(^|\\.)pixeldrain\\.com$/i.test(u.hostname)) {
-        const id = u.pathname.match(/^\\/u\\/([A-Za-z0-9_-]+)\\/?$/)?.[1];
+      if (serverType === 'PD' && /(^|\.)pixeldrain\.com$/i.test(u.hostname)) {
+        const id = u.pathname.match(/^\/u\/([A-Za-z0-9_-]+)\/?$/)?.[1];
         if (id) { u.pathname = '/api/file/' + id; u.search = ''; u.hash = ''; resolvedUrl = u.href; }
       }
       out.push({ serverType, quality, originalUrl, resolvedUrl });
