@@ -4,8 +4,8 @@ const FIRESTORE='https://firestore.googleapis.com/v1/projects/'+PROJECT+'/databa
 const PAGE_HOSTS=new Set(['mediafire.com','www.mediafire.com','m.mediafire.com']);
 const DIRECT_HOST=/^download\d+\.mediafire\.com$/i;
 const SUPPORTED=new Set(['PD','MF','MF2','GOFILE','STREAMWISH','VIDHIDE']);
-const hostType=host=>{const h=String(host||'').toLowerCase().replace(/^www\\./,'');return h==='gofile.io'||h.endsWith('.gofile.io')?'GOFILE':/(^|\\.)streamwish\\.(fun|to|com|net|site|top|live)$/i.test(h)?'STREAMWISH':/(^|\\.)vidhide(pro)?\\.(com|net|site|to|me)$/i.test(h)?'VIDHIDE':''};
-const nameType=name=>{const n=String(name||'').trim().toUpperCase();return ['GOFILE','GF','GO FILE'].includes(n)?'GOFILE':['STREAMWISH','SF','STREAM WISH'].includes(n)?'STREAMWISH':['VIDHIDE','ST','VID HIDE'].includes(n)?'VIDHIDE':''};
+const hostType=host=>{const h=String(host||'').toLowerCase().replace(/^www\./,'');return h==='gofile.io'||h.endsWith('.gofile.io')?'GOFILE':/(^|\.)streamwish\.(fun|to|com|net|site|top|live)$/i.test(h)?'STREAMWISH':/(^|\.)vidhide(pro)?\.(com|net|site|to|me)$/i.test(h)?'VIDHIDE':''};
+const nameType=name=>{const n=String(name||'').trim().toUpperCase();return ['GOFILE','GF','MG','GO FILE'].includes(n)?'GOFILE':['STREAMWISH','SF','STREAM WISH'].includes(n)?'STREAMWISH':['VIDHIDE','ST','VID HIDE'].includes(n)?'VIDHIDE':''};
 const fail=(status,message)=>Object.assign(new Error(message),{status});
 const textField=(fields,key)=>fields?.[key]?.stringValue??'';
 const numberField=(fields,key)=>{const v=fields?.[key];return Number(v?.integerValue??v?.doubleValue??v?.stringValue)};
