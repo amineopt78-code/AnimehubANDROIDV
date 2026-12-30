@@ -397,18 +397,30 @@ function playEpisode(a, number) {
           // server-side through our Worker, then hand Media3 the fresh direct URL.
           const workerUrl = String(import.meta.env?.VITE_CACHE_WORKER_URL || '').replace(/\/+$/, '');
           if (!workerUrl) throw new Error('عنوان خادم حل GoFile غير مضبوط');
-          const response = await fetch(workerUrl + '/v1/episode-servers/resolve', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              animeId: Number(anilistId),
-              episode: Number(number),
-              serverType: 'GOFILE',
-              quality: currentCandidate.quality || '',
-              originalUrl: original
-            })
-          });
-          const payload = await response.json().catch(() => ({}));
+          const controller = new AbortController();
+          const resolveTimer = setTimeout(() => controller.abort(), 25000);
+          let response;
+          let payload;
+          try {
+            response = await fetch(workerUrl + '/v1/episode-servers/resolve', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              signal: controller.signal,
+              body: JSON.stringify({
+                animeId: Number(anilistId),
+                episode: Number(number),
+                serverType: 'GOFILE',
+                quality: currentCandidate.quality || '',
+                originalUrl: original
+              })
+            });
+            payload = await response.json().catch(() => ({}));
+          } catch (error) {
+            if (error?.name === 'AbortError') throw new Error('انتهت مهلة اتصال GoFile بالخادم (25 ثانية). أعد المحاولة بعد التحقق من الاتصال.');
+            throw new Error('تعذر الاتصال بخادم GoFile: ' + (error?.message || 'خطأ شبكة'));
+          } finally {
+            clearTimeout(resolveTimer);
+          }
           if (!response.ok || !payload.resolvedUrl) {
             throw new Error(payload.error || payload.message || 'تعذر حل رابط GoFile عبر الخادم');
           }
@@ -496,7 +508,7 @@ function playEpisode(a, number) {
       const message = 'تعذر فتح مشغل Media3: ' + (error?.message || 'خطأ غير معروف');
       toast(message);
       // لا يوجد تشغيل قديم خلفه: نُبقي السبب ظاهراً مع صفحة المزود الرسمية.
-      if (!currentUrl && currentCandidate && isCloudServer(currentCandidate)) {
+      if (currentCandidate && isCloudServer(currentCandidate)) {
         errorBox.querySelector('span').textContent = message;
         offerOfficialPage(currentCandidate);
         errorBox.classList.remove('hidden');
@@ -799,7 +811,9 @@ function playEpisode(a, number) {
         if (mode === 'device') {
           // احتياط: PD رابط الملف المباشر، وMF/MF2 يحلها معالج MediaFire على الجهاز.
           const direct = serverType === 'PD' ? pixeldrainDirect(candidate.originalUrl || candidate.url)
-            : await resolveMediaFireUrl(candidate.originalUrl || candidate.url, { request: requestMediaFirePage });
+            : (serverType === 'MF' || serverType === 'MF2')
+              ? await resolveMediaFireUrl(candidate.originalUrl || candidate.url, { request: requestMediaFirePage })
+              : '';
           if (!direct) throw new Error('رابط غير صالح');
           if (/\.(zip|rar|7z)$/i.test(new URL(direct).pathname)) throw new Error('الملف أرشيف مضغوط وليس فيديو');
           if (!alive() || generation !== candidateGeneration) return;
