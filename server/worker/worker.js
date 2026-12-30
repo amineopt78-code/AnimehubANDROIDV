@@ -615,11 +615,11 @@ export default {
         const animeId = Number(body.animeId), episode = Number(body.episode);
         const serverType = String(body.serverType || '').toUpperCase(), quality = String(body.quality || '').slice(0, 40);
         const originalUrl = String(body.originalUrl || '');
-        if (!Number.isInteger(animeId) || animeId <= 0 || animeId > 100000000 || !Number.isFinite(episode) || episode < 0 || episode > 5000 || !['MF','MF2','PD'].includes(serverType) || !safeWitcherHttps(originalUrl)) throw fail(400, 'بيانات رابط السيرفر غير صالحة');
+        if (!Number.isInteger(animeId) || animeId <= 0 || animeId > 100000000 || !Number.isFinite(episode) || episode < 0 || episode > 5000 || !['MF','MF2','PD','GOFILE','STREAMWISH','VIDHIDE'].includes(serverType) || !safeWitcherHttps(originalUrl)) throw fail(400, 'بيانات رابط السيرفر غير صالحة');
         const row = await env.DB.prepare('SELECT original_url, resolved_url, resolved_at FROM episode_servers WHERE anime_id = ? AND episode_number = ? AND server_type = ? AND quality = ? AND original_url = ?').bind(animeId, episode, serverType, quality, originalUrl).first();
         if (!row) throw fail(404, 'رابط السيرفر غير موجود في كاش الحلقة');
         if (row.resolved_url && row.resolved_at && Date.now() - Date.parse(row.resolved_at) < 600000) return json({ resolvedUrl: row.resolved_url, resolvedAt: row.resolved_at, cached: true });
-        const resolvedUrl = serverType === 'PD' ? normalizeWitcherPixeldrain(originalUrl) : await resolveWitcherMediaFire(originalUrl);
+        const resolvedUrl = serverType === 'PD' ? normalizeWitcherPixeldrain(originalUrl) : (serverType === 'MF' || serverType === 'MF2') ? await resolveWitcherMediaFire(originalUrl) : originalUrl;
         const stamp = new Date().toISOString();
         await env.DB.prepare('UPDATE episode_servers SET resolved_url = ?, resolved_at = ?, updated_at = ? WHERE anime_id = ? AND episode_number = ? AND server_type = ? AND quality = ? AND original_url = ?').bind(resolvedUrl, stamp, stamp, animeId, episode, serverType, quality, originalUrl).run();
         return json({ resolvedUrl, resolvedAt: stamp, cached: false });
@@ -678,7 +678,7 @@ export default {
           const statements = [env.DB.prepare('DELETE FROM episode_servers WHERE anime_id = ? AND episode_number = ?').bind(animeId, episode)];
           for (const item of items) {
             const type = String(item.serverType || '').toUpperCase(), originalUrl = String(item.originalUrl || ''), quality = String(item.quality || '').slice(0, 40), resolvedUrl = String(item.resolvedUrl || '');
-            if (!['PD','MF','MF2'].includes(type) || !/^https:\/\//i.test(originalUrl)) continue;
+            if (!['PD','MF','MF2','GOFILE','STREAMWISH','VIDHIDE'].includes(type) || !/^https:\/\//i.test(originalUrl)) continue;
             statements.push(env.DB.prepare('INSERT INTO episode_servers (anime_id,episode_number,server_type,quality,original_url,resolved_url,resolved_at,anime_path,source_episode_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(anime_id,episode_number,server_type,quality,original_url) DO UPDATE SET resolved_url=excluded.resolved_url,resolved_at=excluded.resolved_at,anime_path=excluded.anime_path,source_episode_id=excluded.source_episode_id,updated_at=excluded.updated_at').bind(animeId,episode,type,quality,originalUrl,resolvedUrl||null,resolvedUrl?stamp:null,animePath,sourceEpisodeId,stamp,stamp));
           }
           statements.push(env.DB.prepare('INSERT INTO episode_server_fetches (anime_id,episode_number,anime_path,source_episode_id,checked_at) VALUES (?,?,?,?,?) ON CONFLICT(anime_id,episode_number) DO UPDATE SET anime_path=excluded.anime_path,source_episode_id=excluded.source_episode_id,checked_at=excluded.checked_at').bind(animeId,episode,animePath,sourceEpisodeId,stamp));
