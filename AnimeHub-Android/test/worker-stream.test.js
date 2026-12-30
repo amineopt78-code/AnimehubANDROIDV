@@ -3,7 +3,7 @@
 import nodeTest from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import worker, { isAllowedFileHost, selectGoFileVideo } from '../../server/worker/worker.js';
+import worker, { dedupeWitcherServers, isAllowedFileHost, selectGoFileVideo } from '../../server/worker/worker.js';
 
 const sqlite = await import('node:sqlite').catch(() => null);
 const test = (name, fn) => nodeTest(name, { skip: !sqlite && 'يتطلب node:sqlite (Node 22)' }, fn);
@@ -360,5 +360,8 @@ test('Firestore providers duplicated between modern and legacy collections are s
     .run(7, 3, item.serverType, item.quality, item.originalUrl, 'p', 'e', stamp, stamp);
   assert.throws(() => sql.prepare('INSERT INTO episode_servers (anime_id,episode_number,server_type,quality,original_url,anime_path,source_episode_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)')
     .run(7, 3, item.serverType, item.quality, item.originalUrl, 'p', 'e', stamp, stamp), /UNIQUE constraint failed/);
+  const merged = dedupeWitcherServers([item, { ...item }, { ...item, quality: '720p' }]);
+  assert.equal(merged.length, 2);
+  assert.deepEqual(merged.map(x => x.quality), ['1080p', '720p']);
   sql.close();
 });
