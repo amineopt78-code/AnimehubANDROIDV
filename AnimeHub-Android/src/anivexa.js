@@ -70,8 +70,8 @@ export function parseWatch(data, provider) {
     const host = (() => { try { return new URL(url).hostname.toLowerCase(); } catch { return ''; } })();
     const path = (() => { try { return new URL(url).pathname; } catch { return ''; } })();
     const externalPlayerPage =
-      (host === 'gofile.io' && /^\\/d\\/[A-Za-z0-9_-]+\\/?$/.test(path)) ||
-      /(^|\\.)(streamwish\\.(fun|to|com|net|site|top|live|xyz|one)|swhoi\\.com|swdyu\\.com|vidhide(pro)?\\.(com|net|site|to|me|org|tv)|vidhidehub\\.com)$/.test(host);
+      (host === 'gofile.io' && /^\/d\/[A-Za-z0-9_-]+\/?$/.test(path)) ||
+      /(^|\.)(streamwish\.(fun|to|com|net|site|top|live|xyz|one)|swhoi\.com|swdyu\.com|vidhide(pro)?\.(com|net|site|to|me|org|tv)|vidhidehub\.com)$/.test(host);
     // GoFile/StreamWish/VidHide pages are not media files: hand them to AZ Player.
     // Keep the other providers on the existing in-app HLS/MP4 path.
     if (!url || (!externalPlayerPage && (!['hls', 'mp4', 'm3u8'].includes(type) || stream.playlist_key))) continue;
