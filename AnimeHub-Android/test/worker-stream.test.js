@@ -3,7 +3,7 @@
 import nodeTest from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import worker, { isAllowedFileHost } from '../../server/worker/worker.js';
+import worker, { isAllowedFileHost, selectGoFileVideo } from '../../server/worker/worker.js';
 
 const sqlite = await import('node:sqlite').catch(() => null);
 const test = (name, fn) => nodeTest(name, { skip: !sqlite && 'يتطلب node:sqlite (Node 22)' }, fn);
@@ -317,4 +317,35 @@ test('مهلة الترويسات لا تقطع جسم الفيديو لاحقا
     t.mock.timers.tick(120000);
     assert.equal(signal.aborted, false);
   } finally { globalThis.fetch = real; }
+});
+
+
+test('GoFile: يختار ملف الفيديو الأعلى جودة من مجلد متداخل ويرفض الملفات غير المرئية', () => {
+  const selected = selectGoFileVideo({
+    folder: {
+      name: 'Season 1',
+      children: {
+        low: { name: 'episode-01-720p.mp4', link: 'https://store1.gofile.io/download/web/low' },
+        high: { name: 'episode-01-1080p.mp4', link: 'https://store2.gofile.io/download/web/high' },
+        archive: { name: 'episode-01-1080p.zip', link: 'https://store2.gofile.io/download/web/archive' },
+        outside: { name: 'episode-01-2160p.mp4', link: 'https://files.example.net/video' }
+      }
+    }
+  });
+  assert.deepEqual(selected, {
+    name: 'episode-01-1080p.mp4',
+    url: 'https://store2.gofile.io/download/web/high'
+  });
+});
+
+test('GoFile: امتداد اسم الملف يُقرأ كنقطة فعلية وليس كشرطة مائلة عكسية', () => {
+  assert.deepEqual(selectGoFileVideo({
+    file: { name: 'episode.mkv', link: 'https://store.gofile.io/download/web/file' }
+  }), {
+    name: 'episode.mkv',
+    url: 'https://store.gofile.io/download/web/file'
+  });
+  assert.equal(selectGoFileVideo({
+    file: { name: 'episode.mp4.zip', link: 'https://store.gofile.io/download/web/file' }
+  }), null);
 });
