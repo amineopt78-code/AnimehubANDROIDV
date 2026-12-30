@@ -583,19 +583,27 @@ async function getGoFileSession(env, forceRefresh = false) {
 
 export function selectGoFileVideo(children) {
   const files = [];
-  const allowedHost = /(^|\.)gofile\.io$/i;
-  const videoName = /\.(mp4|mkv|webm|m4v|mov|avi)$/i;
+  const allowedHost = /(^|\\.)gofile\\.io$/i;
+  const videoName = /\\.(mp4|mkv|webm|m4v|mov|avi|ts|m3u8)$/i;
+  const seen = new Set();
   const walk = (items, depth = 0) => {
-    if (!items || typeof items !== 'object' || depth > 3) return;
-    for (const item of Object.values(items)) {
+    if (!items || typeof items !== 'object' || depth > 8) return;
+    const values = Array.isArray(items) ? items : Object.values(items);
+    for (const item of values) {
       if (!item || typeof item !== 'object') continue;
-      const name = String(item.name || '').trim();
-      const target = safeWitcherHttps(item.link);
-      const filename = name.split(/[?#]/, 1)[0];
-      if (target && videoName.test(filename) && allowedHost.test(target.hostname)) {
-        files.push({ name, url: target.href });
+      const name = String(item.name || item.filename || '').trim();
+      const rawLink = item.link || item.directLink || item.downloadUrl || item.url || '';
+      const target = safeWitcherHttps(rawLink);
+      const filename = String(name || (target ? target.pathname : '')).split(/[?#]/, 1)[0];
+      const mime = String(item.mimetype || item.mimeType || item.contentType || '').toLowerCase();
+      const type = String(item.type || '').toLowerCase();
+      const isVideo = videoName.test(filename) || mime.startsWith('video/');
+      const isFile = type === 'file' || type === '' || type === 'video';
+      if (target && isFile && isVideo && allowedHost.test(target.hostname) && !seen.has(target.href)) {
+        seen.add(target.href);
+        files.push({ name: name || filename.split('/').pop() || 'video', url: target.href });
       }
-      walk(item.children, depth + 1);
+      if (item.children) walk(item.children, depth + 1);
     }
   };
   walk(children);
