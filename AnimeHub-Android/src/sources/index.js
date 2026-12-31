@@ -1,13 +1,14 @@
 // sources/index.js — registry of independent resolvers. Each source owns its own HTTP client and cookie
 // jar, so one source failing (or being challenged) never touches another.
 import { createAnime3rb } from './anime3rb.js';
+import { createAnime4up } from './anime4up.js';
 import { createWitanime } from './witanime.js';
 import { createAnimeWitcher } from './animewitcher.js';
 import { normalizePlayLink } from '../playback.js';
 
 export function createSources(deps) {
-  const anime3rb = createAnime3rb(deps), witanime = createWitanime(deps), animewitcher = createAnimeWitcher(deps);
-  return { anime3rb, witanime, animewitcher };
+  const anime3rb = createAnime3rb(deps), anime4up = createAnime4up(deps), witanime = createWitanime(deps), animewitcher = createAnimeWitcher(deps);
+  return { anime3rb, anime4up, witanime, animewitcher };
 }
 
 // Resolves an episode reference with one source and returns validated play links
