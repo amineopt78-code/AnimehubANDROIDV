@@ -132,10 +132,10 @@ test('Witanime: يفتح stream-source وgate داخل جلسة WebView نفسه
 });
 test('Witanime: Android لا يخلط جلسة HTTP مع WebView عند نجاح جلب الصفحة مباشرة', async () => {
   const s = site([
-    [/\\/watch\\/anime\\/1$/, ok('<meta name="csrf-token" content="HTTP-CSRF">')],
-    [/\\/watch\\/anime\\/1\\/sources$/, ok(JSON.stringify({ players: { '720p': [{ token: 'http-token', label: 'Mega' }] } }))],
-    [/stream-source\\//, ok('{}')],
-    [/stream-gate\\//, { status: 302, headers: { location: 'https://mega.nz/file/abc#key' }, data: '' }]
+    [/\/watch\/anime\/1$/, ok('<meta name="csrf-token" content="HTTP-CSRF">')],
+    [/\/watch\/anime\/1\/sources$/, ok(JSON.stringify({ players: { '720p': [{ token: 'http-token', label: 'Mega' }] } }))],
+    [/stream-source\//, ok('{}')],
+    [/stream-gate\//, { status: 302, headers: { location: 'https://mega.nz/file/abc#key' }, data: '' }]
   ]);
   let opened = '';
   const resolved = [];
