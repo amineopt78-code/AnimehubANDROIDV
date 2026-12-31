@@ -14,7 +14,7 @@ const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 const MAX_SERVERS = 8;
 const CSRF = [/name=['"]csrf-token['"]\s+content=['"]([^'"]+)['"]/, /data-csrf=['"]([^'"]+)['"]/];
 
-export function createWitanime({ request, baseUrl = 'https://witanime.site', sleep = ms => new Promise(r => setTimeout(r, ms)), gateDelayMs = 2000, webViewSources = null }) {
+export function createWitanime({ request, baseUrl = 'https://witanime.site', sleep = ms => new Promise(r => setTimeout(r, ms)), gateDelayMs = 2000, webViewSources = null, webViewResolve = null }) {
   const http = createHttp(request, { userAgent: USER_AGENT });
   const host = new URL(baseUrl).hostname;
   const abs = path => new URL(String(path).trim(), baseUrl).href;
@@ -58,23 +58,29 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
   async function unlock(server, csrf, watchUrl) {
     const token = encodeURIComponent(server.token);
     const kind = server.isStream ? 'stream' : 'download';
+    // Witanime binds the source token and gate navigation to the same browser session.
+    // Resolve both inside the native WebView, with the gate's required no-referrer policy.
+    if (webViewResolve) {
+      try {
+        const result = await webViewResolve({ watchUrl, kind, token: server.token, csrfToken: csrf });
+        const resolved = String(result?.url || '');
+        if (!/^https:\/\//i.test(resolved)) return { failed: 'WebView لم يُرجع رابط HTTPS صالحًا' };
+        return { url: resolved };
+      } catch (error) {
+        return { failed: error?.message || 'تعذر فتح السيرفر داخل WebView' };
+      }
+    }
+
     const source = await http.post(`${baseUrl}/watch/${kind}-source/${token}`, { headers: ajaxHeaders(csrf, watchUrl), body: '' });
     if (source.status === 429) return { rateLimited: true };
     if (source.status < 200 || source.status > 299) return { failed: `HTTP ${source.status} من ${kind}-source` };
-
-    let gatePath = `/watch/${kind}-gate/${token}`, policy = 'no-referrer';
-    try { const json = JSON.parse(source.data); if (json.gateUrl) gatePath = json.gateUrl; if (json.referrerPolicy) policy = json.referrerPolicy; } catch { /* default gate */ }
-    const headers = { ...documentHeaders(server.isStream ? null : watchUrl), ...(server.isStream ? { 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Dest': 'iframe' } : {}) };
-    if (server.isStream && /^origin$/i.test(policy)) headers.Referer = baseUrl + '/';
-    const gate = await http.get(requireHost(abs(gatePath), host), { headers, followRedirects: false });
+    const gate = await http.get(`${baseUrl}/watch/${kind}-gate/${token}`, {
+      headers: { ...documentHeaders(null), Referer: undefined }, followRedirects: false
+    });
     if (gate.status === 429) return { rateLimited: true };
-    let target = gate.headers.location;
-    if (!target && server.isStream) {
-      const body = String(gate.data);
-      target = body.match(/<iframe[^>]+src=["']([^"']+)["']/i)?.[1] || body.match(/url=['"]([^'"]+)['"]/)?.[1] || body.match(/href=["'](https?:\/\/[^"']+)["']/)?.[1];
-    }
-    if (!target) return { failed: 'لم يعطِ الموقع رابطًا' };
-    const resolved = abs(target);
+    const target = gate.headers.location;
+    if (!target) return { failed: `HTTP ${gate.status} من ${kind}-gate أو لم يُرجع تحويلًا` };
+    const resolved = new URL(target, baseUrl).href;
     if (!resolved.startsWith('https://')) return { failed: 'الرابط غير مشفّر (HTTPS فقط)' };
     return { url: resolved };
   }
