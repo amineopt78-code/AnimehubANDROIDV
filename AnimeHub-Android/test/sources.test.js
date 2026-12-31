@@ -6,8 +6,8 @@ import { SourceBlockedError } from '../src/sources/http.js';
 // A scripted site: route(url, method) -> { status, headers, data }. Every request is recorded.
 function site(routes) {
   const calls = [];
-  const request = async ({ method, url, headers }) => {
-    calls.push({ method, url, headers });
+  const request = async ({ method, url, headers, body }) => {
+    calls.push({ method, url, headers, body });
     for (const [pattern, handler] of routes) {
       if (pattern.test(url)) return typeof handler === 'function' ? handler({ method, url, headers }) : handler;
     }
@@ -96,6 +96,7 @@ test('Witanime: يمر بالسلسلة كاملة (CSRF ← sources ← token �
   ]);
   assert.equal(links[2].headers.Referer, WIT + '/');
   assert.ok(s.calls.filter(c => c.method === 'POST').every(c => c.headers['X-CSRF-TOKEN'] === 'CSRF1'));
+  assert.ok(s.calls.filter(c => c.method === 'POST').every(c => c.body === ''), 'Witanime AJAX POST requests must send an explicit empty body');
 });
 
 test('Witanime: يتوقف عند أول HTTP 429 ويعيد ما نجح قبله فقط', async () => {
