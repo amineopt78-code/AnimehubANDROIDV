@@ -209,6 +209,26 @@ test('AnimeWitcher: PD وMF وMF2 مستقلة ورابطها النهائي م�
 });
 
 
+test('Witanime: يصنّف Yonaplay وGoogle وHGCloud و4Shared ويُبقي روابطها النهائية', async () => {
+  const labels = [
+    ['YonaPlay', 'https://yonaplay.example/embed/ep1', 'WITANIME_YONAPLAY'],
+    ['Google Drive', 'https://drive.google.com/file/d/abc/view', 'WITANIME_GOOGLE'],
+    ['HGCloud', 'https://hgcloud.example/embed/ep1', 'WITANIME_HGCLOUD'],
+    ['4Shared', 'https://www.4shared.com/video/abc/episode.html', 'WITANIME_4SHARED']
+  ];
+  const w = createSources({
+    request: site([]).request, ...noSleep,
+    webViewSources: async () => ({
+      csrfToken: 'WEB-CSRF',
+      players: { '720p': labels.map(([label], index) => ({ token: String(index + 1).repeat(64), label })) }
+    }),
+    webViewResolve: async ({ token }) => ({ url: labels[Number(token[0]) - 1][1] })
+  }).witanime;
+  const result = await w.links(WIT + '/watch/anime/1');
+  assert.deepEqual(result.links.map(link => [link.serverCode, link.url]), labels.map(([, url, code]) => [code, url]));
+  assert.ok(result.links.every(link => link.kind === 'embed'), 'صفحات التضمين تبقى مصنفة embed ولا تُعامل كفيديو مباشر');
+});
+
 test('Witanime: finds the matching episode and returns only a Mega link with its fragment key intact', async () => {
   const mega = 'https://mega.nz/file/FileId_123#DecryptionKey_456';
   const s = site([
