@@ -65,9 +65,78 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
     return { url: resolved };
   }
 
+  const episodeCache = new Map();
+
+  const decodeHtml = value => String(value || '')
+    .replace(/&amp;/gi, '&').replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, '<').replace(/&gt;/gi, '>');
+  const plainText = value => decodeHtml(String(value || '').replace(/<script\\b[\\s\\S]*?<\\/script>/gi, ' ')
+    .replace(/<style\\b[\\s\\S]*?<\\/style>/gi, ' ').replace(/<[^>]+>/g, ' ')).replace(/\\s+/g, ' ').trim();
+  const normalizeTitle = value => plainText(value).normalize('NFKC').toLocaleLowerCase()
+    .replace(/[\\u064B-\\u065F\\u0670]/g, '').replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim();
+  function anchors(html) {
+    const out = [];
+    const re = /<a\\b([^>]*)>([\\s\\S]*?)<\\/a>/gi;
+    for (const match of String(html || '').matchAll(re)) {
+      const href = match[1].match(/\\bhref\\s*=\\s*(['"])(.*?)\\1/i)?.[2];
+      if (!href) continue;
+      const title = match[1].match(/\\btitle\\s*=\\s*(['"])(.*?)\\1/i)?.[2] || '';
+      const alt = match[2].match(/\\balt\\s*=\\s*(['"])(.*?)\\1/i)?.[2] || '';
+      out.push({ href: decodeHtml(href), text: plainText(match[2]), title: plainText(title), alt: plainText(alt) });
+    }
+    return out;
+  }
+  function isMegaUrl(value) {
+    try {
+      const u = new URL(value);
+      return ['mega.nz', 'www.mega.nz', 'mega.co.nz', 'www.mega.co.nz'].includes(u.hostname.toLowerCase())
+        && (u.pathname === '/' || /^\\/(?:file|embed)\\/[A-Za-z0-9_-]+\\/?$/.test(u.pathname))
+        && Boolean(u.hash);
+    } catch { return false; }
+  }
+
+  async function findEpisodeUrl(titles, episode) {
+    const names = [...new Set((Array.isArray(titles) ? titles : [titles])
+      .map(value => String(value || '').trim()).filter(Boolean))].slice(0, 5);
+    const ep = Number(episode);
+    if (!names.length || !Number.isInteger(ep) || ep < 1) return '';
+    const cacheKey = names.map(normalizeTitle).join('|') + ':' + ep;
+    if (episodeCache.has(cacheKey)) return episodeCache.get(cacheKey);
+    for (const query of names) {
+      const searchUrl = abs('/search?q=' + encodeURIComponent(query));
+      const search = http.requireOk(await http.get(searchUrl, { headers: documentHeaders(baseUrl + '/') }), 'بحث Witanime');
+      const wanted = normalizeTitle(query);
+      const results = anchors(search.data).map(item => {
+        let target;
+        try { target = new URL(item.href, baseUrl); } catch { return null; }
+        if (target.protocol !== 'https:' || target.hostname !== host || !/^\\/(?:anime|movie)\\//.test(target.pathname)) return null;
+        const title = normalizeTitle([item.text, item.title, item.alt].filter(Boolean).join(' '));
+        const score = title === wanted ? 3 : title.includes(wanted) || wanted.includes(title) ? 2 : 0;
+        return score ? { url: target.href, score } : null;
+      }).filter(Boolean).sort((a, b) => b.score - a.score);
+      for (const result of results.slice(0, 3)) {
+        const detail = http.requireOk(await http.get(result.url, { headers: documentHeaders(baseUrl + '/') }), 'صفحة الأنمي');
+        for (const item of anchors(detail.data)) {
+          let target;
+          try { target = new URL(item.href, baseUrl); } catch { continue; }
+          if (target.protocol !== 'https:' || target.hostname !== host || !/^\\/watch\\//.test(target.pathname)) continue;
+          const pathNumber = Number(target.pathname.match(/\\/(\\d+)\\/?$/)?.[1]);
+          const textNumber = Number(item.text.match(/(?:الحلقة|episode)\\s*(\\d+)/i)?.[1]);
+          if (pathNumber === ep || (!pathNumber && textNumber === ep)) {
+            episodeCache.set(cacheKey, target.href);
+            return target.href;
+          }
+        }
+      }
+    }
+    episodeCache.set(cacheKey, '');
+    return '';
+  }
+
   return {
     id: 'witanime',
-    async links(watchUrl) {
+    findEpisodeUrl,
+    async links(watchUrl, { onlyMega = false } = {}) {
       const start = requireHost(String(watchUrl).split('?')[0].replace(/\/+$/, ''), host);
       const page = http.requireOk(await http.get(start, { headers: documentHeaders(baseUrl + '/') }), 'صفحة الحلقة');
       const body = String(page.data);
@@ -83,7 +152,7 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
       try { servers = parseServers(JSON.parse(list.data)); } catch { throw new SourceError('قائمة سيرفرات Witanime بصيغة غير متوقعة.'); }
       if (!servers.length) return { links: [], notes: ['لا توجد سيرفرات لهذه الحلقة.'] };
 
-      const ordered = servers.sort((a, b) => Number(b.isStream) - Number(a.isStream)).slice(0, MAX_SERVERS);
+      const ordered = servers.sort((a, b) => Number(/mega/i.test(b.label)) - Number(/mega/i.test(a.label)) || Number(b.isStream) - Number(a.isStream)).slice(0, MAX_SERVERS);
       const links = [], notes = [];
       for (const [index, server] of ordered.entries()) {
         let result;
