@@ -118,8 +118,9 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
   // Map only providers that the app's external-server launcher already supports.
   function serverCodeFor(label, value) {
     const name = String(label || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-    const aliases = { PIXELDRAIN: 'PD', PIXELDRAIN2: 'PD', MEDIAFIRE: 'MF', MEDIAFIRE2: 'MF2', GOFILE: 'GOFILE', STREAMWISH: 'STREAMWISH', VIDHIDE: 'VIDHIDE', MEGA: 'MEGA' };
-    if (['PD','MF','MF2','GOFILE','STREAMWISH','VIDHIDE','MEGA'].includes(name)) return name;
+    const aliases = { PIXELDRAIN: 'PD', PIXELDRAIN2: 'PD', MEDIAFIRE: 'MF', MEDIAFIRE2: 'MF2', GOFILE: 'GOFILE', STREAMWISH: 'STREAMWISH', VIDHIDE: 'VIDHIDE', MEGA: 'WITANIME_MEGA' };
+    if (name === 'MEGA') return 'WITANIME_MEGA';
+    if (['PD','MF','MF2','GOFILE','STREAMWISH','VIDHIDE'].includes(name)) return name;
     if (aliases[name]) return aliases[name];
     try {
       const host = new URL(value).hostname.toLowerCase().replace(/^www\./, '');
