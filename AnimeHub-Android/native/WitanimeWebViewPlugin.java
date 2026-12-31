@@ -163,7 +163,7 @@ public class WitanimeWebViewPlugin extends Plugin {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setPadding(20, 12, 12, 12);
         TextView title = new TextView(getContext());
-        title.setText("Witanime — تحميل المصدر");
+        title.setText("Witanime — المس الصفحة مرة للمتابعة");
         title.setTextColor(android.graphics.Color.WHITE);
         title.setTextSize(16);
         title.setGravity(android.view.Gravity.CENTER_VERTICAL);
@@ -248,6 +248,7 @@ public class WitanimeWebViewPlugin extends Plugin {
         // Use Witanime's own Alpine resolver instead of recreating its private AJAX request.
         // resolveAndMount handles the current CSRF, captcha flow, source response and iframe policy.
         String script = "(function(){try{" +
+                "if(navigator.userActivation && !navigator.userActivation.hasBeenActive)return 'W:';" +
                 "var p=document.querySelector('[x-data^=\\\"watchPlayer(\\\"]');" +
                 "if(!p||!window.Alpine||!p._x_dataStack)return '';" +
                 "var d=Alpine.$data(p), token='" + jsEscape(token) + "';" +
@@ -285,6 +286,7 @@ public class WitanimeWebViewPlugin extends Plugin {
                 Object decoded = new JSONTokener(raw == null ? "null" : raw).nextValue();
                 String value = decoded instanceof String ? (String) decoded : "";
                 if (value.startsWith("E:")) { failKeepPage(value.substring(2)); return; }
+                if (value.startsWith("W:")) { schedulePoll(() -> pollUnlock(view, kind, token, csrf)); return; }
             } catch (Exception ignored) { }
             schedulePoll(() -> checkUnlock(view));
         });
