@@ -246,7 +246,7 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
       const ordered = servers.sort((a, b) => Number(/mega/i.test(b.label)) - Number(/mega/i.test(a.label)) || Number(b.isStream) - Number(a.isStream)).slice(0, MAX_SERVERS);
       const links = [], notes = [];
       // Temporary diagnostics: page-side source of the site's own *-source/*-gate calls (hex tokens redacted).
-      if (rendered?.dbg) notes.push('[تشخيص Witanime] ' + String(rendered.dbg).slice(0, 4000));
+      if (rendered?.dbg) notes.push('[تشخيص Witanime] ' + String(rendered.dbg).slice(0, 5000));
       for (const [index, server] of ordered.entries()) {
         let result;
         try { result = await unlock(server, unlockCsrf, watchPageUrl); } catch (error) {
