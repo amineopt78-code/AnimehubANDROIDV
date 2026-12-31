@@ -220,12 +220,12 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
       // direct AJAX route is missing/changed, read the page's own loaded players in Android WebView.
       // This is a normal page load; challenges and site denials are reported, never bypassed.
       if (directFailure && webViewSources && !rendered) {
-        const rendered = await webViewSources(watchPageUrl);
+        rendered = await webViewSources(watchPageUrl);
         if (!rendered || typeof rendered !== 'object') throw new SourceError('WebView Witanime لم يُرجع بيانات صالحة.');
         unlockCsrf = String(rendered.csrfToken || unlockCsrf);
         servers = parseServers(rendered);
         if (!servers.length) throw new SourceError('WebView فتح صفحة Witanime لكن لم يجد سيرفرات. السبب: ' + directFailure);
-      } else if (directFailure) {
+      } else if (directFailure && !rendered) {
         throw new SourceError('قائمة السيرفرات: ' + directFailure);
       }
       if (!unlockCsrf) throw new SourceError('لم يعثر Witanime على رمز CSRF صالح.');
@@ -234,7 +234,7 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
       const links = [], notes = [];
       for (const [index, server] of ordered.entries()) {
         let result;
-        try { result = await unlock(server, csrf, page.url); } catch (error) {
+        try { result = await unlock(server, unlockCsrf, watchPageUrl); } catch (error) {
           if (error instanceof SourceRateLimitedError) result = { rateLimited: true }; else throw error;
         }
         if (result.rateLimited) {
