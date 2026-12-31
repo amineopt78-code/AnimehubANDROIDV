@@ -182,18 +182,20 @@ test('Witanime: retries the canonical /sources route when the advertised endpoin
   assert.ok(posts.every(call => call.body === ''));
 });
 
-test('Witanime: tries POST on the episode URL without /sources after both sources routes return 404', async () => {
+test('Witanime: tries POST on the episode URL without /sources after sources returns 404', async () => {
   const s = site([
-    [/\\/watch\\/anime\\/1$/, ok('<meta name="csrf-token" content="CSRF1">')],
-    [/\\/watch\\/anime\\/1\\/sources$/, { status: 404, headers: {}, data: 'Not Found' }],
     [/\\/watch\\/anime\\/1$/, ({ method }) => method === 'POST'
       ? ok(JSON.stringify({ players: {} }))
-      : ok('<meta name="csrf-token" content="CSRF1">')]
+      : ok('<meta name="csrf-token" content="CSRF1">')],
+    [/\\/watch\\/anime\\/1\\/sources$/, { status: 404, headers: {}, data: 'Not Found' }]
   ]);
   const result = await createSources({ request: s.request, ...noSleep }).witanime.links(WIT + '/watch/anime/1');
   assert.deepEqual(result.links, []);
   const posts = s.calls.filter(call => call.method === 'POST');
-  assert.equal(posts.at(-1).url, WIT + '/watch/anime/1');
+  assert.deepEqual(posts.map(call => call.url), [
+    WIT + '/watch/anime/1/sources',
+    WIT + '/watch/anime/1'
+  ]);
   assert.ok(posts.every(call => call.headers['X-CSRF-TOKEN'] === 'CSRF1'));
   assert.ok(posts.every(call => call.body === ''));
 });
