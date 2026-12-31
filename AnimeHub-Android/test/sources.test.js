@@ -121,3 +121,25 @@ test('AnimeWitcher: PD وMF وMF2 مستقلة ورابطها النهائي م�
   await assert.rejects(animewitcher.resolve({ serverType: 'MF', originalUrl: 'https://www.mediafire.com/file/zip/x/file' }), /أرشيف/);
   await assert.rejects(animewitcher.resolve({ serverType: 'GF', originalUrl: 'https://gofile.io/d/x' }), /غير مدعوم/);
 });
+
+
+test('Witanime: finds the matching episode and returns only a Mega link with its fragment key intact', async () => {
+  const mega = 'https://mega.nz/file/FileId_123#DecryptionKey_456';
+  const s = site([
+    [/\\/search\\?q=/, ok('<a href="/anime/sample-anime"><h3>Sample Anime</h3></a>')],
+    [/\\/anime\\/sample-anime$/, ok('<div data-episode-list><a href="/watch/anime/1">الحلقة 1</a><a href="/watch/anime/2">الحلقة 2</a></div>')],
+    [/\\/watch\\/anime\\/1$/, ok('<meta name="csrf-token" content="CSRF1">')],
+    [/\\/watch\\/anime\\/1\\/sources$/, ok(JSON.stringify({ players: { '720p': [{ token: 'mega-token', label: 'Mega' }] } }))],
+    [/stream-source\\//, ok('{}')],
+    [/stream-gate\\//, { status: 302, headers: { location: mega }, data: '' }]
+  ]);
+  const witanime = createSources({ request: s.request, ...noSleep }).witanime;
+  const watchUrl = await witanime.findEpisodeUrl(['Sample Anime'], 1);
+  assert.equal(watchUrl, WIT + '/watch/anime/1');
+  const result = await witanime.links(watchUrl, { onlyMega: true });
+  assert.equal(result.links.length, 1);
+  assert.equal(result.links[0].url, mega);
+  assert.equal(result.links[0].serverCode, 'WITANIME_MEGA');
+  assert.equal(result.links[0].quality, 720);
+  assert.ok(s.calls.some(call => call.url === mega || call.url.includes('/stream-gate/')));
+});
