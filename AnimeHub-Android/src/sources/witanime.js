@@ -44,7 +44,7 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
   async function unlock(server, csrf, watchUrl) {
     const token = encodeURIComponent(server.token);
     const kind = server.isStream ? 'stream' : 'download';
-    const source = await http.post(`${baseUrl}/watch/${kind}-source/${token}`, { headers: ajaxHeaders(csrf, watchUrl) });
+    const source = await http.post(`${baseUrl}/watch/${kind}-source/${token}`, { headers: ajaxHeaders(csrf, watchUrl), body: '' });
     if (source.status === 429) return { rateLimited: true };
     if (source.status < 200 || source.status > 299) return { failed: `HTTP ${source.status} من ${kind}-source` };
 
@@ -157,10 +157,10 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
       const safeSourcesUrl = requireHost(sourcesUrl, host);
 
       await sleep(300);
-      const list = await http.post(safeSourcesUrl, { headers: ajaxHeaders(csrf, watchPageUrl) });
+      const list = await http.post(safeSourcesUrl, { headers: ajaxHeaders(csrf, watchPageUrl), body: '' });
       if (list.status === 429) return { links: [], notes: ['Witanime يحدّ الطلبات حاليًا (HTTP 429). أعد المحاولة بعد دقيقة.'] };
       if (list.status < 200 || list.status > 299) {
-        const detail = plainText(list.data).slice(0, 160);
+        const detail = (typeof list.data === 'string' ? plainText(list.data) : JSON.stringify(list.data ?? '')).slice(0, 160);
         throw new SourceError('قائمة السيرفرات: HTTP ' + list.status + ' عند ' + safeSourcesUrl + (detail ? ' · ' + detail : ''));
       }
       let servers;
