@@ -142,12 +142,27 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
       const body = String(page.data);
       const csrf = CSRF.map(re => body.match(re)?.[1]).find(Boolean);
       if (!csrf) throw new SourceError('لم أجد رمز CSRF في صفحة الحلقة؛ غالبًا تغيّر تصميم الموقع.');
-      const sourcesPath = body.match(/sourcesUrl\s*:\s*['"]([^'"]+)['"]/)?.[1]?.replace(/\\\//g, '/') || `${page.url.split('?')[0].replace(/\/+$/, '')}/sources`;
+      // Witanime has used both a JS property and a data attribute for this endpoint.
+      // Resolve relative URLs against the final episode page, not a stale mirror base.
+      const sourcesMatch = body.match(/(?:["']?sourcesUrl["']?)\\s*[:=]\\s*(['"\\x60])([\\s\\S]*?)\\1/i)
+        || body.match(/data-sources-url\\s*=\\s*(['"])(.*?)\\1/i)
+        || body.match(/["']sources_url["']\\s*:\\s*(['"])(.*?)\\1/i);
+      const rawSourcesUrl = sourcesMatch?.[2]
+        ? decodeHtml(sourcesMatch[2]).replace(/\\\\\\//g, '/').trim()
+        : '';
+      const watchPageUrl = page.url || start;
+      const sourcesUrl = rawSourcesUrl
+        ? new URL(rawSourcesUrl, watchPageUrl).href
+        : new URL(start.replace(/\\/+$/, '') + '/sources').href;
+      const safeSourcesUrl = requireHost(sourcesUrl, host);
 
       await sleep(300);
-      const list = await http.post(requireHost(abs(sourcesPath), host), { headers: ajaxHeaders(csrf, page.url) });
+      const list = await http.post(safeSourcesUrl, { headers: ajaxHeaders(csrf, watchPageUrl) });
       if (list.status === 429) return { links: [], notes: ['Witanime يحدّ الطلبات حاليًا (HTTP 429). أعد المحاولة بعد دقيقة.'] };
-      http.requireOk(list, 'قائمة السيرفرات');
+      if (list.status < 200 || list.status > 299) {
+        const detail = plainText(list.data).slice(0, 160);
+        throw new SourceError('قائمة السيرفرات: HTTP ' + list.status + ' عند ' + safeSourcesUrl + (detail ? ' · ' + detail : ''));
+      }
       let servers;
       try { servers = parseServers(JSON.parse(list.data)); } catch { throw new SourceError('قائمة سيرفرات Witanime بصيغة غير متوقعة.'); }
       if (!servers.length) return { links: [], notes: ['لا توجد سيرفرات لهذه الحلقة.'] };
