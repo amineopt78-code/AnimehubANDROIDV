@@ -203,7 +203,7 @@ public class WitanimeWebViewPlugin extends Plugin {
                 "var item=all.find(function(x){return String(x.token||'')===token;});" +
                 "if(!item)return 'E:لم يعد سيرفر Witanime موجودًا في قائمة الصفحة';" +
                 "d.selectedVersion=d.versionOf(item);d.selectedLang=d.langOf(item);" +
-                "var qualities=d.availableQualities||[];" +
+                "var qualities=" + ("download".equals(kind) ? "d.downloadQualities" : "d.availableQualities") + "||[];" +
                 "var q=qualities.find(function(q){var a=" +
                 ("download".equals(kind) ? "d.downloadsIn(q)" : "d.playersIn(q)") +
                 "||[];return a.some(function(x){return String(x.token||'')===token;});});" +
@@ -214,10 +214,15 @@ public class WitanimeWebViewPlugin extends Plugin {
                 "if(index<0)return 'E:السيرفر غير موجود في قائمة " + ("download".equals(kind) ? "التحميل" : "المشاهدة") + " للجودة المحددة';" +
                 "var own=Object.getOwnPropertyDescriptor(d,'currentServers');" +
                 "try{Object.defineProperty(d,'currentServers',{configurable:true,value:current});}catch(e){return 'E:تعذر تحديد قائمة سيرفرات Witanime: '+String(e&&e.message||e);}" +
-                "d.selectedServer=index;d.isPlayerLoaded=true;d.focusFrameOnMount=true;" +
-                "var pending=d.resolveAndMount();" +
+                "d.selectedServer=index;" +
                 "if(own)Object.defineProperty(d,'currentServers',own);else delete d.currentServers;" +
+                "if(" + ("download".equals(kind) ? "true" : "false") + "){" +
+                "d.openDownload(token);" +
+                "}else{" +
+                "d.isPlayerLoaded=true;d.focusFrameOnMount=true;" +
+                "var pending=d.resolveAndMount();" +
                 "Promise.resolve(pending).catch(function(e){window.witNativeResolveError=String(e&&e.message||e);});" +
+                "}" +
                 "return 'S:';" +
                 "}catch(e){return 'E:'+String(e&&e.message||e);}})()";
         view.evaluateJavascript(script, raw -> {
@@ -240,6 +245,7 @@ public class WitanimeWebViewPlugin extends Plugin {
                 "if(!p||!window.Alpine||!p._x_dataStack)return '';" +
                 "var d=Alpine.$data(p);" +
                 "if(d.captchaPending)return 'E:تتطلب هذه المحاولة إكمال تحقق Witanime يدويًا داخل الصفحة';" +
+                "if(d.downloadError)return 'E:'+String(d.downloadError);" +
                 "if(d.sourceError){var status=window.witNativeSourceStatus;var stale=d.sourceStale?'؛ قد تكون الجلسة منتهية (404/419)':'';var net=window.witNativeSourceNetworkError;var path=window.witNativeSourcePath;var detail=window.witNativeSourceDetail;return 'E:فشل حل المصدر'+(status!==null?' (HTTP '+status+')':'')+(path?'؛ المسار='+path:'')+(detail?'؛ '+detail:'')+stale+(net?'؛ '+net:'');}" +
                 "if(d.sourceLoading)return '';" +
                 "var frame=d.playerContainerEl&&d.playerContainerEl.querySelector('iframe');" +
