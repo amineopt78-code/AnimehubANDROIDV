@@ -169,17 +169,26 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
       // redirects), without query/hash — never from the URL the request started with. A redirected
       // slug/trailing-slash made `<start>/sources` a route that does not exist (HTTP 404).
       const finalWatchPath = watchPageUrl.split('#')[0].split('?')[0].replace(/\/+$/, '');
+      const fallbackSourcesUrl = new URL(finalWatchPath + '/sources').href;
       const sourcesUrl = rawSourcesUrl
         ? new URL(rawSourcesUrl, watchPageUrl).href
-        : new URL(finalWatchPath + '/sources').href;
+        : fallbackSourcesUrl;
       const safeSourcesUrl = requireHost(sourcesUrl, host);
+      const safeFallbackSourcesUrl = requireHost(fallbackSourcesUrl, host);
 
       await sleep(300);
-      const list = await postAjax(safeSourcesUrl, { headers: ajaxHeaders(csrf, watchPageUrl), body: '' });
+      let list = await postAjax(safeSourcesUrl, { headers: ajaxHeaders(csrf, watchPageUrl), body: '' });
+      // Some episode pages advertise a stale AJAX URL. If that exact endpoint is gone,
+      // retry the canonical episode /sources route once; keep POST, CSRF and same-origin checks.
+      let usedSourcesUrl = safeSourcesUrl;
+      if (list.status === 404 && safeFallbackSourcesUrl !== safeSourcesUrl) {
+        list = await postAjax(safeFallbackSourcesUrl, { headers: ajaxHeaders(csrf, watchPageUrl), body: '' });
+        usedSourcesUrl = safeFallbackSourcesUrl;
+      }
       if (list.status === 429) return { links: [], notes: ['Witanime يحدّ الطلبات حاليًا (HTTP 429). أعد المحاولة بعد دقيقة.'] };
       if (list.status < 200 || list.status > 299) {
         const detail = (typeof list.data === 'string' ? plainText(list.data) : JSON.stringify(list.data ?? '')).slice(0, 160);
-        throw new SourceError('قائمة السيرفرات: HTTP ' + list.status + ' عند ' + safeSourcesUrl + (detail ? ' · ' + detail : ''));
+        throw new SourceError('قائمة السيرفرات: HTTP ' + list.status + ' عند ' + usedSourcesUrl + (detail ? ' · ' + detail : ''));
       }
       let servers;
       try { servers = parseServers(JSON.parse(list.data)); } catch { throw new SourceError('قائمة سيرفرات Witanime بصيغة غير متوقعة.'); }
