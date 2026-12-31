@@ -164,7 +164,7 @@ public class WitanimeWebViewPlugin extends Plugin {
                 + "if(!document.querySelector('meta[name=referrer]'))return '';"
                 + "if(window.witResolveStarted)return '';window.witResolveStarted=true;"
                 + "fetch('/watch/" + kind + "-source/" + token + "',{method:'POST',headers:{Accept:'application/json','X-CSRF-TOKEN':'" + jsEscape(csrf) + "'}})"
-                + ".then(async function(r){if(!r.ok){var body='';try{body=(await r.text()).slice(0,180).replace(/\\s+/g,' ');}catch(e){}window.witResolveError='E:طلب '+kind+'-source أعاد HTTP '+r.status+' · '+r.url+' · '+body;return;}"
+                + ".then(async function(r){if(!r.ok){var body='';try{body=(await r.text()).slice(0,180).replace(/\\s+/g,' ');}catch(e){}window.witResolveError='E:طلب " + kind + "-source أعاد HTTP '+r.status+' · '+r.url+' · '+body;return;}"
                 + "var gate='/watch/" + kind + "-gate/" + token + "';"
                 + ( "download".equals(kind)
                     ? "location.href=gate;"
