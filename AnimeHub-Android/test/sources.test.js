@@ -130,6 +130,31 @@ test('Witanime: يفتح stream-source وgate داخل جلسة WebView نفسه
   assert.equal(s.calls.some(call => new RegExp("/(stream|download)-source/").test(call.url)), false,
     'لا يُعاد إرسال source من HTTP منفصل عن جلسة WebView');
 });
+test('Witanime: يستخدم عنوان الحلقة النهائي الذي أعاده WebView عند فتح رموز السيرفرات', async () => {
+  const s = site([
+    [/\\/watch\\/old-slug\\/25$/, ok('<meta name="csrf-token" content="HTTP-CSRF">')],
+    [/\\/watch\\/old-slug\\/25\\/sources$/, { status: 404, headers: {}, data: 'Not Found' }]
+  ]);
+  const resolved = [];
+  const w = createSources({
+    request: s.request,
+    ...noSleep,
+    webViewSources: async () => ({
+      watchUrl: WIT + '/watch/new-slug/25/',
+      csrfToken: 'WEB-CSRF',
+      players: { '720p': [{ token: 'a'.repeat(64), label: 'Mega' }] }
+    }),
+    webViewResolve: async args => {
+      resolved.push(args);
+      return { url: 'https://mega.nz/file/abc#key' };
+    }
+  }).witanime;
+  const result = await w.links(WIT + '/watch/old-slug/25');
+  assert.equal(result.links.length, 1);
+  assert.equal(resolved[0].watchUrl, WIT + '/watch/new-slug/25/');
+  assert.equal(resolved[0].csrfToken, 'WEB-CSRF');
+});
+
 test('Witanime: يتوقف عند أول HTTP 429 ويعيد ما نجح قبله فقط', async () => {
   const s = witanimeSite({ rateLimitAt: 2 });
   const { links, notes } = await resolvePlayLinks(createSources({ request: s.request, ...noSleep }), 'witanime', WIT + '/watch/anime/1');
