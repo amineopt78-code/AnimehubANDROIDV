@@ -23,9 +23,23 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
     'Sec-Fetch-Dest': 'document', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Site': referer ? 'same-origin' : 'none', ...(referer ? { Referer: referer } : {})
   });
   const ajaxHeaders = (csrf, referer) => ({
-    Accept: 'application/json', 'X-CSRF-TOKEN': csrf, Origin: baseUrl, Referer: referer,
+    Accept: 'application/json', 'X-CSRF-TOKEN': csrf, Origin: new URL(referer).origin, Referer: referer,
     'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Mode': 'cors', 'Sec-Fetch-Dest': 'empty'
   });
+
+  // Some mirrors redirect the AJAX route to its canonical trailing-slash URL.
+  // Do not let a 301/302 silently turn this POST into a GET.
+  async function postAjax(url, options) {
+    let response = await http.post(url, { ...options, followRedirects: false });
+    if ([301, 302, 303, 307, 308].includes(response.status) && response.headers.location) {
+      const redirected = requireHost(new URL(response.headers.location, url).href, host);
+      if (new URL(redirected).origin !== new URL(url).origin) {
+        throw new SourceError('رفض تحويل طلب Witanime إلى نطاق آخر.');
+      }
+      response = await http.post(redirected, { ...options, followRedirects: false });
+    }
+    return response;
+  }
 
   function parseServers(root) {
     const out = [];
@@ -161,7 +175,7 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
       const safeSourcesUrl = requireHost(sourcesUrl, host);
 
       await sleep(300);
-      const list = await http.post(safeSourcesUrl, { headers: ajaxHeaders(csrf, watchPageUrl), body: '' });
+      const list = await postAjax(safeSourcesUrl, { headers: ajaxHeaders(csrf, watchPageUrl), body: '' });
       if (list.status === 429) return { links: [], notes: ['Witanime يحدّ الطلبات حاليًا (HTTP 429). أعد المحاولة بعد دقيقة.'] };
       if (list.status < 200 || list.status > 299) {
         const detail = (typeof list.data === 'string' ? plainText(list.data) : JSON.stringify(list.data ?? '')).slice(0, 160);
