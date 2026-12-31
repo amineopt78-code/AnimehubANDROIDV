@@ -115,6 +115,24 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
     } catch { return false; }
   }
 
+  // Map only providers that the app's external-server launcher already supports.
+  function serverCodeFor(label, value) {
+    const name = String(label || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const aliases = { PIXELDRAIN: 'PD', PIXELDRAIN2: 'PD', MEDIAFIRE: 'MF', MEDIAFIRE2: 'MF2', GOFILE: 'GOFILE', STREAMWISH: 'STREAMWISH', VIDHIDE: 'VIDHIDE', MEGA: 'MEGA' };
+    if (['PD','MF','MF2','GOFILE','STREAMWISH','VIDHIDE','MEGA'].includes(name)) return name;
+    if (aliases[name]) return aliases[name];
+    try {
+      const host = new URL(value).hostname.toLowerCase().replace(/^www\./, '');
+      if (/(^|\.)pixeldrain\.(com|net|dev)$/.test(host)) return 'PD';
+      if (/(^|\.)mediafire\.com$/.test(host)) return 'MF';
+      if (/(^|\.)gofile\.io$/.test(host)) return 'GOFILE';
+      if (/(^|\.)streamwish\.(to|com|net)$/.test(host)) return 'STREAMWISH';
+      if (/(^|\.)vidhide\.(com|to|net)$/.test(host)) return 'VIDHIDE';
+      if (/(^|\.)mega\.(nz|co\.nz)$/.test(host)) return 'MEGA';
+    } catch { }
+    return '';
+  }
+
   async function findEpisodeUrl(titles, episode) {
     const names = [...new Set((Array.isArray(titles) ? titles : [titles])
       .map(value => String(value || '').trim()).filter(Boolean))].slice(0, 5);
@@ -259,7 +277,7 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
         if (result.failed) notes.push(`السيرفر ${server.label}: ${result.failed}`);
         else links.push({
           label: (server.isStream ? '' : 'تحميل · ') + `${server.label} ${server.quality}`.trim(), url: result.url, kind: classifyUrl(result.url),
-          quality: Number(server.quality.replace(/\D/g, '')) || null, headers: { Referer: baseUrl + '/' }, serverCode: isMegaUrl(result.url) ? 'WITANIME_MEGA' : 'WITANIME'
+          quality: Number(String(server.quality).replace(/\D/g, '')) || null, headers: { Referer: baseUrl + '/' }, serverCode: serverCodeFor(server.label, result.url)
         });
         if (onlyMega && isMegaUrl(result.url)) break;
         if (index < ordered.length - 1) await sleep(gateDelayMs);
