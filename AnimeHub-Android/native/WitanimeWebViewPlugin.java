@@ -165,7 +165,7 @@ public class WitanimeWebViewPlugin extends Plugin {
                 "dbg=window.witDbg.slice();var ks=[];try{ks=Reflect.ownKeys(p._x_dataStack[0]).map(String);}catch(e){}dbg.unshift('keys:'+ks.join(','));" +
                 "}catch(e){dbg.push('dbgerr:'+e.message);}" +
                 "var dbgText=dbg.join(' | ').replace(/[A-Fa-f0-9]{24,}/g,'<hex>').slice(0,5000);" +
-                "return 'R:'+JSON.stringify({players:d.players||{},downloads:d.downloads||{},csrfToken:m?m.content:'',dbg:dbgText});"
+                "return 'R:'+JSON.stringify({players:d.players||{},downloads:d.downloads||{},csrfToken:m?m.content:'',dbg:dbgText});" +
                 "})()";
         view.evaluateJavascript(script, raw -> {
             if (activeView != view || activeCall == null) return;
