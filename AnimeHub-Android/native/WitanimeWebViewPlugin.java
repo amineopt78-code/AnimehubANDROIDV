@@ -146,21 +146,21 @@ public class WitanimeWebViewPlugin extends Plugin {
         if (activeView != view || activeCall == null) return;
         if (expired()) { fail("انتهت مهلة تحميل بيانات سيرفرات Witanime"); return; }
         String script = "(function(){"
-                + "var status=document.documentElement&&document.documentElement.dataset.status;"
-                + "if(status)return 'E:رفض Witanime صفحة الحلقة ('+status+')';"
-                + "var p=document.querySelector('[x-data^=\\\"watchPlayer(\\\"]');"
-                + "if(!p||!window.Alpine||!p._x_dataStack)return '';"
-                + "var d=Alpine.$data(p);if(!d.sourcesLoaded)return '';"
-                + "if(d.sourcesError)return 'E:Witanime رفض تحميل قائمة السيرفرات';"
-                + "var m=document.querySelector('meta[name=csrf-token]');"
-                + "var dbg=[];try{var ks=[];for(var k in d){ks.push(k);}dbg.push('keys:'+ks.join(','));"+
-                + "for(var i=0;i<ks.length;i++){try{var ds=Object.getOwnPropertyDescriptor(d,ks[i]);var fv=ds&&ds.value;"+
-                + "if(typeof fv==='function'){var src=String(fv);if(/-source|-gate/.test(src))dbg.push('fn '+ks[i]+':'+src.slice(0,1500));}}catch(e){}}"+
-                + "var ss=document.scripts;for(var j=0;j<ss.length;j++){var t=ss[j].textContent||'';var ix=t.indexOf('-source');"+
-                + "if(ix>=0)dbg.push('script:'+t.slice(Math.max(0,ix-500),ix+500));}}catch(e){dbg.push('dbgerr:'+e.message);}"+
-                + "var dbgText=dbg.join(' | ').replace(/[A-Fa-f0-9]{24,}/g,'<hex>').slice(0,4000);"+
-                + "return 'R:'+JSON.stringify({players:d.players||{},downloads:d.downloads||{},csrfToken:m?m.content:'',dbg:dbgText});"
-                + "})()";
+                "var status=document.documentElement&&document.documentElement.dataset.status;"
+                "if(status)return 'E:رفض Witanime صفحة الحلقة ('+status+')';"
+                "var p=document.querySelector('[x-data^=\\\"watchPlayer(\\\"]');"
+                "if(!p||!window.Alpine||!p._x_dataStack)return '';"
+                "var d=Alpine.$data(p);if(!d.sourcesLoaded)return '';"
+                "if(d.sourcesError)return 'E:Witanime رفض تحميل قائمة السيرفرات';"
+                "var m=document.querySelector('meta[name=csrf-token]');"
+                "var dbg=[];try{var ks=[];for(var k in d){ks.push(k);}dbg.push('keys:'+ks.join(','));"+
+                "for(var i=0;i<ks.length;i++){try{var ds=Object.getOwnPropertyDescriptor(d,ks[i]);var fv=ds&&ds.value;"+
+                "if(typeof fv==='function'){var src=String(fv);if(/-source|-gate/.test(src))dbg.push('fn '+ks[i]+':'+src.slice(0,1500));}}catch(e){}}"+
+                "var ss=document.scripts;for(var j=0;j<ss.length;j++){var t=ss[j].textContent||'';var ix=t.indexOf('-source');"+
+                "if(ix>=0)dbg.push('script:'+t.slice(Math.max(0,ix-500),ix+500));}}catch(e){dbg.push('dbgerr:'+e.message);}"+
+                "var dbgText=dbg.join(' | ').replace(/[A-Fa-f0-9]{24,}/g,'<hex>').slice(0,4000);"+
+                "return 'R:'+JSON.stringify({players:d.players||{},downloads:d.downloads||{},csrfToken:m?m.content:'',dbg:dbgText});"
+                "})()";
         view.evaluateJavascript(script, raw -> {
             if (activeView != view || activeCall == null) return;
             try {
@@ -183,15 +183,15 @@ public class WitanimeWebViewPlugin extends Plugin {
         if (activeView != view || activeCall == null) return;
         if (expired()) { failKeepPage("انتهت مهلة فتح سيرفر Witanime"); return; }
         String script = "(function(){"
-                + "window.witResolveStarted=false;window.witResolveError='';"
-                + "if(window.witResolveStarted)return '';window.witResolveStarted=true;"
-                + "fetch('/watch/" + kind + "-source/' + encodeURIComponent('" + jsEscape(token) + "'),{method:'POST',credentials:'include',cache:'no-store',headers:{Accept:'application/json','X-CSRF-TOKEN':'" + jsEscape(csrf) + "'},body:''})"
-                + ".then(async function(r){if(!r.ok){var body='';try{body=(await r.text()).slice(0,180).replace(/\\s+/g,' ');}catch(e){}window.witResolveError='E:طلب " + kind + "-source أعاد HTTP '+r.status+' · '+r.url+' · '+body;return;}"
-                + "var gate='/watch/" + kind + "-gate/" + token + "';"
+                "window.witResolveStarted=false;window.witResolveError='';"
+                "if(window.witResolveStarted)return '';window.witResolveStarted=true;"
+                "fetch('/watch/" + kind + "-source/' + encodeURIComponent('" + jsEscape(token) + "'),{method:'POST',credentials:'include',cache:'no-store',headers:{Accept:'application/json','X-CSRF-TOKEN':'" + jsEscape(csrf) + "'},body:''})"
+                ".then(async function(r){if(!r.ok){var body='';try{body=(await r.text()).slice(0,180).replace(/\\s+/g,' ');}catch(e){}window.witResolveError='E:طلب " + kind + "-source أعاد HTTP '+r.status+' · '+r.url+' · '+body;return;}"
+                "var gate='/watch/" + kind + "-gate/" + token + "';"
                 + ( "download".equals(kind)
                     ? "location.href=gate;"
                     : "var f=document.createElement('iframe');f.referrerPolicy='no-referrer';f.style.display='none';f.src=gate;document.body.appendChild(f);" )
-                + "}).catch(function(e){window.witResolveError='E:'+e.message;});return 'S:';})()";
+                "}).catch(function(e){window.witResolveError='E:'+e.message;});return 'S:';})()";
         view.evaluateJavascript(script, raw -> {
             if (activeView != view || activeCall == null) return;
             try {
