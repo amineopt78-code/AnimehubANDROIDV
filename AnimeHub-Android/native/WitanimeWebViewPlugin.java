@@ -196,7 +196,7 @@ public class WitanimeWebViewPlugin extends Plugin {
 
     private void checkUnlock(WebView view) {
         if (activeView != view || activeCall == null) return;
-        if (expired()) { fail("انتهت مهلة فتح سيرفر Witanime"); return; }
+        if (expired()) { failKeepPage("انتهت مهلة فتح سيرفر Witanime"); return; }
         view.evaluateJavascript("(function(){return window.witResolveError||''})()", raw -> {
             if (activeView != view || activeCall == null) return;
             try {
