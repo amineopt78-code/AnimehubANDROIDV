@@ -65,6 +65,7 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
         const result = await webViewResolve({ watchUrl, kind, token: server.token, csrfToken: csrf });
         const resolved = String(result?.url || '');
         if (!/^https:\/\//i.test(resolved)) return { failed: 'WebView لم يُرجع رابط HTTPS صالحًا' };
+        if (isKnownInterstitial(resolved)) return { failed: 'Witanime أعاد نطاق تحويل وسيطًا وليس رابط تشغيل' };
         return { url: resolved };
       } catch (error) {
         return { failed: error?.message || 'تعذر فتح السيرفر داخل WebView' };
@@ -82,6 +83,7 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
     if (!target) return { failed: `HTTP ${gate.status} من ${kind}-gate أو لم يُرجع تحويلًا` };
     const resolved = new URL(target, baseUrl).href;
     if (!resolved.startsWith('https://')) return { failed: 'الرابط غير مشفّر (HTTPS فقط)' };
+    if (isKnownInterstitial(resolved)) return { failed: 'Witanime أعاد نطاق تحويل وسيطًا وليس رابط تشغيل' };
     return { url: resolved };
   }
 
@@ -106,6 +108,13 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
     }
     return out;
   }
+  function isKnownInterstitial(value) {
+    try {
+      const host = new URL(value).hostname.toLowerCase();
+      return host === 'displayendpointstarring.com' || host.endsWith('.displayendpointstarring.com');
+    } catch { return false; }
+  }
+
   function isMegaUrl(value) {
     try {
       const u = new URL(value);
