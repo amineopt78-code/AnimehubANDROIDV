@@ -602,6 +602,7 @@ function playEpisode(a, number) {
   state.stopPlayer = () => clearTimeout(watchdog);
   const tracks = [];
   const streams = [];
+  let witanimeDiscovered = [];
   let currentUrl = url;
   let currentCandidateUrl = '';
   let candidateGeneration = 0;
@@ -787,6 +788,28 @@ function playEpisode(a, number) {
         group.append(heading, qualities);
         cloudBox.append(group);
       }
+    }
+    const resolvedKeys = new Set(cloud.map(candidate => String(candidate.server || '').toUpperCase() + '|' + String(candidate.quality || '')));
+    const pending = witanimeDiscovered.filter(item => !resolvedKeys.has(String(item.serverCode || '').toUpperCase() + '|' + String(item.quality || '')));
+    for (const item of pending) {
+      const group = document.createElement('div');
+      group.className = 'server-provider-group';
+      const heading = document.createElement('h4');
+      heading.className = 'server-provider-title';
+      heading.textContent = String(item.label || 'سيرفر Witanime');
+      const qualities = document.createElement('div');
+      qualities.className = 'server-quality-list';
+      const row = document.createElement('div');
+      row.className = 'server-choice-row';
+      const unavailable = document.createElement('button');
+      unavailable.type = 'button';
+      unavailable.className = 'server-choice';
+      unavailable.disabled = true;
+      unavailable.textContent = (item.quality ? item.quality + 'p' : 'متاح في الصفحة') + ' · لم يُحل الرابط بعد';
+      row.append(unavailable);
+      qualities.append(row);
+      group.append(heading, qualities);
+      cloudBox.append(group);
     }
     anivexaBox.replaceChildren();
     if (!anivexa.length) anivexaBox.innerHTML = '<p class="server-empty">جارٍ البحث عن سيرفرات المشاهدة...</p>';
@@ -1345,6 +1368,7 @@ function playEpisode(a, number) {
           }
           const result = await witanimeMegaSource.links(watchUrl);
           if (!alive() || controller.signal.aborted) return;
+          witanimeDiscovered = Array.isArray(result.discovered) ? result.discovered : [];
           const supported = new Set(['PD', 'MF', 'MF2', 'GOFILE', 'STREAMWISH', 'VIDHIDE', 'MEGA', 'WITANIME_MEGA', 'WITANIME_YONAPLAY', 'WITANIME_GOOGLE', 'WITANIME_HGCLOUD', 'WITANIME_4SHARED']);
           const externalLinks = (result.links || []).filter(link => supported.has(String(link.serverCode || '').toUpperCase()));
           let added = 0;
