@@ -165,6 +165,22 @@ test('Witanime: the /sources fallback is built from the final episode URL after 
   assert.equal(post.headers.Referer, WIT + '/watch/new-slug/25/?utm=1');
 });
 
+test('Witanime: keeps POST when the sources endpoint redirects to its canonical URL', async () => {
+  const s = site([
+    [/\\/watch\\/anime\\/1$/, ok('<meta name="csrf-token" content="CSRF1">')],
+    [/\\/watch\\/anime\\/1\\/sources$/, { status: 302, headers: { location: '/watch/anime/1/sources/' }, data: '' }],
+    [/\\/watch\\/anime\\/1\\/sources\\/$/, ok(JSON.stringify({ players: {} }))]
+  ]);
+  const result = await createSources({ request: s.request, ...noSleep }).witanime.links(WIT + '/watch/anime/1');
+  assert.deepEqual(result.links, []);
+  const posts = s.calls.filter(call => call.method === 'POST');
+  assert.deepEqual(posts.map(call => call.url), [
+    WIT + '/watch/anime/1/sources',
+    WIT + '/watch/anime/1/sources/'
+  ]);
+  assert.ok(posts.every(call => call.headers['X-CSRF-TOKEN'] === 'CSRF1'));
+});
+
 test('Witanime: an explicit sourcesUrl declared by the page is still preferred over the fallback', async () => {
   const s = site([
     [/\/watch\/anime\/1$/, ok('<meta name="csrf-token" content="CSRF1"><script>x={sourcesUrl:"\\/api\\/ep\\/9\\/sources"}</script>')],
