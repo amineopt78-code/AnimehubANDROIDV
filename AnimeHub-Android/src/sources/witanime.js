@@ -123,8 +123,10 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
     if (aliases[name]) return aliases[name];
     // Witanime labels sometimes append quality/version text to the provider name.
     // Match only a known provider token, not arbitrary partial substrings.
-    for (const [alias, code] of Object.entries(aliases)) {
-      if (name.startsWith(alias) || name.endsWith(alias)) return code;
+    // Labels may be prefixed with "تحميل" and suffixed with quality,
+    // e.g. تحميلYONAPLAY720P; match the provider token anywhere in the normalized label.
+    for (const [alias, code] of Object.entries(aliases).sort((a, b) => b[0].length - a[0].length)) {
+      if (name.includes(alias)) return code;
     }
     try {
       const host = new URL(value).hostname.toLowerCase().replace(/^www\./, '');
