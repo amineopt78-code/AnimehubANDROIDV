@@ -1303,11 +1303,35 @@ function playEpisode(a, number) {
       const reportWitanimeStatus = message => {
         const list = $('#witanime-status');
         if (!list) return;
+        const diagnostic = String(message).includes('[تشخيص Witanime]');
         const item = document.createElement('li');
-        item.className = 'error';
+        item.className = diagnostic ? 'info' : 'error';
         const name = document.createElement('b');
-        name.textContent = 'Witanime · Mega';
+        name.textContent = diagnostic ? 'Witanime · التشخيص' : 'Witanime · Mega';
         item.append(name, document.createTextNode(' ' + message));
+        if (diagnostic) {
+          const copy = document.createElement('button');
+          copy.type = 'button';
+          copy.textContent = 'نسخ التشخيص';
+          copy.addEventListener('click', async () => {
+            try {
+              await navigator.clipboard.writeText(String(message));
+              copy.textContent = 'تم النسخ';
+            } catch (_) {
+              const area = document.createElement('textarea');
+              area.value = String(message);
+              area.setAttribute('readonly', '');
+              area.style.position = 'fixed';
+              area.style.opacity = '0';
+              document.body.append(area);
+              area.select();
+              try { document.execCommand('copy'); copy.textContent = 'تم النسخ'; }
+              catch (_) { copy.textContent = 'تعذر النسخ'; }
+              area.remove();
+            }
+          });
+          item.append(document.createTextNode(' '), copy);
+        }
         list.replaceChildren(item);
       };
       const witanimeTitles = [...new Set([a.title, a.titleJa, ...(Array.isArray(a.names) ? a.names : [])]
@@ -1332,7 +1356,9 @@ function playEpisode(a, number) {
             });
           }
           renderSourceOptions();
-          if (!megaLinks.length) reportWitanimeStatus(result.notes?.join(' ') || 'لم يظهر سيرفر Mega لهذه الحلقة.');
+          const diagnostic = (result.notes || []).filter(note => String(note).includes('[تشخيص Witanime]'));
+          if (diagnostic.length) reportWitanimeStatus(diagnostic.join(' '));
+          else if (!megaLinks.length) reportWitanimeStatus(result.notes?.join(' ') || 'لم يظهر سيرفر Mega لهذه الحلقة.');
         })
         .catch(error => {
           if (!alive() || controller.signal.aborted) return;
