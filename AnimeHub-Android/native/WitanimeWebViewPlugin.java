@@ -153,7 +153,13 @@ public class WitanimeWebViewPlugin extends Plugin {
                 + "var d=Alpine.$data(p);if(!d.sourcesLoaded)return '';"
                 + "if(d.sourcesError)return 'E:Witanime رفض تحميل قائمة السيرفرات';"
                 + "var m=document.querySelector('meta[name=csrf-token]');"
-                + "return 'R:'+JSON.stringify({players:d.players||{},downloads:d.downloads||{},csrfToken:m?m.content:''});"
+                + "var dbg=[];try{var ks=[];for(var k in d){ks.push(k);}dbg.push('keys:'+ks.join(','));"+
+                + "for(var i=0;i<ks.length;i++){try{var ds=Object.getOwnPropertyDescriptor(d,ks[i]);var fv=ds&&ds.value;"+
+                + "if(typeof fv==='function'){var src=String(fv);if(/-source|-gate/.test(src))dbg.push('fn '+ks[i]+':'+src.slice(0,1500));}}catch(e){}}"+
+                + "var ss=document.scripts;for(var j=0;j<ss.length;j++){var t=ss[j].textContent||'';var ix=t.indexOf('-source');"+
+                + "if(ix>=0)dbg.push('script:'+t.slice(Math.max(0,ix-500),ix+500));}}catch(e){dbg.push('dbgerr:'+e.message);}"+
+                + "var dbgText=dbg.join(' | ').replace(/[A-Fa-f0-9]{24,}/g,'<hex>').slice(0,4000);"+
+                + "return 'R:'+JSON.stringify({players:d.players||{},downloads:d.downloads||{},csrfToken:m?m.content:'',dbg:dbgText});"
                 + "})()";
         view.evaluateJavascript(script, raw -> {
             if (activeView != view || activeCall == null) return;
