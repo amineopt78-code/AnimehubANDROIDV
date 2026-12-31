@@ -1387,7 +1387,9 @@ function playEpisode(a, number) {
           renderSourceOptions();
           const diagnostics = (result.notes || []).filter(note => String(note).includes('[تشخيص Witanime]'));
           const failures = (result.notes || []).filter(note => !String(note).includes('[تشخيص Witanime]'));
-          const statusNotes = [...diagnostics, ...failures];
+          const statusNotes = [...failures, ...diagnostics];
+          // Keep real per-server failures ahead of the verbose page-code diagnostic so
+          // the 5000-character UI limit cannot hide why each source failed.
           if (statusNotes.length) reportWitanimeStatus(statusNotes.join(' ').slice(0, 5000));
           if (!added && !statusNotes.length) reportWitanimeStatus('لم يظهر أي سيرفر خارجي مدعوم لهذه الحلقة.');
         })
