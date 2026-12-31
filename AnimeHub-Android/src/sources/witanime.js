@@ -268,6 +268,7 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
       }
       if (!unlockCsrf) throw new SourceError('لم يعثر Witanime على رمز CSRF صالح.');
 
+      const discovered = servers.map(server => ({ label: String(server.label || (server.isStream ? 'مشاهدة' : 'تحميل')), quality: Number(String(server.quality).replace(/\\D/g, '')) || null, isStream: Boolean(server.isStream) }));
       const ordered = servers.sort((a, b) => Number(/mega/i.test(b.label)) - Number(/mega/i.test(a.label)) || Number(b.isStream) - Number(a.isStream)).slice(0, MAX_SERVERS);
       const links = [], notes = [];
       // Temporary diagnostics: page-side source of the site's own *-source/*-gate calls (hex tokens redacted).
@@ -290,7 +291,7 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
         if (index < ordered.length - 1) await sleep(gateDelayMs);
       }
       const seen = new Set();
-      return { links: links.filter(l => !seen.has(l.url) && seen.add(l.url)), notes };
+      return { links: links.filter(l => !seen.has(l.url) && seen.add(l.url)), discovered, notes };
     }
   };
 }
