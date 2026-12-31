@@ -32,6 +32,7 @@ const witanimeWebView = Capacitor.isNativePlatform() && Capacitor.isPluginAvaila
   ? registerPlugin('WitanimeWebView') : null;
 const witanimeMegaSource = createWitanime({
   webViewSources: witanimeWebView ? async url => witanimeWebView.getSources({ url }) : null,
+  webViewResolve: witanimeWebView ? async args => witanimeWebView.resolveServer(args) : null,
   request: async ({ method, url, headers, body }) => {
     if (Capacitor.isNativePlatform()) {
       const response = await CapacitorHttp.request({
