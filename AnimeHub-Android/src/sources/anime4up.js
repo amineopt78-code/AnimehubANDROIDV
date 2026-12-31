@@ -18,7 +18,7 @@ function anchors(html) {
   const out = [];
   for (const m of String(html || '').matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
     const a = attrs(m[1]);
-    if (a.href) out.push({ href: a.href, title: text(m[2]) || a.title || a.alt || '' });
+    if (a.href) out.push({ href: a.href, title: text(m[2]) || a.title || a.alt || '', className: a.class || '' });
   }
   return out;
 }
@@ -52,10 +52,21 @@ export function createAnime4up({ request, baseUrl = BASE }) {
       const url = new URL('/', base);
       url.searchParams.set('s', title);
       const res = http.requireOk(await http.get(url.href, { headers: docHeaders(base + '/') }), 'بحث Anime4up');
+      const wanted = norm(title);
       const candidates = anchors(res.data).map(a => {
         const href = safeUrl(a.href, res.url || url.href, [baseHost]);
-        if (!href || !/\/(?:anime|anime-movie|movie)\//i.test(new URL(href).pathname)) return null;
-        const score = norm(a.title) === norm(title) ? 3 : norm(a.title).includes(norm(title)) || norm(title).includes(norm(a.title)) ? 2 : 0;
+        if (!href) return null;
+        const path = new URL(href).pathname.toLowerCase();
+        if (/\/(?:episode|watch)\//.test(path) || path === '/' || /\.(?:jpg|jpeg|png|webp|svg)$/i.test(path)) return null;
+        const candidate = norm(a.title);
+        if (!candidate || candidate.length < 3) return null;
+        const exact = candidate === wanted;
+        const includes = candidate.includes(wanted) || wanted.includes(candidate);
+        const wantedTokens = wanted.split(' ').filter(token => token.length > 2);
+        const candidateTokens = new Set(candidate.split(' '));
+        const overlap = wantedTokens.length ? wantedTokens.filter(token => candidateTokens.has(token)).length / wantedTokens.length : 0;
+        const cardBoost = /anime-card-title/i.test(a.className) ? 1 : 0;
+        const score = exact ? 5 + cardBoost : includes ? 4 + cardBoost : overlap >= 0.7 ? 2 + cardBoost : 0;
         return score ? { href, score } : null;
       }).filter(Boolean).sort((a, b) => b.score - a.score);
       if (candidates.length) return candidates[0].href;
