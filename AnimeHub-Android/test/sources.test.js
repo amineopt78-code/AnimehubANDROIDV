@@ -211,10 +211,10 @@ test('AnimeWitcher: PD وMF وMF2 مستقلة ورابطها النهائي م�
 
 test('Witanime: يصنّف Yonaplay وGoogle وHGCloud و4Shared ويُبقي روابطها النهائية', async () => {
   const labels = [
-    ['YonaPlay 720p', 'https://yonaplay.example/embed/ep1', 'WITANIME_YONAPLAY'],
-    ['Google Drive 720p', 'https://drive.google.com/file/d/abc/view', 'WITANIME_GOOGLE'],
-    ['HGCloud 720p', 'https://hgcloud.example/embed/ep1', 'WITANIME_HGCLOUD'],
-    ['4Shared 720p', 'https://www.4shared.com/video/abc/episode.html', 'WITANIME_4SHARED']
+    ['تحميل · YonaPlay 720p', 'https://yonaplay.example/embed/ep1', 'WITANIME_YONAPLAY'],
+    ['تحميل · Google Drive 720p', 'https://drive.google.com/file/d/abc/view', 'WITANIME_GOOGLE'],
+    ['تحميل · HGCloud 720p', 'https://hgcloud.example/embed/ep1', 'WITANIME_HGCLOUD'],
+    ['تحميل · 4Shared 720p', 'https://www.4shared.com/video/abc/episode.html', 'WITANIME_4SHARED']
   ];
   const w = createSources({
     request: site([]).request, ...noSleep,
