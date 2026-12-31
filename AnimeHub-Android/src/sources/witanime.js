@@ -185,13 +185,6 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
         list = await postAjax(safeFallbackSourcesUrl, { headers: ajaxHeaders(csrf, watchPageUrl), body: '' });
         usedSourcesUrl = safeFallbackSourcesUrl;
       }
-      // Diagnostic compatibility fallback: some site revisions may accept the AJAX POST
-      // directly on the episode route instead of the /sources sub-route.
-      const episodePostUrl = new URL(finalWatchPath).href;
-      if (list.status === 404 && episodePostUrl !== usedSourcesUrl) {
-        list = await postAjax(episodePostUrl, { headers: ajaxHeaders(csrf, watchPageUrl), body: '' });
-        usedSourcesUrl = episodePostUrl;
-      }
       if (list.status === 429) return { links: [], notes: ['Witanime يحدّ الطلبات حاليًا (HTTP 429). أعد المحاولة بعد دقيقة.'] };
       if (list.status < 200 || list.status > 299) {
         const detail = (typeof list.data === 'string' ? plainText(list.data) : JSON.stringify(list.data ?? '')).slice(0, 160);
