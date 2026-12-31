@@ -97,7 +97,7 @@ public class WitanimeWebViewPlugin extends Plugin {
                         if (isExternalHttps(uri)) {
                             JSObject result = new JSObject();
                             result.put("url", uri.toString());
-                            finishSuccess(result);
+                            finishSuccess(result, true);
                             return true;
                         }
                         return false;
@@ -107,7 +107,7 @@ public class WitanimeWebViewPlugin extends Plugin {
                         if (isExternalHttps(uri)) {
                             JSObject result = new JSObject();
                             result.put("url", address);
-                            finishSuccess(result);
+                            finishSuccess(result, true);
                         }
                     }
                     @Override public void onReceivedError(WebView v, WebResourceRequest request, WebResourceError error) {
@@ -172,8 +172,9 @@ public class WitanimeWebViewPlugin extends Plugin {
 
     private void pollUnlock(WebView view, String kind, String token, String csrf) {
         if (activeView != view || activeCall == null) return;
-        if (expired()) { fail("انتهت مهلة فتح سيرفر Witanime"); return; }
+        if (expired()) { failKeepPage("انتهت مهلة فتح سيرفر Witanime"); return; }
         String script = "(function(){"
+                + "window.witResolveStarted=false;window.witResolveError='';"
                 + "if(window.witResolveStarted)return '';window.witResolveStarted=true;"
                 + "fetch('/watch/" + kind + "-source/" + token + "',{method:'POST',headers:{Accept:'application/json','X-CSRF-TOKEN':'" + jsEscape(csrf) + "'}})"
                 + ".then(async function(r){if(!r.ok){var body='';try{body=(await r.text()).slice(0,180).replace(/\\s+/g,' ');}catch(e){}window.witResolveError='E:طلب " + kind + "-source أعاد HTTP '+r.status+' · '+r.url+' · '+body;return;}"
@@ -187,7 +188,7 @@ public class WitanimeWebViewPlugin extends Plugin {
             try {
                 Object decoded = new JSONTokener(raw == null ? "null" : raw).nextValue();
                 String value = decoded instanceof String ? (String) decoded : "";
-                if (value.startsWith("E:")) { fail(value.substring(2)); return; }
+                if (value.startsWith("E:")) { failKeepPage(value.substring(2)); return; }
             } catch (Exception ignored) { }
             schedulePoll(() -> checkUnlock(view));
         });
@@ -201,7 +202,7 @@ public class WitanimeWebViewPlugin extends Plugin {
             try {
                 Object decoded = new JSONTokener(raw == null ? "null" : raw).nextValue();
                 String value = decoded instanceof String ? (String) decoded : "";
-                if (value.startsWith("E:")) { fail(value.substring(2)); return; }
+                if (value.startsWith("E:")) { failKeepPage(value.substring(2)); return; }
             } catch (Exception ignored) { }
             schedulePoll(() -> checkUnlock(view));
         });
@@ -244,9 +245,18 @@ public class WitanimeWebViewPlugin extends Plugin {
         if (activePoll != null) handler.removeCallbacks(activePoll);
         activePoll = null;
         activeCall = null;
-        if (keepPage && activeView != null) activeWatchUrl = activeView.getUrl();
+        if (keepPage && activeView != null && isAllowedEpisode(activeView.getUrl())) activeWatchUrl = activeView.getUrl();
         else cleanup();
         if (call != null) call.resolve(result);
+    }
+    private void failKeepPage(String message) {
+        PluginCall call = activeCall;
+        if (activePoll != null) handler.removeCallbacks(activePoll);
+        activePoll = null;
+        activeCall = null;
+        if (activeView != null && isAllowedEpisode(activeView.getUrl())) activeWatchUrl = activeView.getUrl();
+        else cleanup();
+        if (call != null) call.reject(message);
     }
     private void fail(String message) { PluginCall call = activeCall; cleanup(); if (call != null) call.reject(message); }
     private void cleanup() {
