@@ -144,16 +144,16 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
       if (!csrf) throw new SourceError('لم أجد رمز CSRF في صفحة الحلقة؛ غالبًا تغيّر تصميم الموقع.');
       // Witanime has used both a JS property and a data attribute for this endpoint.
       // Resolve relative URLs against the final episode page, not a stale mirror base.
-      const sourcesMatch = body.match(/(?:["']?sourcesUrl["']?)\\s*[:=]\\s*(['"\\x60])([\\s\\S]*?)\\1/i)
-        || body.match(/data-sources-url\\s*=\\s*(['"])(.*?)\\1/i)
-        || body.match(/["']sources_url["']\\s*:\\s*(['"])(.*?)\\1/i);
+      const sourcesMatch = body.match(/(?:["']?sourcesUrl["']?)\s*[:=]\s*(['"\x60])([\s\S]*?)\1/i)
+        || body.match(/data-sources-url\s*=\s*(['"])(.*?)\1/i)
+        || body.match(/["']sources_url["']\s*:\s*(['"])(.*?)\1/i);
       const rawSourcesUrl = sourcesMatch?.[2]
-        ? decodeHtml(sourcesMatch[2]).replace(/\\\\\\//g, '/').trim()
+        ? decodeHtml(sourcesMatch[2]).replace(/\\\//g, '/').trim()
         : '';
       const watchPageUrl = page.url || start;
       const sourcesUrl = rawSourcesUrl
         ? new URL(rawSourcesUrl, watchPageUrl).href
-        : new URL(start.replace(/\\/+$/, '') + '/sources').href;
+        : new URL(start.replace(/\/+$/, '') + '/sources').href;
       const safeSourcesUrl = requireHost(sourcesUrl, host);
 
       await sleep(300);
