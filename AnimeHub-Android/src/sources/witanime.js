@@ -14,7 +14,7 @@ const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 const MAX_SERVERS = 8;
 const CSRF = [/name=['"]csrf-token['"]\s+content=['"]([^'"]+)['"]/, /data-csrf=['"]([^'"]+)['"]/];
 
-export function createWitanime({ request, baseUrl = 'https://witanime.site', sleep = ms => new Promise(r => setTimeout(r, ms)), gateDelayMs = 2000 }) {
+export function createWitanime({ request, baseUrl = 'https://witanime.site', sleep = ms => new Promise(r => setTimeout(r, ms)), gateDelayMs = 2000, webViewSources = null }) {
   const http = createHttp(request, { userAgent: USER_AGENT });
   const host = new URL(baseUrl).hostname;
   const abs = path => new URL(String(path).trim(), baseUrl).href;
@@ -178,21 +178,39 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
 
       await sleep(300);
       let list = await postAjax(safeSourcesUrl, { headers: ajaxHeaders(csrf, watchPageUrl), body: '' });
-      // Some episode pages advertise a stale AJAX URL. If that exact endpoint is gone,
-      // retry the canonical episode /sources route once; keep POST, CSRF and same-origin checks.
+      // A stale advertised route may return 404; retry the canonical /sources URL once.
       let usedSourcesUrl = safeSourcesUrl;
       if (list.status === 404 && safeFallbackSourcesUrl !== safeSourcesUrl) {
         list = await postAjax(safeFallbackSourcesUrl, { headers: ajaxHeaders(csrf, watchPageUrl), body: '' });
         usedSourcesUrl = safeFallbackSourcesUrl;
       }
       if (list.status === 429) return { links: [], notes: ['Witanime يحدّ الطلبات حاليًا (HTTP 429). أعد المحاولة بعد دقيقة.'] };
-      if (list.status < 200 || list.status > 299) {
-        const detail = (typeof list.data === 'string' ? plainText(list.data) : JSON.stringify(list.data ?? '')).slice(0, 160);
-        throw new SourceError('قائمة السيرفرات: HTTP ' + list.status + ' عند ' + usedSourcesUrl + (detail ? ' · ' + detail : ''));
+
+      let servers = [];
+      let unlockCsrf = csrf;
+      let directFailure = '';
+      if (list.status >= 200 && list.status <= 299) {
+        try { servers = parseServers(JSON.parse(list.data)); }
+        catch { directFailure = 'استجابة AJAX ليست JSON صالحًا'; }
+        if (!servers.length && !directFailure) directFailure = 'استجابة AJAX لا تحتوي قائمة سيرفرات';
+      } else {
+        const detail = (typeof list.data === 'string' ? plainText(list.data) : JSON.stringify(list.data ?? '')).slice(0, 120);
+        directFailure = 'HTTP ' + list.status + ' عند ' + usedSourcesUrl + (detail ? ' · ' + detail : '');
       }
-      let servers;
-      try { servers = parseServers(JSON.parse(list.data)); } catch { throw new SourceError('قائمة سيرفرات Witanime بصيغة غير متوقعة.'); }
-      if (!servers.length) return { links: [], notes: ['لا توجد سيرفرات لهذه الحلقة.'] };
+
+      // Current Witanime loads its player data through Alpine.js after page load. If the
+      // direct AJAX route is missing/changed, read the page's own loaded players in Android WebView.
+      // This is a normal page load; challenges and site denials are reported, never bypassed.
+      if (directFailure && webViewSources) {
+        const rendered = await webViewSources(watchPageUrl);
+        if (!rendered || typeof rendered !== 'object') throw new SourceError('WebView Witanime لم يُرجع بيانات صالحة.');
+        unlockCsrf = String(rendered.csrfToken || unlockCsrf);
+        servers = parseServers(rendered);
+        if (!servers.length) throw new SourceError('WebView فتح صفحة Witanime لكن لم يجد سيرفرات. السبب: ' + directFailure);
+      } else if (directFailure) {
+        throw new SourceError('قائمة السيرفرات: ' + directFailure);
+      }
+      if (!unlockCsrf) throw new SourceError('لم يعثر Witanime على رمز CSRF صالح.');
 
       const ordered = servers.sort((a, b) => Number(/mega/i.test(b.label)) - Number(/mega/i.test(a.label)) || Number(b.isStream) - Number(a.isStream)).slice(0, MAX_SERVERS);
       const links = [], notes = [];
