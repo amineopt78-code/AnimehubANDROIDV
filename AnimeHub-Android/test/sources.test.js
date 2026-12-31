@@ -126,12 +126,12 @@ test('AnimeWitcher: PD وMF وMF2 مستقلة ورابطها النهائي م�
 test('Witanime: finds the matching episode and returns only a Mega link with its fragment key intact', async () => {
   const mega = 'https://mega.nz/file/FileId_123#DecryptionKey_456';
   const s = site([
-    [/\\/search\\?q=/, ok('<a href="/anime/sample-anime"><h3>Sample Anime</h3></a>')],
-    [/\\/anime\\/sample-anime$/, ok('<div data-episode-list><a href="/watch/anime/1">الحلقة 1</a><a href="/watch/anime/2">الحلقة 2</a></div>')],
-    [/\\/watch\\/anime\\/1$/, ok('<meta name="csrf-token" content="CSRF1">')],
-    [/\\/watch\\/anime\\/1\\/sources$/, ok(JSON.stringify({ players: { '720p': [{ token: 'mega-token', label: 'Mega' }] } }))],
-    [/stream-source\\//, ok('{}')],
-    [/stream-gate\\//, { status: 302, headers: { location: mega }, data: '' }]
+    [/\/search\?q=/, ok('<a href="/anime/sample-anime"><h3>Sample Anime</h3></a>')],
+    [/\/anime\/sample-anime$/, ok('<div data-episode-list><a href="/watch/anime/1">الحلقة 1</a><a href="/watch/anime/2">الحلقة 2</a></div>')],
+    [/\/watch\/anime\/1$/, ok('<meta name="csrf-token" content="CSRF1">')],
+    [/\/watch\/anime\/1\/sources$/, ok(JSON.stringify({ players: { '720p': [{ token: 'mega-token', label: 'Mega' }] } }))],
+    [/stream-source\//, ok('{}')],
+    [/stream-gate\//, { status: 302, headers: { location: mega }, data: '' }]
   ]);
   const witanime = createSources({ request: s.request, ...noSleep }).witanime;
   const watchUrl = await witanime.findEpisodeUrl(['Sample Anime'], 1);
