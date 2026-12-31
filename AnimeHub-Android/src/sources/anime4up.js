@@ -24,8 +24,15 @@ function anchors(html) {
 }
 function episodeNumber(value) {
   const s = text(value);
-  const m = s.match(/(?:الحلقة|episode|ep)?\s*#?\s*(\d{1,4})(?:\D|$)/i);
-  return m ? Number(m[1]) : null;
+  const named = s.match(/(?:الحلقة|episode|ep)\s*#?\s*(\d{1,4})/i);
+  if (named) return Number(named[1]);
+  try {
+    const pathParts = new URL(s).pathname.split('/').filter(Boolean);
+    const last = pathParts[pathParts.length - 1];
+    if (/^\d{1,4}$/.test(last || '')) return Number(last);
+  } catch {}
+  const numbers = s.match(/\d{1,4}/g);
+  return numbers?.length ? Number(numbers[numbers.length - 1]) : null;
 }
 function mediaKind(url) {
   const kind = classifyUrl(url);
@@ -43,7 +50,7 @@ function safeUrl(value, base, allowedHosts) {
 export function createAnime4up({ request, baseUrl = BASE }) {
   const http = createHttp(request, { userAgent: UA });
   const base = new URL(baseUrl).origin;
-  const baseHost = new URL(base).hostname;
+  const baseHost = 'anime4up.rest';
   const docHeaders = referer => ({ Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Upgrade-Insecure-Requests': '1', ...(referer ? { Referer: referer } : {}) });
   const cache = new Map();
 
@@ -86,7 +93,7 @@ export function createAnime4up({ request, baseUrl = BASE }) {
     let episodeLinks = anchors(anime.data).filter(a => /\/episode\//i.test(a.href));
     const first = anime.data.match(/class=["'][^"']*anime-first-ep[^"']*["'][^>]*href=["']([^"']+)["']/i)?.[1]
       || anime.data.match(/<a\b[^>]*href=["']([^"']+)["'][^>]*class=["'][^"']*anime-first-ep/i)?.[1]
-      || anime.data.match(/#episodesList[\s\S]{0,500}?<a\b[^>]*href=["']([^"']+)["']/i)?.[1];
+      || anime.data.match(/id=["']episodesList["'][\s\S]{0,5000}?<a\b[^>]*href=["']([^"']+)["']/i)?.[1];
     const pickEpisode = list => list.map(a => ({
       ...a, url: safeUrl(a.href, animeUrl, [baseHost]), number: episodeNumber(a.title + ' ' + a.href)
     })).find(a => a.url && a.number === ep);
