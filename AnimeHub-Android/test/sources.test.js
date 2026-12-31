@@ -167,9 +167,9 @@ test('Witanime: the /sources fallback is built from the final episode URL after 
 
 test('Witanime: keeps POST when the sources endpoint redirects to its canonical URL', async () => {
   const s = site([
-    [/\\/watch\\/anime\\/1$/, ok('<meta name="csrf-token" content="CSRF1">')],
-    [/\\/watch\\/anime\\/1\\/sources$/, { status: 302, headers: { location: '/watch/anime/1/sources/' }, data: '' }],
-    [/\\/watch\\/anime\\/1\\/sources\\/$/, ok(JSON.stringify({ players: {} }))]
+    [/\/watch\/anime\/1$/, ok('<meta name="csrf-token" content="CSRF1">')],
+    [/\/watch\/anime\/1\/sources$/, { status: 302, headers: { location: '/watch/anime/1/sources/' }, data: '' }],
+    [/\/watch\/anime\/1\/sources\/$/, ok(JSON.stringify({ players: {} }))]
   ]);
   const result = await createSources({ request: s.request, ...noSleep }).witanime.links(WIT + '/watch/anime/1');
   assert.deepEqual(result.links, []);
