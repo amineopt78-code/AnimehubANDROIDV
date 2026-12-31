@@ -164,22 +164,22 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
       let watchPageUrl = start;
       let rendered = null;
       let directPageFailure = '';
-      try {
+      // On Android, keep the entire Witanime flow in one WebView session:
+      // the page, its AJAX-loaded server tokens, and each source unlock must share cookies.
+      // Mixing HTTP page/source requests with a fresh WebView unlock loses that session.
+      if (webViewSources) {
+        rendered = await webViewSources(start);
+        if (!rendered || typeof rendered !== 'object') throw new SourceError('WebView Witanime لم يُرجع بيانات صالحة.');
+        const finalRenderedUrl = String(rendered.watchUrl || '');
+        if (finalRenderedUrl) watchPageUrl = requireHost(finalRenderedUrl, host);
+        csrf = String(rendered.csrfToken || '');
+      } else {
         page = http.requireOk(await http.get(start, { headers: documentHeaders(baseUrl + '/') }), 'صفحة الحلقة');
         body = String(page.data);
         csrf = CSRF.map(re => body.match(re)?.[1]).find(Boolean) || '';
         watchPageUrl = page.url || start;
-      } catch (error) {
-        if (!webViewSources) throw error;
-        directPageFailure = error.message || 'تعذر جلب صفحة الحلقة عبر HTTP';
       }
-      if (!csrf && webViewSources) {
-        rendered = await webViewSources(watchPageUrl);
-        const finalRenderedUrl = String(rendered?.watchUrl || '');
-        if (finalRenderedUrl) watchPageUrl = requireHost(finalRenderedUrl, host);
-        csrf = String(rendered?.csrfToken || '');
-      }
-      if (!csrf) throw new SourceError(directPageFailure || 'لم أجد رمز CSRF في صفحة الحلقة، كما لم يستطع WebView استخراجه.');
+      if (!csrf) throw new SourceError(directPageFailure || 'لم أجد رمز CSRF صالحًا في صفحة الحلقة.');
       if (!page && !rendered) throw new SourceError('تعذر تحميل صفحة الحلقة.');
 
       // Witanime has used both a JS property and a data attribute for this endpoint.
