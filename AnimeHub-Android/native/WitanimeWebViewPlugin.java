@@ -56,7 +56,7 @@ public class WitanimeWebViewPlugin extends Plugin {
                 showWatchPage(view);
                 view.setWebViewClient(new WebViewClient() {
                     @Override public void onPageStarted(WebView v, String address, Bitmap favicon) {
-                        if (!isAllowedEpisode(address)) fail("تم تحويل صفحة Witanime إلى نطاق غير متوقع");
+                        if (!isAllowedWitanimeHost(address)) fail("تم تحويل صفحة Witanime إلى نطاق غير متوقع: " + safeHost(address));
                     }
                     @Override public void onReceivedError(WebView v, WebResourceRequest request, WebResourceError error) {
                         if (request.isForMainFrame()) fail("تعذر تحميل صفحة Witanime داخل WebView");
@@ -351,13 +351,22 @@ public class WitanimeWebViewPlugin extends Plugin {
         return "https".equalsIgnoreCase(scheme) && host != null
                 && !host.equalsIgnoreCase("witanime.site") && !host.toLowerCase().endsWith(".witanime.site");
     }
-    private boolean isAllowedEpisode(String value) {
+    private boolean isAllowedWitanimeHost(String value) {
         try {
             Uri uri = Uri.parse(value);
             String host = uri.getHost();
             return "https".equalsIgnoreCase(uri.getScheme()) && host != null
-                    && (host.equalsIgnoreCase("witanime.site") || host.toLowerCase().endsWith(".witanime.site"))
-                    && uri.getPath() != null && uri.getPath().startsWith("/watch/");
+                    && (host.equalsIgnoreCase("witanime.site") || host.toLowerCase().endsWith(".witanime.site"));
+        } catch (Exception error) { return false; }
+    }
+    private String safeHost(String value) {
+        try { String host = Uri.parse(value).getHost(); return host == null ? "غير معروف" : host; }
+        catch (Exception error) { return "غير معروف"; }
+    }
+    private boolean isAllowedEpisode(String value) {
+        try {
+            Uri uri = Uri.parse(value);
+            return isAllowedWitanimeHost(value) && uri.getPath() != null && uri.getPath().startsWith("/watch/");
         } catch (Exception error) { return false; }
     }
     private void finishSuccess(JSObject result) { PluginCall call = activeCall; cleanup(); if (call != null) call.resolve(result); }
