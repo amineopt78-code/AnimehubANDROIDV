@@ -207,11 +207,15 @@ public class WitanimeWebViewPlugin extends Plugin {
                 "||[];return a.some(function(x){return String(x.token||'')===token;});});" +
                 "if(q===undefined)return 'E:تعذر تحديد جودة سيرفر Witanime';" +
                 "d.selectedQuality=q;" +
-                "var current=d.currentServers||[];" +
+                "var current=(kind==='download'?d.downloadsIn(d.selectedQuality):d.playersIn(d.selectedQuality))||[];" +
                 "var index=current.findIndex(function(x){return String(x.token||'')===token;});" +
-                "if(index<0)return 'E:السيرفر المحدد غير متاح ضمن الإصدار واللغة الحاليين';" +
-                "d.selectedServer=index;d.isPlayerLoaded=" + ("stream".equals(kind) ? "true" : "false") + ";d.focusFrameOnMount=true;" +
-                "Promise.resolve(d.resolveAndMount()).catch(function(e){window.witNativeResolveError=String(e&&e.message||e);});" +
+                "if(index<0)return 'E:السيرفر غير موجود في قائمة '+(kind==='download'?'التحميل':'المشاهدة')+' للجودة المحددة';" +
+                "var own=Object.getOwnPropertyDescriptor(d,'currentServers');" +
+                "try{Object.defineProperty(d,'currentServers',{configurable:true,value:current});}catch(e){return 'E:تعذر تحديد قائمة سيرفرات Witanime: '+String(e&&e.message||e);}" +
+                "d.selectedServer=index;d.isPlayerLoaded=true;d.focusFrameOnMount=true;" +
+                "var pending=d.resolveAndMount();" +
+                "if(own)Object.defineProperty(d,'currentServers',own);else delete d.currentServers;" +
+                "Promise.resolve(pending).catch(function(e){window.witNativeResolveError=String(e&&e.message||e);});" +
                 "return 'S:';" +
                 "}catch(e){return 'E:'+String(e&&e.message||e);}})()";
         view.evaluateJavascript(script, raw -> {
