@@ -191,16 +191,29 @@ public class WitanimeWebViewPlugin extends Plugin {
     private void pollUnlock(WebView view, String kind, String token, String csrf) {
         if (activeView != view || activeCall == null) return;
         if (expired()) { failKeepPage("انتهت مهلة فتح سيرفر Witanime"); return; }
-        String script = "(function(){" +
-                "window.witResolveStarted=false;window.witResolveError='';" +
-                "if(window.witResolveStarted)return '';window.witResolveStarted=true;" +
-                "fetch('/watch/" + kind + "-source/' + encodeURIComponent('" + jsEscape(token) + "'),{method:'POST',credentials:'include',cache:'no-store',headers:{Accept:'application/json','X-CSRF-TOKEN':'" + jsEscape(csrf) + "'},body:''})" +
-                ".then(async function(r){if(!r.ok){var body='';try{body=(await r.text()).slice(0,180).replace(/\\s+/g,' ');}catch(e){}window.witResolveError='E:طلب " + kind + "-source أعاد HTTP '+r.status+' · '+r.url+' · '+body;return;}" +
-                "var gate='/watch/" + kind + "-gate/" + token + "';" +
-                ( "download".equals(kind)
-                    ? "location.href=gate;"
-                    : "var f=document.createElement('iframe');f.referrerPolicy='no-referrer';f.style.display='none';f.src=gate;document.body.appendChild(f);" ) +
-                "}).catch(function(e){window.witResolveError='E:'+e.message;});return 'S:';})()";
+        // Use Witanime's own Alpine resolver instead of recreating its private AJAX request.
+        // resolveAndMount handles the current CSRF, captcha flow, source response and iframe policy.
+        String script = "(function(){try{" +
+                "var p=document.querySelector('[x-data^=\\\"watchPlayer(\\\"]');" +
+                "if(!p||!window.Alpine||!p._x_dataStack)return '';" +
+                "var d=Alpine.$data(p), token='" + jsEscape(token) + "';" +
+                "var all=d.allEntries||[];" +
+                "var item=all.find(function(x){return String(x.token||'')===token;});" +
+                "if(!item)return 'E:لم يعد سيرفر Witanime موجودًا في قائمة الصفحة';" +
+                "d.selectedVersion=d.versionOf(item);d.selectedLang=d.langOf(item);" +
+                "var qualities=d.availableQualities||[];" +
+                "var q=qualities.find(function(q){var a=" +
+                ("download".equals(kind) ? "d.downloadsIn(q)" : "d.playersIn(q)") +
+                "||[];return a.some(function(x){return String(x.token||'')===token;});});" +
+                "if(q===undefined)return 'E:تعذر تحديد جودة سيرفر Witanime';" +
+                "d.selectedQuality=q;" +
+                "var current=d.currentServers||[];" +
+                "var index=current.findIndex(function(x){return String(x.token||'')===token;});" +
+                "if(index<0)return 'E:السيرفر المحدد غير متاح ضمن الإصدار واللغة الحاليين';" +
+                "d.selectedServer=index;d.isPlayerLoaded=true;d.focusFrameOnMount=true;" +
+                "Promise.resolve(d.resolveAndMount()).catch(function(e){window.witNativeResolveError=String(e&&e.message||e);});" +
+                "return 'S:';" +
+                "}catch(e){return 'E:'+String(e&&e.message||e);}})()";
         view.evaluateJavascript(script, raw -> {
             if (activeView != view || activeCall == null) return;
             try {
@@ -214,13 +227,34 @@ public class WitanimeWebViewPlugin extends Plugin {
 
     private void checkUnlock(WebView view) {
         if (activeView != view || activeCall == null) return;
-        if (expired()) { failKeepPage("انتهت مهلة فتح سيرفر Witanime"); return; }
-        view.evaluateJavascript("(function(){return window.witResolveError||''})()", raw -> {
+        if (expired()) { failKeepPage("انتهت مهلة فتح سيرفر Witanime؛ قد يتطلب الموقع إكمال تحقق يدويًا"); return; }
+        String script = "(function(){try{" +
+                "if(window.witNativeResolveError)return 'E:'+window.witNativeResolveError;" +
+                "var p=document.querySelector('[x-data^=\\\"watchPlayer(\\\"]');" +
+                "if(!p||!window.Alpine||!p._x_dataStack)return '';" +
+                "var d=Alpine.$data(p);" +
+                "if(d.sourceError)return 'E:'+String(d.sourceError);" +
+                "if(d.sourceLoading)return '';" +
+                "var frame=d.playerContainerEl&&d.playerContainerEl.querySelector('iframe');" +
+                "if(frame&&frame.src&&frame.src!=='about:blank'){" +
+                "try{var u=new URL(frame.src,location.href);if(u.protocol==='https:'&&u.hostname!=='witanime.site'&&!u.hostname.endsWith('.witanime.site'))return 'U:'+u.href;}catch(e){}}" +
+                "return '';" +
+                "}catch(e){return 'E:'+String(e&&e.message||e);}})()";
+        view.evaluateJavascript(script, raw -> {
             if (activeView != view || activeCall == null) return;
             try {
                 Object decoded = new JSONTokener(raw == null ? "null" : raw).nextValue();
                 String value = decoded instanceof String ? (String) decoded : "";
                 if (value.startsWith("E:")) { failKeepPage(value.substring(2)); return; }
+                if (value.startsWith("U:")) {
+                    Uri uri = Uri.parse(value.substring(2));
+                    if (isExternalHttps(uri)) {
+                        JSObject result = new JSObject();
+                        result.put("url", uri.toString());
+                        finishSuccess(result, true);
+                        return;
+                    }
+                }
             } catch (Exception ignored) { }
             schedulePoll(() -> checkUnlock(view));
         });
