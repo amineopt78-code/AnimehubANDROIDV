@@ -292,3 +292,14 @@ test('Witanime: an explicit sourcesUrl declared by the page is still preferred o
   assert.deepEqual(result.links, []);
   assert.equal(s.calls.find(c => c.method === 'POST').url, WIT + '/api/ep/9/sources');
 });
+
+test('Witanime: تشخيص WebView يظهر في الملاحظات دون تغيير الروابط', async () => {
+  const w = createSources({
+    request: site([]).request, ...noSleep,
+    webViewSources: async () => ({ csrfToken: 'C', players: { '720p': [{ token: 'a'.repeat(64), label: 'Mega' }] }, dbg: 'keys:a,b | fn x:fetch(\'/watch/stream-source/\')' }),
+    webViewResolve: async () => ({ url: 'https://mega.nz/file/abc#key' })
+  }).witanime;
+  const result = await w.links(WIT + '/watch/anime/1');
+  assert.equal(result.links.length, 1);
+  assert.ok(result.notes.some(n => n.includes('[تشخيص Witanime]') && n.includes('stream-source')));
+});
