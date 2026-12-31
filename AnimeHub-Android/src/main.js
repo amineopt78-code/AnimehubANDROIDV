@@ -28,7 +28,10 @@ const DEFAULT_REFERERS = { anizone: DEFAULT_REFERER };
 
 // Witanime's own server list is queried directly; Mega URLs are handed to AZ Player
 // unchanged so its native Mega resolver can use the fragment decryption key.
+const witanimeWebView = Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('WitanimeWebView')
+  ? registerPlugin('WitanimeWebView') : null;
 const witanimeMegaSource = createWitanime({
+  webViewSources: witanimeWebView ? async url => witanimeWebView.getSources({ url }) : null,
   request: async ({ method, url, headers, body }) => {
     if (Capacitor.isNativePlatform()) {
       const response = await CapacitorHttp.request({
