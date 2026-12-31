@@ -148,10 +148,10 @@ public class WitanimeWebViewPlugin extends Plugin {
                 Object decoded = new JSONTokener(raw == null ? "null" : raw).nextValue();
                 String value = decoded instanceof String ? (String) decoded : "";
                 if (value.startsWith("R:")) {
-                    JSONObject payload = new JSONObject(value.substring(2));
+                    JSObject result = new JSObject(new JSONObject(value.substring(2)).toString());
                     String finalUrl = view.getUrl();
-                    if (finalUrl != null && isAllowedEpisode(finalUrl)) payload.put("watchUrl", finalUrl);
-                    finishSuccess(new JSObject(payload.toString()));
+                    if (finalUrl != null && isAllowedEpisode(finalUrl)) result.put("watchUrl", finalUrl);
+                    finishSuccess(result);
                     return;
                 }
                 if (value.startsWith("E:")) { fail(value.substring(2)); return; }
