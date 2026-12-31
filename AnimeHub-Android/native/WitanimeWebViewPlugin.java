@@ -145,13 +145,13 @@ public class WitanimeWebViewPlugin extends Plugin {
     private void pollSources(WebView view) {
         if (activeView != view || activeCall == null) return;
         if (expired()) { fail("انتهت مهلة تحميل بيانات سيرفرات Witanime"); return; }
-        String script = "(function(){"
-                "var status=document.documentElement&&document.documentElement.dataset.status;"
-                "if(status)return 'E:رفض Witanime صفحة الحلقة ('+status+')';"
-                "var p=document.querySelector('[x-data^=\\\"watchPlayer(\\\"]');"
-                "if(!p||!window.Alpine||!p._x_dataStack)return '';"
-                "var d=Alpine.$data(p);if(!d.sourcesLoaded)return '';"
-                "if(d.sourcesError)return 'E:Witanime رفض تحميل قائمة السيرفرات';"
+        String script = "(function(){" +
+                "var status=document.documentElement&&document.documentElement.dataset.status;" +
+                "if(status)return 'E:رفض Witanime صفحة الحلقة ('+status+')';" +
+                "var p=document.querySelector('[x-data^=\\\"watchPlayer(\\\"]');" +
+                "if(!p||!window.Alpine||!p._x_dataStack)return '';" +
+                "var d=Alpine.$data(p);if(!d.sourcesLoaded)return '';" +
+                "if(d.sourcesError)return 'E:Witanime رفض تحميل قائمة السيرفرات';" +
                 "var m=document.querySelector('meta[name=csrf-token]');"
                 "var dbg=[];try{var ks=[];for(var k in d){ks.push(k);}dbg.push('keys:'+ks.join(','));"+
                 "for(var i=0;i<ks.length;i++){try{var ds=Object.getOwnPropertyDescriptor(d,ks[i]);var fv=ds&&ds.value;"+
@@ -182,15 +182,15 @@ public class WitanimeWebViewPlugin extends Plugin {
     private void pollUnlock(WebView view, String kind, String token, String csrf) {
         if (activeView != view || activeCall == null) return;
         if (expired()) { failKeepPage("انتهت مهلة فتح سيرفر Witanime"); return; }
-        String script = "(function(){"
-                "window.witResolveStarted=false;window.witResolveError='';"
-                "if(window.witResolveStarted)return '';window.witResolveStarted=true;"
-                "fetch('/watch/" + kind + "-source/' + encodeURIComponent('" + jsEscape(token) + "'),{method:'POST',credentials:'include',cache:'no-store',headers:{Accept:'application/json','X-CSRF-TOKEN':'" + jsEscape(csrf) + "'},body:''})"
-                ".then(async function(r){if(!r.ok){var body='';try{body=(await r.text()).slice(0,180).replace(/\\s+/g,' ');}catch(e){}window.witResolveError='E:طلب " + kind + "-source أعاد HTTP '+r.status+' · '+r.url+' · '+body;return;}"
-                "var gate='/watch/" + kind + "-gate/" + token + "';"
-                + ( "download".equals(kind)
+        String script = "(function(){" +
+                "window.witResolveStarted=false;window.witResolveError='';" +
+                "if(window.witResolveStarted)return '';window.witResolveStarted=true;" +
+                "fetch('/watch/" + kind + "-source/' + encodeURIComponent('" + jsEscape(token) + "'),{method:'POST',credentials:'include',cache:'no-store',headers:{Accept:'application/json','X-CSRF-TOKEN':'" + jsEscape(csrf) + "'},body:''})" +
+                ".then(async function(r){if(!r.ok){var body='';try{body=(await r.text()).slice(0,180).replace(/\\s+/g,' ');}catch(e){}window.witResolveError='E:طلب " + kind + "-source أعاد HTTP '+r.status+' · '+r.url+' · '+body;return;}" +
+                "var gate='/watch/" + kind + "-gate/" + token + "';" +
+                ( "download".equals(kind)
                     ? "location.href=gate;"
-                    : "var f=document.createElement('iframe');f.referrerPolicy='no-referrer';f.style.display='none';f.src=gate;document.body.appendChild(f);" )
+                    : "var f=document.createElement('iframe');f.referrerPolicy='no-referrer';f.style.display='none';f.src=gate;document.body.appendChild(f);" ) +
                 "}).catch(function(e){window.witResolveError='E:'+e.message;});return 'S:';})()";
         view.evaluateJavascript(script, raw -> {
             if (activeView != view || activeCall == null) return;
