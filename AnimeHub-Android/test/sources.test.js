@@ -165,6 +165,23 @@ test('Witanime: the /sources fallback is built from the final episode URL after 
   assert.equal(post.headers.Referer, WIT + '/watch/new-slug/25/?utm=1');
 });
 
+test('Witanime: retries the canonical /sources route when the advertised endpoint returns 404', async () => {
+  const s = site([
+    [/\/watch\/anime\/1$/, ok('<meta name="csrf-token" content="CSRF1"><script>const cfg={sourcesUrl:"/api/old-episode/sources"}</script>')],
+    [/\/api\/old-episode\/sources$/, { status: 404, headers: {}, data: 'Not Found' }],
+    [/\/watch\/anime\/1\/sources$/, ok(JSON.stringify({ players: {} }))]
+  ]);
+  const result = await createSources({ request: s.request, ...noSleep }).witanime.links(WIT + '/watch/anime/1');
+  assert.deepEqual(result.links, []);
+  const posts = s.calls.filter(call => call.method === 'POST');
+  assert.deepEqual(posts.map(call => call.url), [
+    WIT + '/api/old-episode/sources',
+    WIT + '/watch/anime/1/sources'
+  ]);
+  assert.ok(posts.every(call => call.headers['X-CSRF-TOKEN'] === 'CSRF1'));
+  assert.ok(posts.every(call => call.body === ''));
+});
+
 test('Witanime: keeps POST when the sources endpoint redirects to its canonical URL', async () => {
   const s = site([
     [/\/watch\/anime\/1$/, ok('<meta name="csrf-token" content="CSRF1">')],
