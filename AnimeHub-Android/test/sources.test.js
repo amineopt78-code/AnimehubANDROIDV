@@ -102,7 +102,34 @@ test('Witanime: يمر بالسلسلة كاملة (CSRF ← sources ← token �
 
 test('Witanime: يفتح stream-source وgate داخل جلسة WebView نفسها بعد جلب بيانات Alpine', async () => {
   const s = site([
-    [/\\/watch\\/anime\\/1$/, ok('<meta name="csrf-token" content="CSRF1">')],
+    [new RegExp('watch/anime/1, ok('<meta name="csrf-token" content="CSRF1">')],
+    [new RegExp('/sources, { status: 404, headers: {}, data: 'Not Found' }]
+  ]);
+  let opened = '';
+  const resolved = [];
+  const w = createSources({
+    request: s.request,
+    ...noSleep,
+    webViewSources: async url => {
+      opened = url;
+      return { csrfToken: 'WEB-CSRF', players: { '720p': [{ token: 'a'.repeat(64), label: 'Mega' }] }, downloads: { '480p': [{ token: 'b'.repeat(64), label: 'MediaFire' }] } };
+    },
+    webViewResolve: async args => {
+      resolved.push(args);
+      return { url: args.kind === 'stream' ? 'https://mega.nz/file/abc#key' : 'https://download123.mediafire.com/file.mp4' };
+    }
+  }).witanime;
+  const result = await w.links(WIT + '/watch/anime/1');
+  assert.equal(opened, WIT + '/watch/anime/1');
+  assert.deepEqual(result.links.map(link => link.url), [
+    'https://mega.nz/file/abc#key',
+    'https://download123.mediafire.com/file.mp4'
+  ]);
+  assert.deepEqual(resolved.map(item => item.kind), ['stream', 'download']);
+  assert.ok(resolved.every(item => item.csrfToken === 'WEB-CSRF'));
+  assert.equal(s.calls.some(call => new RegExp('/(stream|download)-source/')/.test(call.url)), false,
+    'لا يُعاد إرسال source من HTTP منفصل عن جلسة WebView');
+});), ok('<meta name="csrf-token" content="CSRF1">')],
     [/\\/sources$/, { status: 404, headers: {}, data: 'Not Found' }]
   ]);
   let opened = '';
@@ -127,7 +154,86 @@ test('Witanime: يفتح stream-source وgate داخل جلسة WebView نفسه
   ]);
   assert.deepEqual(resolved.map(item => item.kind), ['stream', 'download']);
   assert.ok(resolved.every(item => item.csrfToken === 'WEB-CSRF'));
-  assert.equal(s.calls.some(call => /\\/(?:stream|download)-source\\//.test(call.url)), false,
+  assert.equal(s.calls.some(call => new RegExp('/(stream|download)-source/')/.test(call.url)), false,
+    'لا يُعاد إرسال source من HTTP منفصل عن جلسة WebView');
+});), { status: 404, headers: {}, data: 'Not Found' }]
+  ]);
+  let opened = '';
+  const resolved = [];
+  const w = createSources({
+    request: s.request,
+    ...noSleep,
+    webViewSources: async url => {
+      opened = url;
+      return { csrfToken: 'WEB-CSRF', players: { '720p': [{ token: 'a'.repeat(64), label: 'Mega' }] }, downloads: { '480p': [{ token: 'b'.repeat(64), label: 'MediaFire' }] } };
+    },
+    webViewResolve: async args => {
+      resolved.push(args);
+      return { url: args.kind === 'stream' ? 'https://mega.nz/file/abc#key' : 'https://download123.mediafire.com/file.mp4' };
+    }
+  }).witanime;
+  const result = await w.links(WIT + '/watch/anime/1');
+  assert.equal(opened, WIT + '/watch/anime/1');
+  assert.deepEqual(result.links.map(link => link.url), [
+    'https://mega.nz/file/abc#key',
+    'https://download123.mediafire.com/file.mp4'
+  ]);
+  assert.deepEqual(resolved.map(item => item.kind), ['stream', 'download']);
+  assert.ok(resolved.every(item => item.csrfToken === 'WEB-CSRF'));
+  assert.equal(s.calls.some(call => new RegExp('/(stream|download)-source/')/.test(call.url)), false,
+    'لا يُعاد إرسال source من HTTP منفصل عن جلسة WebView');
+});), ok('<meta name="csrf-token" content="CSRF1">')],
+    [new RegExp('/sources, { status: 404, headers: {}, data: 'Not Found' }]
+  ]);
+  let opened = '';
+  const resolved = [];
+  const w = createSources({
+    request: s.request,
+    ...noSleep,
+    webViewSources: async url => {
+      opened = url;
+      return { csrfToken: 'WEB-CSRF', players: { '720p': [{ token: 'a'.repeat(64), label: 'Mega' }] }, downloads: { '480p': [{ token: 'b'.repeat(64), label: 'MediaFire' }] } };
+    },
+    webViewResolve: async args => {
+      resolved.push(args);
+      return { url: args.kind === 'stream' ? 'https://mega.nz/file/abc#key' : 'https://download123.mediafire.com/file.mp4' };
+    }
+  }).witanime;
+  const result = await w.links(WIT + '/watch/anime/1');
+  assert.equal(opened, WIT + '/watch/anime/1');
+  assert.deepEqual(result.links.map(link => link.url), [
+    'https://mega.nz/file/abc#key',
+    'https://download123.mediafire.com/file.mp4'
+  ]);
+  assert.deepEqual(resolved.map(item => item.kind), ['stream', 'download']);
+  assert.ok(resolved.every(item => item.csrfToken === 'WEB-CSRF'));
+  assert.equal(s.calls.some(call => new RegExp('/(stream|download)-source/')/.test(call.url)), false,
+    'لا يُعاد إرسال source من HTTP منفصل عن جلسة WebView');
+});), { status: 404, headers: {}, data: 'Not Found' }]
+  ]);
+  let opened = '';
+  const resolved = [];
+  const w = createSources({
+    request: s.request,
+    ...noSleep,
+    webViewSources: async url => {
+      opened = url;
+      return { csrfToken: 'WEB-CSRF', players: { '720p': [{ token: 'a'.repeat(64), label: 'Mega' }] }, downloads: { '480p': [{ token: 'b'.repeat(64), label: 'MediaFire' }] } };
+    },
+    webViewResolve: async args => {
+      resolved.push(args);
+      return { url: args.kind === 'stream' ? 'https://mega.nz/file/abc#key' : 'https://download123.mediafire.com/file.mp4' };
+    }
+  }).witanime;
+  const result = await w.links(WIT + '/watch/anime/1');
+  assert.equal(opened, WIT + '/watch/anime/1');
+  assert.deepEqual(result.links.map(link => link.url), [
+    'https://mega.nz/file/abc#key',
+    'https://download123.mediafire.com/file.mp4'
+  ]);
+  assert.deepEqual(resolved.map(item => item.kind), ['stream', 'download']);
+  assert.ok(resolved.every(item => item.csrfToken === 'WEB-CSRF'));
+  assert.equal(s.calls.some(call => new RegExp('/(stream|download)-source/')/.test(call.url)), false,
     'لا يُعاد إرسال source من HTTP منفصل عن جلسة WebView');
 });
 test('Witanime: يتوقف عند أول HTTP 429 ويعيد ما نجح قبله فقط', async () => {
