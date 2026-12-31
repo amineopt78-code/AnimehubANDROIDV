@@ -207,9 +207,9 @@ public class WitanimeWebViewPlugin extends Plugin {
                 "||[];return a.some(function(x){return String(x.token||'')===token;});});" +
                 "if(q===undefined)return 'E:تعذر تحديد جودة سيرفر Witanime';" +
                 "d.selectedQuality=q;" +
-                "var current=(kind==='download'?d.downloadsIn(d.selectedQuality):d.playersIn(d.selectedQuality))||[];" +
+                "var current=(" + ("download".equals(kind) ? "d.downloadsIn(d.selectedQuality)" : "d.playersIn(d.selectedQuality)") + ")||[];" +
                 "var index=current.findIndex(function(x){return String(x.token||'')===token;});" +
-                "if(index<0)return 'E:السيرفر غير موجود في قائمة '+(kind==='download'?'التحميل':'المشاهدة')+' للجودة المحددة';" +
+                "if(index<0)return 'E:السيرفر غير موجود في قائمة " + ("download".equals(kind) ? "التحميل" : "المشاهدة") + " للجودة المحددة';" +
                 "var own=Object.getOwnPropertyDescriptor(d,'currentServers');" +
                 "try{Object.defineProperty(d,'currentServers',{configurable:true,value:current});}catch(e){return 'E:تعذر تحديد قائمة سيرفرات Witanime: '+String(e&&e.message||e);}" +
                 "d.selectedServer=index;d.isPlayerLoaded=true;d.focusFrameOnMount=true;" +
