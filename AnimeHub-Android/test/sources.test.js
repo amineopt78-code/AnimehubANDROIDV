@@ -184,10 +184,10 @@ test('Witanime: retries the canonical /sources route when the advertised endpoin
 
 test('Witanime: tries POST on the episode URL without /sources after sources returns 404', async () => {
   const s = site([
-    [/\\/watch\\/anime\\/1$/, ({ method }) => method === 'POST'
+    [/\/watch\/anime\/1$/, ({ method }) => method === 'POST'
       ? ok(JSON.stringify({ players: {} }))
       : ok('<meta name="csrf-token" content="CSRF1">')],
-    [/\\/watch\\/anime\\/1\\/sources$/, { status: 404, headers: {}, data: 'Not Found' }]
+    [/\/watch\/anime\/1\/sources$/, { status: 404, headers: {}, data: 'Not Found' }]
   ]);
   const result = await createSources({ request: s.request, ...noSleep }).witanime.links(WIT + '/watch/anime/1');
   assert.deepEqual(result.links, []);
