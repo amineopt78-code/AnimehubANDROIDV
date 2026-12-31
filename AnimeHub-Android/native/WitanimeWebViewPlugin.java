@@ -179,7 +179,7 @@ public class WitanimeWebViewPlugin extends Plugin {
         String script = "(function(){"
                 + "window.witResolveStarted=false;window.witResolveError='';"
                 + "if(window.witResolveStarted)return '';window.witResolveStarted=true;"
-                + "fetch('/watch/" + kind + "-source/' + encodeURIComponent('" + jsEscape(token) + "'),{method:'POST',credentials:'include',cache:'no-store',referrer:'" + jsEscape(watchUrl) + "',referrerPolicy:'strict-origin-when-cross-origin',headers:{Accept:'application/json','X-CSRF-TOKEN':'" + jsEscape(csrf) + "'},body:''})"
+                + "fetch('/watch/" + kind + "-source/' + encodeURIComponent('" + jsEscape(token) + "'),{method:'POST',credentials:'include',cache:'no-store',headers:{Accept:'application/json','X-CSRF-TOKEN':'" + jsEscape(csrf) + "'},body:''})"
                 + ".then(async function(r){if(!r.ok){var body='';try{body=(await r.text()).slice(0,180).replace(/\\s+/g,' ');}catch(e){}window.witResolveError='E:طلب " + kind + "-source أعاد HTTP '+r.status+' · '+r.url+' · '+body;return;}"
                 + "var gate='/watch/" + kind + "-gate/" + token + "';"
                 + ( "download".equals(kind)
