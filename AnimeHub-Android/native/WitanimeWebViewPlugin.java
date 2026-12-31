@@ -197,7 +197,7 @@ public class WitanimeWebViewPlugin extends Plugin {
                 "var p=document.querySelector('[x-data^=\\\"watchPlayer(\\\"]');" +
                 "if(!p||!window.Alpine||!p._x_dataStack)return '';" +
                 "var d=Alpine.$data(p), token='" + jsEscape(token) + "';" +
-                "if(!window.witNativeFetchProbe){window.witNativeFetchProbe=1;window.witNativeSourceStatus=null;window.witNativeSourceNetworkError='';var originalFetch=window.fetch;window.fetch=function(){var input=arguments[0],href='';try{href=typeof input==='string'?input:(input&&input.url)||'';var u=new URL(href,location.href);var watched=u.origin===location.origin&&/^\\/watch\\/(?:stream|download)-source\\//.test(u.pathname);}catch(e){var watched=false;}var pending=originalFetch.apply(this,arguments);if(watched)return pending.then(function(response){window.witNativeSourceStatus=response.status;return response;},function(error){window.witNativeSourceNetworkError=String(error&&error.name||'NetworkError').slice(0,40);throw error;});return pending;};}" +
+                "if(!window.witNativeFetchProbe){window.witNativeFetchProbe=1;window.witNativeSourceStatus=null;window.witNativeSourceNetworkError='';window.witNativeSourcePath='';var originalFetch=window.fetch;window.fetch=function(){var input=arguments[0],href='';try{href=typeof input==='string'?input:(input&&input.url)||'';var u=new URL(href,location.href);var watched=u.origin===location.origin&&/^\\/watch\\/(?:stream|download)-source\\//.test(u.pathname);}catch(e){var watched=false;}var pending=originalFetch.apply(this,arguments);if(watched)return pending.then(function(response){window.witNativeSourceStatus=response.status;try{window.witNativeSourcePath=new URL(response.url||href,location.href).pathname.replace(/\\/[A-Fa-f0-9]{24,}(?=\\/|$)/g,'/<token>');}catch(e){}return response;},function(error){window.witNativeSourceNetworkError=String(error&&error.name||'NetworkError').slice(0,40);throw error;});return pending;};}" +
                 "window.witNativeSourceStatus=null;window.witNativeSourceNetworkError='';" +
                 "var all=d.allEntries||[];" +
                 "var item=all.find(function(x){return String(x.token||'')===token;});" +
@@ -240,7 +240,7 @@ public class WitanimeWebViewPlugin extends Plugin {
                 "if(!p||!window.Alpine||!p._x_dataStack)return '';" +
                 "var d=Alpine.$data(p);" +
                 "if(d.captchaPending)return 'E:تتطلب هذه المحاولة إكمال تحقق Witanime يدويًا داخل الصفحة';" +
-                "if(d.sourceError){var status=window.witNativeSourceStatus;var stale=d.sourceStale?'؛ قد تكون الجلسة منتهية (404/419)':'';var net=window.witNativeSourceNetworkError;return 'E:فشل حل المصدر'+(status!==null?' (HTTP '+status+')':'')+stale+(net?'؛ '+net:'');}" +
+                "if(d.sourceError){var status=window.witNativeSourceStatus;var stale=d.sourceStale?'؛ قد تكون الجلسة منتهية (404/419)':'';var net=window.witNativeSourceNetworkError;var path=window.witNativeSourcePath;return 'E:فشل حل المصدر'+(status!==null?' (HTTP '+status+')':'')+(path?'؛ المسار='+path:'')+stale+(net?'؛ '+net:'');}" +
                 "if(d.sourceLoading)return '';" +
                 "var frame=d.playerContainerEl&&d.playerContainerEl.querySelector('iframe');" +
                 "if(frame&&frame.src&&frame.src!=='about:blank'){" +
