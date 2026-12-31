@@ -70,18 +70,18 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
   const decodeHtml = value => String(value || '')
     .replace(/&amp;/gi, '&').replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'")
     .replace(/&lt;/gi, '<').replace(/&gt;/gi, '>');
-  const plainText = value => decodeHtml(String(value || '').replace(/<script\\b[\\s\\S]*?<\\/script>/gi, ' ')
-    .replace(/<style\\b[\\s\\S]*?<\\/style>/gi, ' ').replace(/<[^>]+>/g, ' ')).replace(/\\s+/g, ' ').trim();
+  const plainText = value => decodeHtml(String(value || '').replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style\b[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
   const normalizeTitle = value => plainText(value).normalize('NFKC').toLocaleLowerCase()
-    .replace(/[\\u064B-\\u065F\\u0670]/g, '').replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim();
+    .replace(/[\u064B-\u065F\u0670]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   function anchors(html) {
     const out = [];
-    const re = /<a\\b([^>]*)>([\\s\\S]*?)<\\/a>/gi;
+    const re = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
     for (const match of String(html || '').matchAll(re)) {
-      const href = match[1].match(/\\bhref\\s*=\\s*(['"])(.*?)\\1/i)?.[2];
+      const href = match[1].match(/\bhref\s*=\s*(['"])(.*?)\1/i)?.[2];
       if (!href) continue;
-      const title = match[1].match(/\\btitle\\s*=\\s*(['"])(.*?)\\1/i)?.[2] || '';
-      const alt = match[2].match(/\\balt\\s*=\\s*(['"])(.*?)\\1/i)?.[2] || '';
+      const title = match[1].match(/\btitle\s*=\s*(['"])(.*?)\1/i)?.[2] || '';
+      const alt = match[2].match(/\balt\s*=\s*(['"])(.*?)\1/i)?.[2] || '';
       out.push({ href: decodeHtml(href), text: plainText(match[2]), title: plainText(title), alt: plainText(alt) });
     }
     return out;
@@ -90,7 +90,7 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
     try {
       const u = new URL(value);
       return ['mega.nz', 'www.mega.nz', 'mega.co.nz', 'www.mega.co.nz'].includes(u.hostname.toLowerCase())
-        && (u.pathname === '/' || /^\\/(?:file|embed)\\/[A-Za-z0-9_-]+\\/?$/.test(u.pathname))
+        && (u.pathname === '/' || /^\/(?:file|embed)\/[A-Za-z0-9_-]+\/?$/.test(u.pathname))
         && Boolean(u.hash);
     } catch { return false; }
   }
@@ -109,7 +109,7 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
       const results = anchors(search.data).map(item => {
         let target;
         try { target = new URL(item.href, baseUrl); } catch { return null; }
-        if (target.protocol !== 'https:' || target.hostname !== host || !/^\\/(?:anime|movie)\\//.test(target.pathname)) return null;
+        if (target.protocol !== 'https:' || target.hostname !== host || !/^\/(?:anime|movie)\//.test(target.pathname)) return null;
         const title = normalizeTitle([item.text, item.title, item.alt].filter(Boolean).join(' '));
         const score = title === wanted ? 3 : title.includes(wanted) || wanted.includes(title) ? 2 : 0;
         return score ? { url: target.href, score } : null;
@@ -119,9 +119,9 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
         for (const item of anchors(detail.data)) {
           let target;
           try { target = new URL(item.href, baseUrl); } catch { continue; }
-          if (target.protocol !== 'https:' || target.hostname !== host || !/^\\/watch\\//.test(target.pathname)) continue;
-          const pathNumber = Number(target.pathname.match(/\\/(\\d+)\\/?$/)?.[1]);
-          const textNumber = Number(item.text.match(/(?:الحلقة|episode)\\s*(\\d+)/i)?.[1]);
+          if (target.protocol !== 'https:' || target.hostname !== host || !/^\/watch\//.test(target.pathname)) continue;
+          const pathNumber = Number(target.pathname.match(/\/(\d+)\/?$/)?.[1]);
+          const textNumber = Number(item.text.match(/(?:الحلقة|episode)\s*(\d+)/i)?.[1]);
           if (pathNumber === ep || (!pathNumber && textNumber === ep)) {
             episodeCache.set(cacheKey, target.href);
             return target.href;
@@ -166,8 +166,9 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
         if (result.failed) notes.push(`السيرفر ${server.label}: ${result.failed}`);
         else links.push({
           label: (server.isStream ? '' : 'تحميل · ') + `${server.label} ${server.quality}`.trim(), url: result.url, kind: classifyUrl(result.url),
-          quality: Number(server.quality.replace(/\D/g, '')) || null, headers: { Referer: baseUrl + '/' }, serverCode: 'WITANIME'
+          quality: Number(server.quality.replace(/\D/g, '')) || null, headers: { Referer: baseUrl + '/' }, serverCode: isMegaUrl(result.url) ? 'WITANIME_MEGA' : 'WITANIME'
         });
+        if (onlyMega && isMegaUrl(result.url)) break;
         if (index < ordered.length - 1) await sleep(gateDelayMs);
       }
       const seen = new Set();
