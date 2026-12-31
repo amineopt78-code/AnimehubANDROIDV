@@ -210,7 +210,7 @@ public class WitanimeWebViewPlugin extends Plugin {
                 "var current=d.currentServers||[];" +
                 "var index=current.findIndex(function(x){return String(x.token||'')===token;});" +
                 "if(index<0)return 'E:السيرفر المحدد غير متاح ضمن الإصدار واللغة الحاليين';" +
-                "d.selectedServer=index;d.isPlayerLoaded=true;d.focusFrameOnMount=true;" +
+                "d.selectedServer=index;d.isPlayerLoaded="stream".equals(kind);d.focusFrameOnMount=true;" +
                 "Promise.resolve(d.resolveAndMount()).catch(function(e){window.witNativeResolveError=String(e&&e.message||e);});" +
                 "return 'S:';" +
                 "}catch(e){return 'E:'+String(e&&e.message||e);}})()";
