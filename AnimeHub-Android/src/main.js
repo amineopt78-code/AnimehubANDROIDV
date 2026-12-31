@@ -1377,7 +1377,8 @@ function playEpisode(a, number) {
       };
       const witanimeTitles = [...new Set([a.title, a.titleJa, ...(Array.isArray(a.names) ? a.names : [])]
         .map(value => String(value || '').trim()).filter(Boolean))].slice(0, 5);
-      witanimeMegaSource.findEpisodeUrl(witanimeTitles, number)
+      reportWitanimeStatus('موقوف مؤقتًا بناءً على طلبك. لم يتم حذف الكود أو تغيير بقية المصادر.');
+      if (false) witanimeMegaSource.findEpisodeUrl(witanimeTitles, number)
         .then(async watchUrl => {
           if (!alive() || controller.signal.aborted) return;
           if (!watchUrl) {
