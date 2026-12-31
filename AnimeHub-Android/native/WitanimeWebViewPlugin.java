@@ -27,7 +27,7 @@ import org.json.JSONTokener;
 
 @CapacitorPlugin(name = "WitanimeWebView")
 public class WitanimeWebViewPlugin extends Plugin {
-    private static final long TIMEOUT_MS = 30000L;
+    private static final long TIMEOUT_MS = 90000L;
     private static final long POLL_MS = 300L;
     private static final String BLANK_PAGE = "<!doctype html><html><head><meta name=\"referrer\" content=\"no-referrer\"></head><body></body></html>";
     private final Handler handler = new Handler(Looper.getMainLooper());
