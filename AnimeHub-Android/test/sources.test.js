@@ -130,6 +130,35 @@ test('Witanime: يفتح stream-source وgate داخل جلسة WebView نفسه
   assert.equal(s.calls.some(call => new RegExp("/(stream|download)-source/").test(call.url)), false,
     'لا يُعاد إرسال source من HTTP منفصل عن جلسة WebView');
 });
+test('Witanime: Android لا يخلط جلسة HTTP مع WebView عند نجاح جلب الصفحة مباشرة', async () => {
+  const s = site([
+    [/\\/watch\\/anime\\/1$/, ok('<meta name="csrf-token" content="HTTP-CSRF">')],
+    [/\\/watch\\/anime\\/1\\/sources$/, ok(JSON.stringify({ players: { '720p': [{ token: 'http-token', label: 'Mega' }] } }))],
+    [/stream-source\\//, ok('{}')],
+    [/stream-gate\\//, { status: 302, headers: { location: 'https://mega.nz/file/abc#key' }, data: '' }]
+  ]);
+  let opened = '';
+  const resolved = [];
+  const w = createSources({
+    request: s.request,
+    ...noSleep,
+    webViewSources: async url => {
+      opened = url;
+      return { csrfToken: 'WEB-CSRF', players: { '720p': [{ token: 'web-token', label: 'Mega' }] } };
+    },
+    webViewResolve: async args => {
+      resolved.push(args);
+      return { url: 'https://mega.nz/file/abc#key' };
+    }
+  }).witanime;
+  const result = await w.links(WIT + '/watch/anime/1');
+  assert.equal(opened, WIT + '/watch/anime/1');
+  assert.equal(result.links.length, 1);
+  assert.equal(resolved[0].token, 'web-token');
+  assert.equal(resolved[0].csrfToken, 'WEB-CSRF');
+  assert.equal(s.calls.length, 0, 'لا يستخدم HTTP لجلب صفحة الحلقة أو رموزها خارج جلسة WebView');
+});
+
 test('Witanime: يستخدم عنوان الحلقة النهائي الذي أعاده WebView عند فتح رموز السيرفرات', async () => {
   const s = site([
     [/\/watch\/old-slug\/25$/, ok('<meta name="csrf-token" content="HTTP-CSRF">')],
