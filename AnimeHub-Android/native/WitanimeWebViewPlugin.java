@@ -74,7 +74,7 @@ public class WitanimeWebViewPlugin extends Plugin {
         String token = call.getString("token");
         String csrf = call.getString("csrfToken");
         if (!isAllowedEpisode(watchUrl) || !("stream".equals(kind) || "download".equals(kind))
-                || token == null || !token.matches("[A-Fa-f0-9]{1,256}") || csrf == null || csrf.isEmpty()) {
+                || token == null || !token.matches("[A-Fa-f0-9]{64}") || csrf == null || csrf.isEmpty()) {
             call.reject("بيانات فتح سيرفر Witanime غير صالحة");
             return;
         }
