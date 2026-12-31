@@ -124,7 +124,10 @@ public class WitanimeWebViewPlugin extends Plugin {
                 if (reusePage) {
                     pollUnlock(resolveView, kind, token, csrf);
                 } else {
-                    view.loadDataWithBaseURL(watchUrl, BLANK_PAGE, "text/html", "UTF-8", null);
+                    // Load the real episode document before POSTing source tokens. A synthetic
+                    // data: document can suppress the Referer and does not establish the site's
+                    // normal same-origin page context.
+                    view.loadUrl(watchUrl);
                 }
                 scheduleTimeout(call, "انتهت مهلة فتح سيرفر Witanime (30 ثانية)");
             } catch (Exception error) {
@@ -176,7 +179,7 @@ public class WitanimeWebViewPlugin extends Plugin {
         String script = "(function(){"
                 + "window.witResolveStarted=false;window.witResolveError='';"
                 + "if(window.witResolveStarted)return '';window.witResolveStarted=true;"
-                + "fetch('/watch/" + kind + "-source/" + token + "',{method:'POST',headers:{Accept:'application/json','X-CSRF-TOKEN':'" + jsEscape(csrf) + "'}})"
+                + "fetch('/watch/" + kind + "-source/' + encodeURIComponent('" + jsEscape(token) + "'),{method:'POST',credentials:'include',cache:'no-store',referrer:'" + jsEscape(watchUrl) + "',referrerPolicy:'strict-origin-when-cross-origin',headers:{Accept:'application/json','X-CSRF-TOKEN':'" + jsEscape(csrf) + "'},body:''})"
                 + ".then(async function(r){if(!r.ok){var body='';try{body=(await r.text()).slice(0,180).replace(/\\s+/g,' ');}catch(e){}window.witResolveError='E:طلب " + kind + "-source أعاد HTTP '+r.status+' · '+r.url+' · '+body;return;}"
                 + "var gate='/watch/" + kind + "-gate/" + token + "';"
                 + ( "download".equals(kind)
