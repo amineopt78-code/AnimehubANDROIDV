@@ -1385,9 +1385,11 @@ function playEpisode(a, number) {
             added += 1;
           }
           renderSourceOptions();
-          const diagnostic = (result.notes || []).filter(note => String(note).includes('[تشخيص Witanime]'));
-          if (diagnostic.length) reportWitanimeStatus(diagnostic.join(' '));
-          if (!added) reportWitanimeStatus(result.notes?.join(' ') || 'لم يظهر أي سيرفر خارجي مدعوم لهذه الحلقة.');
+          const diagnostics = (result.notes || []).filter(note => String(note).includes('[تشخيص Witanime]'));
+          const failures = (result.notes || []).filter(note => !String(note).includes('[تشخيص Witanime]'));
+          const statusNotes = [...diagnostics, ...failures];
+          if (statusNotes.length) reportWitanimeStatus(statusNotes.join(' ').slice(0, 5000));
+          if (!added && !statusNotes.length) reportWitanimeStatus('لم يظهر أي سيرفر خارجي مدعوم لهذه الحلقة.');
         })
         .catch(error => {
           if (!alive() || controller.signal.aborted) return;
