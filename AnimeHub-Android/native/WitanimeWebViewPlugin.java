@@ -251,12 +251,16 @@ public class WitanimeWebViewPlugin extends Plugin {
                 "if(navigator.userActivation && !navigator.userActivation.hasBeenActive)return 'W:';" +
                 "var p=document.querySelector('[x-data^=\\\"watchPlayer(\\\"]');" +
                 "if(!p||!window.Alpine||!p._x_dataStack)return '';" +
-                "var d=Alpine.$data(p), token='" + jsEscape(token) + "';" +
+                "var d=Alpine.$data(p);" +
+                // Wait for the previous source request; never force a concurrent resolver.
+                "if(d.sourceLoading)return 'B:';" +
+                "var token='" + jsEscape(token) + "';" +
                 "if(!window.witNativeFetchProbe){window.witNativeFetchProbe=1;window.witNativeSourceStatus=null;window.witNativeSourceNetworkError='';window.witNativeSourcePath='';window.witNativeSourceDetail='';var originalFetch=window.fetch;window.fetch=function(){var input=arguments[0],href='';try{href=typeof input==='string'?input:(input&&input.url)||'';var u=new URL(href,location.href);var watched=u.origin===location.origin&&/^\\/watch\\/(?:stream|download)-source\\//.test(u.pathname);}catch(e){var watched=false;}var pending=originalFetch.apply(this,arguments);if(watched)return pending.then(function(response){window.witNativeSourceStatus=response.status;try{window.witNativeSourcePath=new URL(response.url||href,location.href).pathname.replace(/\\/[A-Fa-f0-9]{24,}(?=\\/|$)/g,'/<token>');}catch(e){}try{var ct=response.headers.get('content-type')||'';window.witNativeSourceDetail='type='+ct;response.clone().text().then(function(body){window.witNativeSourceDetail=('type='+ct+'; body='+String(body||'').replace(/[A-Fa-f0-9]{24,}/g,'<token>').replace(/\\s+/g,' ').slice(0,220));});}catch(e){}return response;},function(error){window.witNativeSourceNetworkError=String(error&&error.name||'NetworkError').slice(0,40);throw error;});return pending;};}" +
                 "window.witNativeSourceStatus=null;window.witNativeSourceNetworkError='';window.witNativeSourceDetail='';" +
                 "var all=d.allEntries||[];" +
                 "var item=all.find(function(x){return String(x.token||'')===token;});" +
                 "if(!item)return 'E:لم يعد سيرفر Witanime موجودًا في قائمة الصفحة';" +
+                "d.sourceError=null;d.sourceStale=false;d.downloadError=null;window.witNativeResolveError='';" +
                 "d.selectedVersion=d.versionOf(item);d.selectedLang=d.langOf(item);" +
                 "var qualities=" + ("download".equals(kind) ? "d.downloadQualities" : "d.availableQualities") + "||[];" +
                 "var q=qualities.find(function(q){var a=" +
@@ -286,7 +290,7 @@ public class WitanimeWebViewPlugin extends Plugin {
                 Object decoded = new JSONTokener(raw == null ? "null" : raw).nextValue();
                 String value = decoded instanceof String ? (String) decoded : "";
                 if (value.startsWith("E:")) { failKeepPage(value.substring(2)); return; }
-                if (value.startsWith("W:")) { schedulePoll(() -> pollUnlock(view, kind, token, csrf)); return; }
+                if (value.startsWith("W:") || value.startsWith("B:")) { schedulePoll(() -> pollUnlock(view, kind, token, csrf)); return; }
             } catch (Exception ignored) { }
             schedulePoll(() -> checkUnlock(view));
         });
