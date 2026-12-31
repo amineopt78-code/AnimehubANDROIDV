@@ -789,7 +789,7 @@ function playEpisode(a, number) {
         cloudBox.append(group);
       }
     }
-    const resolvedKeys = new Set(cloud.map(candidate => String(candidate.server || '').toUpperCase() + '|' + String(candidate.quality || '')));
+    const resolvedKeys = new Set(cloud.map(candidate => String(candidate.server || '').toUpperCase() + '|' + String(parseInt(candidate.quality, 10) || '')));
     const pending = witanimeDiscovered.filter(item => { const code = String(item.serverCode || '').toUpperCase(); const normalized = code === 'WITANIME_MEGA' ? 'MEGA' : code; return !normalized || !resolvedKeys.has(normalized + '|' + String(item.quality || '')); });
     for (const item of pending) {
       const group = document.createElement('div');
