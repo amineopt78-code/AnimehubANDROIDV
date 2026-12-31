@@ -1345,11 +1345,12 @@ function playEpisode(a, number) {
           }
           const result = await witanimeMegaSource.links(watchUrl);
           if (!alive() || controller.signal.aborted) return;
-          const supported = new Set(['PD', 'MF', 'MF2', 'GOFILE', 'STREAMWISH', 'VIDHIDE', 'MEGA']);
+          const supported = new Set(['PD', 'MF', 'MF2', 'GOFILE', 'STREAMWISH', 'VIDHIDE', 'MEGA', 'WITANIME_MEGA']);
           const externalLinks = (result.links || []).filter(link => supported.has(String(link.serverCode || '').toUpperCase()));
           let added = 0;
           for (const link of externalLinks) {
-            const server = String(link.serverCode).toUpperCase();
+            const serverCode = String(link.serverCode).toUpperCase();
+            const server = serverCode === 'WITANIME_MEGA' ? 'MEGA' : serverCode;
             if (streams.some(existing => existing.provider === 'animehub' && existing.server === server && existing.originalUrl === link.url)) continue;
             streams.push({
               url: link.url, originalUrl: link.url,
