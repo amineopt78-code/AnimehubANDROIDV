@@ -4,6 +4,13 @@ import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.app.Dialog;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
@@ -29,6 +36,7 @@ public class WitanimeWebViewPlugin extends Plugin {
     private Runnable activePoll;
     private PluginCall activeCall;
     private long deadline;
+    private Dialog watchDialog;
 
     @PluginMethod
     public void getSources(PluginCall call) {
@@ -45,6 +53,7 @@ public class WitanimeWebViewPlugin extends Plugin {
                 WebView view = new WebView(getContext());
                 activeView = view;
                 configure(view);
+                showWatchPage(view);
                 view.setWebViewClient(new WebViewClient() {
                     @Override public void onPageStarted(WebView v, String address, Bitmap favicon) {
                         if (!isAllowedEpisode(address)) fail("تم تحويل صفحة Witanime إلى نطاق غير متوقع");
@@ -91,6 +100,7 @@ public class WitanimeWebViewPlugin extends Plugin {
                     configure(view);
                 }
                 final WebView resolveView = view;
+                showWatchPage(view);
                 view.setWebViewClient(new WebViewClient() {
                     @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
                         Uri uri = request.getUrl();
@@ -134,6 +144,65 @@ public class WitanimeWebViewPlugin extends Plugin {
                 fail(error.getMessage() == null ? "تعذر تشغيل WebView لفتح سيرفر Witanime" : error.getMessage());
             }
         });
+    }
+
+
+    // Keep Witanime's real WebView attached to a visible in-app dialog.
+    // Its visibility and user-activation checks are never spoofed.
+    private void showWatchPage(WebView view) {
+        if (getActivity() == null || getActivity().isFinishing()) return;
+        if (watchDialog != null && watchDialog.isShowing()) {
+            detachView(view);
+            return;
+        }
+        Dialog dialog = new Dialog(getActivity());
+        LinearLayout root = new LinearLayout(getContext());
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(android.graphics.Color.BLACK);
+        LinearLayout bar = new LinearLayout(getContext());
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setPadding(20, 12, 12, 12);
+        TextView title = new TextView(getContext());
+        title.setText("Witanime — تحميل المصدر");
+        title.setTextColor(android.graphics.Color.WHITE);
+        title.setTextSize(16);
+        title.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button close = new Button(getContext());
+        close.setText("إغلاق");
+        close.setOnClickListener(v -> {
+            if (activeCall != null) fail("أُغلقت صفحة Witanime قبل اكتمال العملية");
+            else hideWatchPage();
+        });
+        bar.addView(close, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        detachView(view);
+        root.addView(view, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        dialog.setContentView(root);
+        dialog.setCancelable(false);
+        dialog.setOnDismissListener(d -> {
+            if (watchDialog == dialog) watchDialog = null;
+        });
+        watchDialog = dialog;
+        dialog.show();
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
+            window.setFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON, WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+    }
+
+    private void hideWatchPage() {
+        Dialog dialog = watchDialog;
+        watchDialog = null;
+        if (activeView != null) detachView(activeView);
+        if (dialog != null && dialog.isShowing()) dialog.dismiss();
+    }
+
+    private static void detachView(android.view.View view) {
+        if (view.getParent() instanceof ViewGroup) {
+            ((ViewGroup) view.getParent()).removeView(view);
+        }
     }
 
     private void configure(WebView view) {
@@ -295,6 +364,7 @@ public class WitanimeWebViewPlugin extends Plugin {
         if (activePoll != null) handler.removeCallbacks(activePoll);
         activePoll = null;
         activeCall = null;
+        hideWatchPage();
         if (keepPage && activeView != null && isAllowedEpisode(activeView.getUrl())) activeWatchUrl = activeView.getUrl();
         else cleanup();
         if (call != null) call.resolve(result);
@@ -304,12 +374,14 @@ public class WitanimeWebViewPlugin extends Plugin {
         if (activePoll != null) handler.removeCallbacks(activePoll);
         activePoll = null;
         activeCall = null;
+        hideWatchPage();
         if (activeView != null && isAllowedEpisode(activeView.getUrl())) activeWatchUrl = activeView.getUrl();
         else cleanup();
         if (call != null) call.reject(message);
     }
     private void fail(String message) { PluginCall call = activeCall; cleanup(); if (call != null) call.reject(message); }
     private void cleanup() {
+        hideWatchPage();
         if (activePoll != null) handler.removeCallbacks(activePoll);
         activePoll = null;
         WebView view = activeView; activeView = null; activeWatchUrl = null; activeCall = null;
