@@ -104,6 +104,10 @@ public class WitanimeWebViewPlugin extends Plugin {
                 view.setWebViewClient(new WebViewClient() {
                     @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
                         Uri uri = request.getUrl();
+                        if (isKnownInterstitial(uri)) {
+                            failKeepPage("Witanime أعاد نطاق تحويل وسيطًا وليس رابط تشغيل: " + safeHost(uri.toString()));
+                            return true;
+                        }
                         if (isExternalHttps(uri)) {
                             JSObject result = new JSObject();
                             result.put("url", uri.toString());
@@ -114,6 +118,10 @@ public class WitanimeWebViewPlugin extends Plugin {
                     }
                     @Override public void onPageStarted(WebView v, String address, Bitmap favicon) {
                         Uri uri = Uri.parse(address);
+                        if (isKnownInterstitial(uri)) {
+                            failKeepPage("Witanime أعاد نطاق تحويل وسيطًا وليس رابط تشغيل: " + safeHost(address));
+                            return;
+                        }
                         if (isExternalHttps(uri)) {
                             JSObject result = new JSObject();
                             result.put("url", address);
@@ -310,7 +318,7 @@ public class WitanimeWebViewPlugin extends Plugin {
                 "if(d.sourceLoading)return '';" +
                 "var frame=d.playerContainerEl&&d.playerContainerEl.querySelector('iframe');" +
                 "if(frame&&frame.src&&frame.src!=='about:blank'){" +
-                "try{var u=new URL(frame.src,location.href);if(u.protocol==='https:'&&u.hostname!=='witanime.site'&&!u.hostname.endsWith('.witanime.site'))return 'U:'+u.href;}catch(e){}}" +
+                "try{var u=new URL(frame.src,location.href);var h=u.hostname.toLowerCase();if(h==='displayendpointstarring.com'||h.endsWith('.displayendpointstarring.com'))return 'E:Witanime أعاد نطاق تحويل وسيطًا داخل إطار المشغل ('+h+') وليس رابط فيديو';if(u.protocol==='https:'&&h!=='witanime.site'&&!h.endsWith('.witanime.site'))return 'U:'+u.href;}catch(e){}}" +
                 "return '';" +
                 "}catch(e){return 'E:'+String(e&&e.message||e);}})()";
         view.evaluateJavascript(script, raw -> {
@@ -350,6 +358,12 @@ public class WitanimeWebViewPlugin extends Plugin {
     }
     private String jsEscape(String value) { return value.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n").replace("\r", "\\r"); }
 
+    private boolean isKnownInterstitial(Uri uri) {
+        String host = uri == null ? null : uri.getHost();
+        if (host == null) return false;
+        host = host.toLowerCase();
+        return host.equals("displayendpointstarring.com") || host.endsWith(".displayendpointstarring.com");
+    }
     private boolean isExternalHttps(Uri uri) {
         String scheme = uri.getScheme(), host = uri.getHost();
         return "https".equalsIgnoreCase(scheme) && host != null
