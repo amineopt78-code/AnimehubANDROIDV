@@ -1343,22 +1343,26 @@ function playEpisode(a, number) {
             reportWitanimeStatus('لم نعثر على الحلقة المطابقة في Witanime.');
             return;
           }
-          const result = await witanimeMegaSource.links(watchUrl, { onlyMega: true });
+          const result = await witanimeMegaSource.links(watchUrl);
           if (!alive() || controller.signal.aborted) return;
-          const megaLinks = (result.links || []).filter(link => link.serverCode === 'WITANIME_MEGA');
-          for (const link of megaLinks) {
-            if (streams.some(existing => existing.server === 'MEGA' && existing.originalUrl === link.url)) continue;
+          const supported = new Set(['PD', 'MF', 'MF2', 'GOFILE', 'STREAMWISH', 'VIDHIDE', 'MEGA']);
+          const externalLinks = (result.links || []).filter(link => supported.has(String(link.serverCode || '').toUpperCase()));
+          let added = 0;
+          for (const link of externalLinks) {
+            const server = String(link.serverCode).toUpperCase();
+            if (streams.some(existing => existing.provider === 'animehub' && existing.server === server && existing.originalUrl === link.url)) continue;
             streams.push({
               url: link.url, originalUrl: link.url,
               quality: link.quality ? String(link.quality) + 'p' : '',
-              type: 'external', server: 'MEGA', provider: 'animehub',
+              type: 'external', server, provider: 'animehub',
               headers: link.headers || {}, referer: link.headers?.Referer || ''
             });
+            added += 1;
           }
           renderSourceOptions();
           const diagnostic = (result.notes || []).filter(note => String(note).includes('[تشخيص Witanime]'));
           if (diagnostic.length) reportWitanimeStatus(diagnostic.join(' '));
-          else if (!megaLinks.length) reportWitanimeStatus(result.notes?.join(' ') || 'لم يظهر سيرفر Mega لهذه الحلقة.');
+          if (!added) reportWitanimeStatus(result.notes?.join(' ') || 'لم يظهر أي سيرفر خارجي مدعوم لهذه الحلقة.');
         })
         .catch(error => {
           if (!alive() || controller.signal.aborted) return;
