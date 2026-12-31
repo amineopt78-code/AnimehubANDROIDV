@@ -119,9 +119,13 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
   function serverCodeFor(label, value) {
     const name = String(label || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
     const aliases = { PIXELDRAIN: 'PD', PIXELDRAIN2: 'PD', MEDIAFIRE: 'MF', MEDIAFIRE2: 'MF2', GOFILE: 'GOFILE', STREAMWISH: 'STREAMWISH', VIDHIDE: 'VIDHIDE', MEGA: 'WITANIME_MEGA', YONAPLAY: 'WITANIME_YONAPLAY', GOOGLE: 'WITANIME_GOOGLE', GOOGLEDRIVE: 'WITANIME_GOOGLE', HGCLOUD: 'WITANIME_HGCLOUD', FOURSHARED: 'WITANIME_4SHARED', '4SHARED': 'WITANIME_4SHARED' };
-    if (name === 'MEGA') return 'WITANIME_MEGA';
     if (['PD','MF','MF2','GOFILE','STREAMWISH','VIDHIDE'].includes(name)) return name;
     if (aliases[name]) return aliases[name];
+    // Witanime labels sometimes append quality/version text to the provider name.
+    // Match only a known provider token, not arbitrary partial substrings.
+    for (const [alias, code] of Object.entries(aliases)) {
+      if (name.startsWith(alias) || name.endsWith(alias)) return code;
+    }
     try {
       const host = new URL(value).hostname.toLowerCase().replace(/^www\./, '');
       if (/(^|\.)pixeldrain\.(com|net|dev)$/.test(host)) return 'PD';
