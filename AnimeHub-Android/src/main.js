@@ -3,6 +3,7 @@ import Hls from 'hls.js';
 import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
 import { createNativeLoader } from './native-hls.js';
 import { deliverToPlayer, sanitizeHeaders } from './playback.js';
+import { createWitanime } from './sources/witanime.js';
 import { discoverSources, isArabicTrack, listEpisodes, seedEpisodeLists } from './anivexa.js';
 import { allRecords, saveRecord, isFresh, serverRecord, publishRecord } from './records.js';
 import { resolveAniListId, searchAniList, preferLocal, browseAniList, browseAiringSchedule, fetchAnime } from './anilist.js';
@@ -24,6 +25,23 @@ import { saveProgress, episodeState, readHistory, recentlyWatched } from './watc
 // روابط المكتبة من شبكة AniZone، وخوادمها قد تشترط هذا الـReferer.
 const DEFAULT_REFERER = 'https://anizone.to/';
 const DEFAULT_REFERERS = { anizone: DEFAULT_REFERER };
+
+// Witanime's own server list is queried directly; Mega URLs are handed to AZ Player
+// unchanged so its native Mega resolver can use the fragment decryption key.
+const witanimeMegaSource = createWitanime({
+  request: async ({ method, url, headers, body }) => {
+    if (Capacitor.isNativePlatform()) {
+      const response = await CapacitorHttp.request({
+        url, method, headers, responseType: 'text', disableRedirects: true,
+        connectTimeout: 15000, readTimeout: 20000,
+        ...(body !== undefined ? { data: body } : {})
+      });
+      return { status: response.status, headers: response.headers || {}, data: response.data ?? '', url: response.url || url };
+    }
+    const response = await fetch(url, { method, headers, body, redirect: 'manual' });
+    return { status: response.status, headers: Object.fromEntries(response.headers.entries()), data: await response.text(), url: response.url || url };
+  }
+});
 const LIBRARY_URL = 'https://raw.githubusercontent.com/amineopt78-code/Amine./main/library.json';
 const readSaved = () => { try { const value = JSON.parse(localStorage.getItem('animehub:saved') || '[]'); return new Set(Array.isArray(value) ? value : []); } catch { return new Set(); } };
 const state = { anime: [], discover: [], filtered: [], saved: readSaved(), query: '', activeAnime: null, hls: null, subtitleSession: null, discovery: null, listing: null, searchAbort: null, searchTimer: null, external: new Map(Object.values(allRecords()).map(r => [r.anime.id, r.anime])) };
@@ -293,6 +311,7 @@ function playEpisode(a, number) {
       <div class="server-section-heading"><h3>السيرفرات الخارجية</h3><span>تفتح في AZ Player</span></div>
       <div id="cloud-server-list" class="server-button-list server-groups"><p class="server-empty">جارٍ البحث عن السيرفرات الخارجية...</p></div>
       <ul id="witcher-status" class="provider-status"></ul>
+      <ul id="witanime-status" class="provider-status"></ul>
     </section>
     <section id="anivexa-section" class="server-section anivexa-section">
       <div class="server-section-heading"><h3>سيرفرات داخلية</h3></div>
@@ -704,8 +723,8 @@ function playEpisode(a, number) {
   }
 
   // السيرفرات الخارجية المدعومة القادمة من الكاش السحابي فقط (provider = animehub). بقية مصادر Anivexa لا تمر من هنا.
-  const CLOUD_SERVER_TYPES = ['PD', 'MF', 'MF2', 'GOFILE', 'STREAMWISH', 'VIDHIDE'];
-  const CLOUD_SERVER_LABELS = { PD: 'PD', MF: 'MF', MF2: 'MF2', GOFILE: 'GoFile', STREAMWISH: 'StreamWish', VIDHIDE: 'VidHide' };
+  const CLOUD_SERVER_TYPES = ['PD', 'MF', 'MF2', 'GOFILE', 'STREAMWISH', 'VIDHIDE', 'MEGA'];
+  const CLOUD_SERVER_LABELS = { PD: 'PD', MF: 'MF', MF2: 'MF2', GOFILE: 'GoFile', STREAMWISH: 'StreamWish', VIDHIDE: 'VidHide', MEGA: 'Mega' };
   const isCloudServer = candidate => candidate.provider === 'animehub' && CLOUD_SERVER_TYPES.includes(String(candidate.server || '').toUpperCase());
   function renderServerSections() {
     const cloudBox = $('#cloud-server-list');
@@ -827,6 +846,10 @@ function playEpisode(a, number) {
     currentMode = mode;
     const serverType = String(candidate.server || '').toUpperCase();
     if (isCloudServer(candidate)) {
+      if (serverType === 'MEGA' && (!nativeMedia3 || typeof nativeMedia3.launchAhPlayer !== 'function')) {
+        fail('تشغيل Mega يتطلب تثبيت AZ Player وتفعيل إضافة Media3.');
+        return;
+      }
       // Supported cloud servers are handed off to the standalone AZ Player.
       // Keep the existing in-app resolver path only as a compatibility fallback.
       if (nativeMedia3 && typeof nativeMedia3.launchAhPlayer === 'function') {
@@ -1271,6 +1294,46 @@ function playEpisode(a, number) {
       } else {
         reportWitcherStatus('عنوان Cloudflare Worker غير مضبوط في إعدادات بناء التطبيق.');
       }
+      // Witanime is independent from AnimeWitcher: find the matching Witanime episode,
+      // unlock its server list, and publish only Mega embeds to the external-server group.
+      const reportWitanimeStatus = message => {
+        const list = $('#witanime-status');
+        if (!list) return;
+        const item = document.createElement('li');
+        item.className = 'error';
+        const name = document.createElement('b');
+        name.textContent = 'Witanime · Mega';
+        item.append(name, document.createTextNode(' ' + message));
+        list.replaceChildren(item);
+      };
+      const witanimeTitles = [...new Set([a.title, a.titleJa, ...(Array.isArray(a.names) ? a.names : [])]
+        .map(value => String(value || '').trim()).filter(Boolean))].slice(0, 5);
+      witanimeMegaSource.findEpisodeUrl(witanimeTitles, number)
+        .then(async watchUrl => {
+          if (!alive() || controller.signal.aborted) return;
+          if (!watchUrl) {
+            reportWitanimeStatus('لم نعثر على الحلقة المطابقة في Witanime.');
+            return;
+          }
+          const result = await witanimeMegaSource.links(watchUrl, { onlyMega: true });
+          if (!alive() || controller.signal.aborted) return;
+          const megaLinks = (result.links || []).filter(link => link.serverCode === 'WITANIME_MEGA');
+          for (const link of megaLinks) {
+            if (streams.some(existing => existing.server === 'MEGA' && existing.originalUrl === link.url)) continue;
+            streams.push({
+              url: link.url, originalUrl: link.url,
+              quality: link.quality ? String(link.quality) + 'p' : '',
+              type: 'external', server: 'MEGA', provider: 'animehub',
+              headers: link.headers || {}, referer: link.headers?.Referer || ''
+            });
+          }
+          renderSourceOptions();
+          if (!megaLinks.length) reportWitanimeStatus(result.notes?.join(' ') || 'لم يظهر سيرفر Mega لهذه الحلقة.');
+        })
+        .catch(error => {
+          if (!alive() || controller.signal.aborted) return;
+          reportWitanimeStatus(error.message || 'تعذر جلب سيرفرات Witanime.');
+        });
       // الكاش ثم المكتبة المركزية. أي فشل هنا لا يمنع المزودات ثم SubDL ثم Gemini.
       const stored = await resolveStored({
         readCache: () => readSubtitle(cacheKey),
