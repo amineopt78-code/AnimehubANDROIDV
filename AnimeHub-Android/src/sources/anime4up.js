@@ -74,17 +74,23 @@ export function createAnime4up({ request, baseUrl = BASE }) {
     const anime = http.requireOk(await http.get(animeUrl, { headers: docHeaders(base + '/') }), 'صفحة الأنمي');
     let episodeLinks = anchors(anime.data).filter(a => /\/episode\//i.test(a.href));
     const first = anime.data.match(/class=["'][^"']*anime-first-ep[^"']*["'][^>]*href=["']([^"']+)["']/i)?.[1]
-      || anime.data.match(/<a\b[^>]*href=["']([^"']+)["'][^>]*class=["'][^"']*anime-first-ep/i)?.[1];
-    if (!episodeLinks.length && first) episodeLinks = [{ href: decode(first), title: 'Episode 1' }];
-    if (!episodeLinks.length) {
-      const epPage = first ? safeUrl(first, animeUrl, [baseHost]) : '';
+      || anime.data.match(/<a\b[^>]*href=["']([^"']+)["'][^>]*class=["'][^"']*anime-first-ep/i)?.[1]
+      || anime.data.match(/#episodesList[\s\S]{0,500}?<a\b[^>]*href=["']([^"']+)["']/i)?.[1];
+    const pickEpisode = list => list.map(a => ({
+      ...a, url: safeUrl(a.href, animeUrl, [baseHost]), number: episodeNumber(a.title + ' ' + a.href)
+    })).find(a => a.url && a.number === ep);
+    let match = pickEpisode(episodeLinks);
+    // Anime4up stores the complete episode sidebar on the first episode page.
+    // Use it when the anime detail page only exposes a first/featured episode link.
+    if (!match && first) {
+      const epPage = safeUrl(first, animeUrl, [baseHost]);
       if (epPage) {
         const page = http.requireOk(await http.get(epPage, { headers: docHeaders(animeUrl) }), 'قائمة الحلقات');
-        episodeLinks = anchors(page.data).filter(a => /\/episode\//i.test(a.href));
+        const sidebar = page.data.match(/<ul\b[^>]*class=["'][^"']*all-episodes-list[^"']*["'][^>]*>([\s\S]*?)<\/ul>/i)?.[1];
+        const listed = anchors(sidebar || page.data).filter(a => /\/episode\//i.test(a.href));
+        match = pickEpisode(listed);
       }
     }
-    const match = episodeLinks.map(a => ({ ...a, url: safeUrl(a.href, animeUrl, [baseHost]), number: episodeNumber(a.title + ' ' + a.href) }))
-      .find(a => a.url && a.number === ep);
     const result = match?.url || '';
     cache.set(key, result);
     return result;
