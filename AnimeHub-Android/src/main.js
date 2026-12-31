@@ -727,8 +727,8 @@ function playEpisode(a, number) {
   }
 
   // السيرفرات الخارجية المدعومة القادمة من الكاش السحابي فقط (provider = animehub). بقية مصادر Anivexa لا تمر من هنا.
-  const CLOUD_SERVER_TYPES = ['PD', 'MF', 'MF2', 'GOFILE', 'STREAMWISH', 'VIDHIDE', 'MEGA'];
-  const CLOUD_SERVER_LABELS = { PD: 'PD', MF: 'MF', MF2: 'MF2', GOFILE: 'GoFile', STREAMWISH: 'StreamWish', VIDHIDE: 'VidHide', MEGA: 'Mega' };
+  const CLOUD_SERVER_TYPES = ['PD', 'MF', 'MF2', 'GOFILE', 'STREAMWISH', 'VIDHIDE', 'MEGA', 'WITANIME_YONAPLAY', 'WITANIME_GOOGLE', 'WITANIME_HGCLOUD', 'WITANIME_4SHARED'];
+  const CLOUD_SERVER_LABELS = { PD: 'PD', MF: 'MF', MF2: 'MF2', GOFILE: 'GoFile', STREAMWISH: 'StreamWish', VIDHIDE: 'VidHide', MEGA: 'Mega', WITANIME_YONAPLAY: 'YonaPlay', WITANIME_GOOGLE: 'Google', WITANIME_HGCLOUD: 'HGCloud', WITANIME_4SHARED: '4Shared' };
   const isCloudServer = candidate => candidate.provider === 'animehub' && CLOUD_SERVER_TYPES.includes(String(candidate.server || '').toUpperCase());
   function renderServerSections() {
     const cloudBox = $('#cloud-server-list');
@@ -1299,7 +1299,7 @@ function playEpisode(a, number) {
         reportWitcherStatus('عنوان Cloudflare Worker غير مضبوط في إعدادات بناء التطبيق.');
       }
       // Witanime is independent from AnimeWitcher: find the matching Witanime episode,
-      // unlock its server list, and publish only Mega embeds to the external-server group.
+      // unlock its server list, and publish recognized external providers to the external-server group.
       const reportWitanimeStatus = message => {
         const list = $('#witanime-status');
         if (!list) return;
@@ -1307,7 +1307,7 @@ function playEpisode(a, number) {
         const item = document.createElement('li');
         item.className = diagnostic ? 'info' : 'error';
         const name = document.createElement('b');
-        name.textContent = diagnostic ? 'Witanime · التشخيص' : 'Witanime · Mega';
+        name.textContent = diagnostic ? 'Witanime · التشخيص' : 'Witanime · السيرفرات الخارجية';
         item.append(name, document.createTextNode(' ' + message));
         if (diagnostic) {
           const copy = document.createElement('button');
@@ -1345,7 +1345,7 @@ function playEpisode(a, number) {
           }
           const result = await witanimeMegaSource.links(watchUrl);
           if (!alive() || controller.signal.aborted) return;
-          const supported = new Set(['PD', 'MF', 'MF2', 'GOFILE', 'STREAMWISH', 'VIDHIDE', 'MEGA', 'WITANIME_MEGA']);
+          const supported = new Set(['PD', 'MF', 'MF2', 'GOFILE', 'STREAMWISH', 'VIDHIDE', 'MEGA', 'WITANIME_MEGA', 'WITANIME_YONAPLAY', 'WITANIME_GOOGLE', 'WITANIME_HGCLOUD', 'WITANIME_4SHARED']);
           const externalLinks = (result.links || []).filter(link => supported.has(String(link.serverCode || '').toUpperCase()));
           let added = 0;
           for (const link of externalLinks) {
