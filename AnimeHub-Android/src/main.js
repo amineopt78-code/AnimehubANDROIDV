@@ -4,6 +4,7 @@ import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
 import { createNativeLoader } from './native-hls.js';
 import { deliverToPlayer, sanitizeHeaders } from './playback.js';
 import { createWitanime } from './sources/witanime.js';
+import { createAnime4up } from './sources/anime4up.js';
 import { discoverSources, isArabicTrack, listEpisodes, seedEpisodeLists } from './anivexa.js';
 import { allRecords, saveRecord, isFresh, serverRecord, publishRecord } from './records.js';
 import { resolveAniListId, searchAniList, preferLocal, browseAniList, browseAiringSchedule, fetchAnime } from './anilist.js';
@@ -46,6 +47,22 @@ const witanimeMegaSource = createWitanime({
     return { status: response.status, headers: Object.fromEntries(response.headers.entries()), data: await response.text(), url: response.url || url };
   }
 });
+
+const anime4upSource = createAnime4up({
+  request: async ({ method, url, headers, body }) => {
+    if (Capacitor.isNativePlatform()) {
+      const response = await CapacitorHttp.request({
+        url, method, headers, responseType: 'text', disableRedirects: false,
+        connectTimeout: 15000, readTimeout: 25000,
+        ...(body !== undefined ? { data: body } : {})
+      });
+      return { status: response.status, headers: response.headers || {}, data: response.data ?? '', url: response.url || url };
+    }
+    const response = await fetch(url, { method, headers, body, redirect: 'follow' });
+    return { status: response.status, headers: Object.fromEntries(response.headers.entries()), data: await response.text(), url: response.url || url };
+  }
+});
+
 const LIBRARY_URL = 'https://raw.githubusercontent.com/amineopt78-code/Amine./main/library.json';
 const readSaved = () => { try { const value = JSON.parse(localStorage.getItem('animehub:saved') || '[]'); return new Set(Array.isArray(value) ? value : []); } catch { return new Set(); } };
 const state = { anime: [], discover: [], filtered: [], saved: readSaved(), query: '', activeAnime: null, hls: null, subtitleSession: null, discovery: null, listing: null, searchAbort: null, searchTimer: null, external: new Map(Object.values(allRecords()).map(r => [r.anime.id, r.anime])) };
@@ -315,6 +332,7 @@ function playEpisode(a, number) {
       <div class="server-section-heading"><h3>السيرفرات الخارجية</h3><span>تفتح في AZ Player</span></div>
       <div id="cloud-server-list" class="server-button-list server-groups"><p class="server-empty">جارٍ البحث عن السيرفرات الخارجية...</p></div>
       <ul id="witcher-status" class="provider-status"></ul>
+      <ul id="anime4up-status" class="provider-status"></ul>
       <ul id="witanime-status" class="provider-status"></ul>
     </section>
     <section id="anivexa-section" class="server-section anivexa-section">
@@ -1397,6 +1415,54 @@ function playEpisode(a, number) {
           if (!alive() || controller.signal.aborted) return;
           reportWitanimeStatus(error.message || 'تعذر جلب سيرفرات Witanime.');
         });
+      // Anime4up is an independent provider; its failure never blocks the other sources.
+      const reportAnime4upStatus = message => {
+        const list = $('#anime4up-status');
+        if (!list) return;
+        const item = document.createElement('li');
+        item.className = 'error';
+        const name = document.createElement('b');
+        name.textContent = 'Anime4up';
+        item.append(name, document.createTextNode(' ' + message));
+        list.replaceChildren(item);
+      };
+      const anime4upTitles = [...new Set([a.title, a.titleJa, ...(Array.isArray(a.names) ? a.names : [])]
+        .map(value => String(value || '').trim()).filter(Boolean))].slice(0, 6);
+      anime4upSource.findEpisodeUrl(anime4upTitles, number)
+        .then(async episodeUrl => {
+          if (!alive() || controller.signal.aborted) return;
+          if (!episodeUrl) {
+            reportAnime4upStatus('لم نعثر على الحلقة المطابقة لهذا الأنمي.');
+            return;
+          }
+          const result = await anime4upSource.links(episodeUrl);
+          if (!alive() || controller.signal.aborted) return;
+          let added = 0;
+          for (const link of result.links || []) {
+            if (link.serverCode === 'MEGA') {
+              if (streams.some(existing => existing.provider === 'animehub' && existing.server === 'MEGA' && existing.originalUrl === link.url)) continue;
+              streams.push({ url: link.url, originalUrl: link.url, quality: link.quality ? String(link.quality) + 'p' : '', type: 'external', server: 'MEGA', provider: 'animehub', headers: link.headers || {} });
+            } else {
+              if (streams.some(existing => existing.provider === 'anime4up' && existing.url === link.url)) continue;
+              streams.push({
+                url: link.url, originalUrl: link.url, quality: link.quality ? String(link.quality) + 'p' : '',
+                type: link.kind === 'hls' ? 'hls' : 'mp4', server: link.label || 'Anime4up',
+                provider: 'anime4up', headers: link.headers || {}, referer: link.headers?.Referer || ''
+              });
+            }
+            added += 1;
+          }
+          renderSourceOptions();
+          const notes = (result.notes || []).slice(0, 5);
+          if (notes.length) reportAnime4upStatus(notes.join(' '));
+          else if (!added) reportAnime4upStatus('وجدنا صفحة الحلقة لكن لم نستخرج رابط فيديو مباشرًا متوافقًا بعد.');
+          else reportAnime4upStatus('تم العثور على ' + added + ' رابط تشغيل. اختر السيرفر من القائمة.');
+        })
+        .catch(error => {
+          if (!alive() || controller.signal.aborted) return;
+          reportAnime4upStatus(error.message || 'تعذر جلب سيرفرات Anime4up.');
+        });
+
       // الكاش ثم المكتبة المركزية. أي فشل هنا لا يمنع المزودات ثم SubDL ثم Gemini.
       const stored = await resolveStored({
         readCache: () => readSubtitle(cacheKey),
