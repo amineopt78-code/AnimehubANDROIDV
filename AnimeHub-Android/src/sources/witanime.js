@@ -151,9 +151,13 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
         ? decodeHtml(sourcesMatch[2]).replace(/\\\//g, '/').trim()
         : '';
       const watchPageUrl = page.url || start;
+      // Reference (re-3arabi): the fallback endpoint is built from the FINAL episode URL (after
+      // redirects), without query/hash — never from the URL the request started with. A redirected
+      // slug/trailing-slash made `<start>/sources` a route that does not exist (HTTP 404).
+      const finalWatchPath = watchPageUrl.split('#')[0].split('?')[0].replace(/\/+$/, '');
       const sourcesUrl = rawSourcesUrl
         ? new URL(rawSourcesUrl, watchPageUrl).href
-        : new URL(start.replace(/\/+$/, '') + '/sources').href;
+        : new URL(finalWatchPath + '/sources').href;
       const safeSourcesUrl = requireHost(sourcesUrl, host);
 
       await sleep(300);

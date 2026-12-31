@@ -144,3 +144,33 @@ test('Witanime: finds the matching episode and returns only a Mega link with its
   assert.equal(result.links[0].quality, 720);
   assert.ok(s.calls.some(call => call.url === mega || call.url.includes('/stream-gate/')));
 });
+
+test('Witanime: the /sources fallback is built from the final episode URL after a redirect (no 404 on a stale slug)', async () => {
+  const mega = 'https://mega.nz/embed/FileId_123#DecryptionKey_456';
+  const s = site([
+    [/\/watch\/old-slug\/25$/, { status: 301, headers: { location: '/watch/new-slug/25/?utm=1' }, data: '' }],
+    [/\/watch\/new-slug\/25\/\?utm=1$/, ok('<meta name="csrf-token" content="CSRF1">')],
+    // Only the canonical route exists; the stale-slug route answers 404 like the real site did.
+    [/\/watch\/new-slug\/25\/sources$/, ok(JSON.stringify({ players: { '720p': [{ token: 'mega-token', label: 'Mega' }] } }))],
+    [/\/watch\/old-slug\/25\/sources$/, { status: 404, headers: {}, data: 'Not Found' }],
+    [/stream-source\//, ok('{}')],
+    [/stream-gate\//, { status: 302, headers: { location: mega }, data: '' }]
+  ]);
+  const { links } = await createSources({ request: s.request, ...noSleep }).witanime.links(WIT + '/watch/old-slug/25', { onlyMega: true });
+  assert.equal(links.length, 1);
+  assert.equal(links[0].url, mega);
+  assert.equal(links[0].serverCode, 'WITANIME_MEGA');
+  const post = s.calls.find(c => c.method === 'POST' && /\/sources$/.test(c.url));
+  assert.equal(post.url, WIT + '/watch/new-slug/25/sources');
+  assert.equal(post.headers.Referer, WIT + '/watch/new-slug/25/?utm=1');
+});
+
+test('Witanime: an explicit sourcesUrl declared by the page is still preferred over the fallback', async () => {
+  const s = site([
+    [/\/watch\/anime\/1$/, ok('<meta name="csrf-token" content="CSRF1"><script>x={sourcesUrl:"\\/api\\/ep\\/9\\/sources"}</script>')],
+    [/\/api\/ep\/9\/sources$/, ok(JSON.stringify({ players: {} }))]
+  ]);
+  const result = await createSources({ request: s.request, ...noSleep }).witanime.links(WIT + '/watch/anime/1');
+  assert.deepEqual(result.links, []);
+  assert.equal(s.calls.find(c => c.method === 'POST').url, WIT + '/api/ep/9/sources');
+});
