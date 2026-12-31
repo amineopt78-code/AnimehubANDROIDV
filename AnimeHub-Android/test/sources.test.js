@@ -133,7 +133,7 @@ test('Witanime: يفتح stream-source وgate داخل جلسة WebView نفسه
 test('Witanime: يستخدم عنوان الحلقة النهائي الذي أعاده WebView عند فتح رموز السيرفرات', async () => {
   const s = site([
     [/\/watch\/old-slug\/25$/, ok('<meta name="csrf-token" content="HTTP-CSRF">')],
-    [/\/watch\/old-slug\/25\\/sources$/, { status: 404, headers: {}, data: 'Not Found' }]
+    [/\/watch\/old-slug\/25\/sources$/, { status: 404, headers: {}, data: 'Not Found' }]
   ]);
   const resolved = [];
   const w = createSources({
