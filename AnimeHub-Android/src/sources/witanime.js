@@ -175,6 +175,8 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
       }
       if (!csrf && webViewSources) {
         rendered = await webViewSources(watchPageUrl);
+        const finalRenderedUrl = String(rendered?.watchUrl || '');
+        if (finalRenderedUrl) watchPageUrl = requireHost(finalRenderedUrl, host);
         csrf = String(rendered?.csrfToken || '');
       }
       if (!csrf) throw new SourceError(directPageFailure || 'لم أجد رمز CSRF في صفحة الحلقة، كما لم يستطع WebView استخراجه.');
@@ -231,6 +233,8 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
       if (directFailure && webViewSources && !rendered) {
         rendered = await webViewSources(watchPageUrl);
         if (!rendered || typeof rendered !== 'object') throw new SourceError('WebView Witanime لم يُرجع بيانات صالحة.');
+        const finalRenderedUrl = String(rendered.watchUrl || '');
+        if (finalRenderedUrl) watchPageUrl = requireHost(finalRenderedUrl, host);
         unlockCsrf = String(rendered.csrfToken || unlockCsrf);
         servers = parseServers(rendered);
         if (!servers.length) throw new SourceError('WebView فتح صفحة Witanime لكن لم يجد سيرفرات. السبب: ' + directFailure);
