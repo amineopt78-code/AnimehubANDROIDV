@@ -40,7 +40,7 @@ test('install: ينسخ ملف Java ويسجله ويعدّل المانيفست
   install(dir); install(dir);
   assert.ok(existsSync(join(java, 'HeaderProxyPlugin.java')));
   assert.ok(existsSync(join(java, 'WitanimeWebViewPlugin.java')));
-  assert.equal(readFileSync(join(java, 'MainActivity.java'), 'utf8').match(/registerPlugin\\(WitanimeWebViewPlugin/g).length, 1);
+  assert.equal(readFileSync(join(java, 'MainActivity.java'), 'utf8').match(/registerPlugin\(WitanimeWebViewPlugin/g).length, 1);
   assert.equal(readFileSync(join(java, 'MainActivity.java'), 'utf8').match(/registerPlugin\(HeaderProxyPlugin/g).length, 1);
   assert.throws(() => install(mkdtempSync(join(tmpdir(), 'empty-'))), /cap add android/);
 });
