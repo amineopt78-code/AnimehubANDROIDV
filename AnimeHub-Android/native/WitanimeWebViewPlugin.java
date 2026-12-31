@@ -152,7 +152,7 @@ public class WitanimeWebViewPlugin extends Plugin {
                 "if(!p||!window.Alpine||!p._x_dataStack)return '';" +
                 "var d=Alpine.$data(p);if(!d.sourcesLoaded)return '';" +
                 "if(d.sourcesError)return 'E:Witanime رفض تحميل قائمة السيرفرات';" +
-                "var m=document.querySelector('meta[name=csrf-token]');"
+                "var m=document.querySelector('meta[name=csrf-token]');" +
                 "var dbg=[];try{var ks=[];for(var k in d){ks.push(k);}dbg.push('keys:'+ks.join(','));"+
                 "for(var i=0;i<ks.length;i++){try{var ds=Object.getOwnPropertyDescriptor(d,ks[i]);var fv=ds&&ds.value;"+
                 "if(typeof fv==='function'){var src=String(fv);if(/-source|-gate/.test(src))dbg.push('fn '+ks[i]+':'+src.slice(0,1500));}}catch(e){}}"+
