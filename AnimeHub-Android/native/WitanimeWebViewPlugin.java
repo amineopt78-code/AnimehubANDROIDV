@@ -25,6 +25,7 @@ public class WitanimeWebViewPlugin extends Plugin {
     private static final String BLANK_PAGE = "<!doctype html><html><head><meta name=\"referrer\" content=\"no-referrer\"></head><body></body></html>";
     private final Handler handler = new Handler(Looper.getMainLooper());
     private WebView activeView;
+    private String activeWatchUrl;
     private Runnable activePoll;
     private PluginCall activeCall;
     private long deadline;
@@ -78,13 +79,18 @@ public class WitanimeWebViewPlugin extends Plugin {
             return;
         }
         getActivity().runOnUiThread(() -> {
-            cleanup();
+            boolean reusePage = activeView != null && isSameEpisode(activeWatchUrl, watchUrl);
+            if (!reusePage) cleanup();
             activeCall = call;
             deadline = android.os.SystemClock.elapsedRealtime() + TIMEOUT_MS;
             try {
-                WebView view = new WebView(getContext());
-                activeView = view;
-                configure(view);
+                WebView view = activeView;
+                if (view == null) {
+                    view = new WebView(getContext());
+                    activeView = view;
+                    configure(view);
+                }
+                final WebView resolveView = view;
                 view.setWebViewClient(new WebViewClient() {
                     @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
                         Uri uri = request.getUrl();
@@ -115,7 +121,11 @@ public class WitanimeWebViewPlugin extends Plugin {
                         if (address.startsWith("data:") || address.equals("about:blank") || isAllowedEpisode(address)) pollUnlock(v, kind, token, csrf);
                     }
                 });
-                view.loadDataWithBaseURL(watchUrl, BLANK_PAGE, "text/html", "UTF-8", null);
+                if (reusePage) {
+                    pollUnlock(resolveView, kind, token, csrf);
+                } else {
+                    view.loadDataWithBaseURL(watchUrl, BLANK_PAGE, "text/html", "UTF-8", null);
+                }
                 scheduleTimeout(call, "انتهت مهلة فتح سيرفر Witanime (30 ثانية)");
             } catch (Exception error) {
                 fail(error.getMessage() == null ? "تعذر تشغيل WebView لفتح سيرفر Witanime" : error.getMessage());
@@ -151,7 +161,7 @@ public class WitanimeWebViewPlugin extends Plugin {
                     JSObject result = new JSObject(new JSONObject(value.substring(2)).toString());
                     String finalUrl = view.getUrl();
                     if (finalUrl != null && isAllowedEpisode(finalUrl)) result.put("watchUrl", finalUrl);
-                    finishSuccess(result);
+                    finishSuccess(result, true);
                     return;
                 }
                 if (value.startsWith("E:")) { fail(value.substring(2)); return; }
@@ -198,6 +208,16 @@ public class WitanimeWebViewPlugin extends Plugin {
         });
     }
 
+    private boolean isSameEpisode(String first, String second) {
+        try {
+            Uri a = Uri.parse(first), b = Uri.parse(second);
+            String ap = a.getPath() == null ? "" : a.getPath().replaceAll("/+$", "");
+            String bp = b.getPath() == null ? "" : b.getPath().replaceAll("/+$", "");
+            return a.getScheme().equalsIgnoreCase(b.getScheme())
+                    && a.getHost().equalsIgnoreCase(b.getHost()) && ap.equals(bp);
+        } catch (Exception error) { return false; }
+    }
+
     private boolean expired() { return android.os.SystemClock.elapsedRealtime() >= deadline; }
     private void schedulePoll(Runnable action) { activePoll = action; handler.postDelayed(action, POLL_MS); }
     private void scheduleTimeout(PluginCall call, String message) {
@@ -220,11 +240,20 @@ public class WitanimeWebViewPlugin extends Plugin {
         } catch (Exception error) { return false; }
     }
     private void finishSuccess(JSObject result) { PluginCall call = activeCall; cleanup(); if (call != null) call.resolve(result); }
+    private void finishSuccess(JSObject result, boolean keepPage) {
+        PluginCall call = activeCall;
+        if (activePoll != null) handler.removeCallbacks(activePoll);
+        activePoll = null;
+        activeCall = null;
+        if (keepPage && activeView != null) activeWatchUrl = activeView.getUrl();
+        else cleanup();
+        if (call != null) call.resolve(result);
+    }
     private void fail(String message) { PluginCall call = activeCall; cleanup(); if (call != null) call.reject(message); }
     private void cleanup() {
         if (activePoll != null) handler.removeCallbacks(activePoll);
         activePoll = null;
-        WebView view = activeView; activeView = null; activeCall = null;
+        WebView view = activeView; activeView = null; activeWatchUrl = null; activeCall = null;
         if (view != null) { view.stopLoading(); view.setWebViewClient(null); view.destroy(); }
     }
     @Override protected void handleOnDestroy() { cleanup(); handler.removeCallbacksAndMessages(null); }
