@@ -118,7 +118,7 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
   // Map only providers that the app's external-server launcher already supports.
   function serverCodeFor(label, value) {
     const name = String(label || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-    const aliases = { PIXELDRAIN: 'PD', PIXELDRAIN2: 'PD', MEDIAFIRE: 'MF', MEDIAFIRE2: 'MF2', GOFILE: 'GOFILE', STREAMWISH: 'STREAMWISH', VIDHIDE: 'VIDHIDE', MEGA: 'WITANIME_MEGA', YONAPLAY: 'WITANIME_YONAPLAY', GOOGLE: 'WITANIME_GOOGLE', GOOGLEDRIVE: 'WITANIME_GOOGLE', HGCLOUD: 'WITANIME_HGCLOUD', FOURSHARED: 'WITANIME_4SHARED' };
+    const aliases = { PIXELDRAIN: 'PD', PIXELDRAIN2: 'PD', MEDIAFIRE: 'MF', MEDIAFIRE2: 'MF2', GOFILE: 'GOFILE', STREAMWISH: 'STREAMWISH', VIDHIDE: 'VIDHIDE', MEGA: 'WITANIME_MEGA', YONAPLAY: 'WITANIME_YONAPLAY', GOOGLE: 'WITANIME_GOOGLE', GOOGLEDRIVE: 'WITANIME_GOOGLE', HGCLOUD: 'WITANIME_HGCLOUD', FOURSHARED: 'WITANIME_4SHARED', '4SHARED': 'WITANIME_4SHARED' };
     if (name === 'MEGA') return 'WITANIME_MEGA';
     if (['PD','MF','MF2','GOFILE','STREAMWISH','VIDHIDE'].includes(name)) return name;
     if (aliases[name]) return aliases[name];
