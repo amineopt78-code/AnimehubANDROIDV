@@ -93,7 +93,7 @@ export function install(root) {
     mkdirSync(androidLayoutDir, { recursive: true });
     copyFileSync(playerLayoutSource, join(androidLayoutDir, 'animehub_media3_player_view.xml'));
   }
-  const registrations = media3Available ? REGISTRATIONS : [REGISTRATIONS[0]];
+  const registrations = media3Available ? REGISTRATIONS : REGISTRATIONS.filter(value => !value.includes('Media3PlayerPlugin'));
   writeFileSync(mainActivity, patchMainActivity(readFileSync(mainActivity, 'utf8'), registrations));
 
   const iconSource = join(root, 'assets/android-icons/ic_launcher.png');
