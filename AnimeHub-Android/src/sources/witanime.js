@@ -209,7 +209,10 @@ export function createWitanime({ request, baseUrl = 'https://witanime.site', sle
         if (list.status >= 200 && list.status <= 299) {
           try { servers = parseServers(JSON.parse(list.data)); }
           catch { directFailure = 'استجابة AJAX ليست JSON صالحًا'; }
-          if (!servers.length && !directFailure) directFailure = 'استجابة AJAX لا تحتوي قائمة سيرفرات';
+          if (!servers.length && !directFailure) {
+            if (webViewSources) directFailure = 'استجابة AJAX لا تحتوي قائمة سيرفرات';
+            else return { links: [], notes: ['لا توجد سيرفرات لهذه الحلقة.'] };
+          }
         } else {
           const detail = (typeof list.data === 'string' ? plainText(list.data) : JSON.stringify(list.data ?? '')).slice(0, 120);
           directFailure = 'HTTP ' + list.status + ' عند ' + usedSourcesUrl + (detail ? ' · ' + detail : '');
