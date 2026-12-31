@@ -790,7 +790,7 @@ function playEpisode(a, number) {
       }
     }
     const resolvedKeys = new Set(cloud.map(candidate => String(candidate.server || '').toUpperCase() + '|' + String(candidate.quality || '')));
-    const pending = witanimeDiscovered.filter(item => !resolvedKeys.has(String(item.serverCode || '').toUpperCase() + '|' + String(item.quality || '')));
+    const pending = witanimeDiscovered.filter(item => { const code = String(item.serverCode || '').toUpperCase(); const normalized = code === 'WITANIME_MEGA' ? 'MEGA' : code; return !normalized || !resolvedKeys.has(normalized + '|' + String(item.quality || '')); });
     for (const item of pending) {
       const group = document.createElement('div');
       group.className = 'server-provider-group';
