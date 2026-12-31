@@ -99,6 +99,30 @@ test('Witanime: يمر بالسلسلة كاملة (CSRF ← sources ← token �
   assert.ok(s.calls.filter(c => c.method === 'POST').every(c => c.body === ''), 'Witanime AJAX POST requests must send an explicit empty body');
 });
 
+
+test('Witanime: عند تعطل AJAX يستخدم بيانات Alpine التي أعادها WebView، ثم يكمل فتح السيرفر', async () => {
+  const s = site([
+    [/\/watch\/anime\/1$/, ok('<meta name="csrf-token" content="CSRF1">')],
+    [/\/sources$/, { status: 404, headers: {}, data: 'Not Found' }],
+    [/stream-source\//, ok('{}')],
+    [/stream-gate\/web-token/, { status: 302, headers: { location: 'https://embed.example/webview' }, data: '' }]
+  ]);
+  let opened = '';
+  const w = createSources({
+    request: s.request,
+    ...noSleep,
+    webViewSources: async url => {
+      opened = url;
+      return { csrfToken: 'WEB-CSRF', players: { '720p': [{ token: 'web-token', label: 'Mega' }] }, downloads: {} };
+    }
+  }).witanime;
+  const result = await w.links(WIT + '/watch/anime/1');
+  assert.equal(opened, WIT + '/watch/anime/1');
+  assert.deepEqual(result.links.map(link => link.url), ['https://embed.example/webview']);
+  const unlockCall = s.calls.find(call => call.url.includes('/stream-source/'));
+  assert.equal(unlockCall.headers['X-CSRF-TOKEN'], 'WEB-CSRF');
+});
+
 test('Witanime: يتوقف عند أول HTTP 429 ويعيد ما نجح قبله فقط', async () => {
   const s = witanimeSite({ rateLimitAt: 2 });
   const { links, notes } = await resolvePlayLinks(createSources({ request: s.request, ...noSleep }), 'witanime', WIT + '/watch/anime/1');
