@@ -155,16 +155,17 @@ public class WitanimeWebViewPlugin extends Plugin {
                 "var m=document.querySelector('meta[name=csrf-token]');" +
                 "var dbg=[];try{" +
                 "if(!window.witDbgState){window.witDbgState=1;window.witDbg=[];var ss=document.scripts,jobs=[];" +
-                "var terms=['loadSources','resolveAndMount','-source','-gate','captchaToken','captchaSlot','captchaAsked','csrf-token','selectedServer'];" +
-                "function scanText(t,label){var hits=[];for(var k=0;k<terms.length;k++){var from=0,n=0;while(n<2){var ix=t.indexOf(terms[k],from);if(ix<0)break;if(!hits.some(function(h){return Math.abs(h.ix-ix)<160;}))hits.push({ix:ix,term:terms[k]});from=ix+terms[k].length;n++;}}" +
-                "hits.sort(function(a,b){return a.ix-b.ix;});for(var h=0;h<hits.length&&h<7;h++){var hit=hits[h];window.witDbg.push('js:'+label+':'+hit.term+'@'+hit.ix+':'+t.slice(Math.max(0,hit.ix-430),Math.min(t.length,hit.ix+430)));}}" +
+                "function scanText(t,label){var targets=['loadSources','resolveAndMount','playerStart','captchaAsked'];" +
+                "for(var k=0;k<targets.length;k++){var term=targets[k],ix=t.indexOf(term);if(ix>=0)window.witDbg.push('method:'+label+':'+term+'@'+ix+':'+t.slice(Math.max(0,ix-220),Math.min(t.length,ix+1750)));}" +
+                "['-source/','-gate/'].forEach(function(term){var ix=t.lastIndexOf(term);if(ix>=0)window.witDbg.push('route:'+label+':'+term+'@'+ix+':'+t.slice(Math.max(0,ix-650),Math.min(t.length,ix+850)));});" +
+                "var captcha=t.indexOf('captchaToken');if(captcha>=0)window.witDbg.push('captcha:'+label+':'+t.slice(Math.max(0,captcha-500),Math.min(t.length,captcha+1100)));}" +
                 "for(var j=0;j<ss.length;j++){(function(sc){if(sc.src){var su;try{su=new URL(sc.src,location.href);}catch(e){return;}if(su.origin!==location.origin)return;" +
                 "var label=su.pathname.split('/').pop()||'script';window.witDbg.push('src:'+label);" +
                 "jobs.push(fetch(su.href,{credentials:'same-origin'}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text();}).then(function(t){scanText(t,label);}).catch(function(e){window.witDbg.push('fetcherr:'+label+':'+e.message);}));" +
                 "}else{var t2=sc.textContent||'';if(t2)scanText(t2,'inline');}})(ss[j]);}" +
                 "setTimeout(function(){window.witDbgState=2;},6000);Promise.all(jobs).then(function(){window.witDbgState=2;});}" +
                 "if(window.witDbgState!==2)return '';" +
-                "dbg=window.witDbg.slice(0,12);var ks=[];try{ks=Reflect.ownKeys(p._x_dataStack[0]).map(String);}catch(e){}dbg.unshift('keys:'+ks.join(','));" +
+                "dbg=window.witDbg.slice(0,9);var ks=[];try{ks=Reflect.ownKeys(p._x_dataStack[0]).map(String).filter(function(k){return /^(players|downloads|selected|loadSources|resolveAndMount|playerStart|captcha)/.test(k);});}catch(e){}dbg.unshift('keys:'+ks.join(','));" +
                 "}catch(e){dbg.push('dbgerr:'+e.message);}" +
                 "var dbgText=dbg.join(' | ').replace(/[A-Fa-f0-9]{24,}/g,'<hex>').slice(0,5000);" +
                 "return 'R:'+JSON.stringify({players:d.players||{},downloads:d.downloads||{},csrfToken:m?m.content:'',dbg:dbgText});" +
