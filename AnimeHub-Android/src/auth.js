@@ -31,7 +31,7 @@ async function socialRequest(path, { method='GET', body, formData } = {}) {
 }
 export const getSocialProfile = userId => socialRequest('profile/'+encodeURIComponent(userId));
 export const getEpisodeComments = (animeId, episode) => socialRequest('comments/'+encodeURIComponent(animeId)+'/'+encodeURIComponent(episode));
-export const postEpisodeComment = (animeId, episode, text, parentCommentId=null) => socialRequest('comments/'+encodeURIComponent(animeId)+'/'+encodeURIComponent(episode),{method:'POST',body:{text,...(parentCommentId?{parentCommentId:Number(parentCommentId)}:{})}});
+export const postEpisodeComment = (animeId, episode, text, parentCommentId=null, isSpoiler=false) => socialRequest('comments/'+encodeURIComponent(animeId)+'/'+encodeURIComponent(episode),{method:'POST',body:{text,isSpoiler:Boolean(isSpoiler),...(parentCommentId?{parentCommentId:Number(parentCommentId)}:{})}});
 export const saveSocialAnime = (kind, anime) => socialRequest(kind==='favorite'?'favorites':'library',{method:'POST',body:{animeId:anime.id,anime}});
 export const removeSocialAnime = (kind, animeId) => socialRequest(kind==='favorite'?'favorites':'library',{method:'DELETE',body:{animeId}});
 export async function uploadAccountAvatar(file) { const form=new FormData();form.append('image',file);return socialRequest('avatar',{method:'POST',formData:form}); }
