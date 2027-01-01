@@ -19,3 +19,20 @@ export async function updateAccountProfile(profile) { const data=await request('
 export async function addWatchSeconds(seconds) { if(!readToken())return null;try{const data=await request('watchtime',{method:'POST',body:{seconds}});if(currentUser)currentUser.watchSeconds=data.watchSeconds;return data.watchSeconds;}catch{return null;} }
 export async function logoutAccount() { try{if(readToken())await request('logout',{method:'POST'});}finally{saveToken('');currentUser=null;} }
 export async function googleLogin(credential) { return accept(await request('google',{method:'POST',auth:false,body:{credential}})); }
+async function socialRequest(path, { method='GET', body, formData } = {}) {
+  if (!WORKER) throw new Error('عنوان خادم الحسابات غير مضبوط.');
+  const headers = { Accept:'application/json' };
+  if (readToken()) headers.Authorization='Bearer '+readToken();
+  if (body !== undefined) headers['Content-Type']='application/json';
+  const response=await fetch(WORKER+'/v1/social/'+path,{method,headers,...(body!==undefined?{body:JSON.stringify(body)}:{}),...(formData?{body:formData}:{})});
+  const data=await response.json().catch(()=>({}));
+  if (!response.ok) throw new Error(data.error || data.message || 'تعذر تنفيذ الطلب.');
+  return data;
+}
+export const getSocialProfile = userId => socialRequest('profile/'+encodeURIComponent(userId));
+export const getEpisodeComments = (animeId, episode) => socialRequest('comments/'+encodeURIComponent(animeId)+'/'+encodeURIComponent(episode));
+export const postEpisodeComment = (animeId, episode, text) => socialRequest('comments/'+encodeURIComponent(animeId)+'/'+encodeURIComponent(episode),{method:'POST',body:{text}});
+export const saveSocialAnime = (kind, anime) => socialRequest(kind==='favorite'?'favorites':'library',{method:'POST',body:{animeId:anime.id,anime}});
+export const removeSocialAnime = (kind, animeId) => socialRequest(kind==='favorite'?'favorites':'library',{method:'DELETE',body:{animeId}});
+export async function uploadAccountAvatar(file) { const form=new FormData();form.append('image',file);return socialRequest('avatar',{method:'POST',formData:form}); }
+export const markEpisodeCompleted = (animeId, episode) => socialRequest('progress',{method:'POST',body:{animeId,episode}});
