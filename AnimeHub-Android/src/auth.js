@@ -12,6 +12,7 @@ async function request(path, { method='GET', body, auth=true } = {}) {
 }
 function accept(data) { currentUser=data.user; saveToken(data.token || readToken()); return currentUser; }
 export const getCurrentUser = () => currentUser;
+export const getWatchtimeCredentials = () => currentUser && readToken() && WORKER ? { workerUrl: WORKER, token: readToken() } : null;
 export async function restoreSession() { if(!readToken())return null; try{currentUser=(await request('me')).user;return currentUser;}catch{saveToken('');currentUser=null;return null;} }
 export async function registerAccount(data) { return accept(await request('register',{method:'POST',auth:false,body:data})); }
 export async function loginAccount(email,password) { return accept(await request('login',{method:'POST',auth:false,body:{email,password}})); }
