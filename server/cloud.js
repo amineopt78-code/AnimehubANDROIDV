@@ -73,7 +73,13 @@ export function createWorkerCache({ url, apiKey, timeoutMs = 15000, missTtlMs = 
   async function putEpisodeServers(animeId, episode, payload) { return call('episode-servers/' + encodeURIComponent(animeId) + '/' + encodeURIComponent(episode), { method: 'PUT', body: payload }); }
   async function setEpisodeServerResolved(animeId, episode, item) { return call('episode-servers/resolve', { method: 'POST', body: { animeId, episode, ...item } }); }
   async function listEpisodeServers() { return call('episode-servers?limit=200'); }
-  return { get, put, remove, list, getEpisodeServers, putEpisodeServers, setEpisodeServerResolved, listEpisodeServers, stats: () => call('stats') };
+  async function getAnime4upEpisodeServers(animeId, episode) {
+    return call('anime4up-servers/' + encodeURIComponent(animeId) + '/' + encodeURIComponent(episode));
+  }
+  async function putAnime4upEpisodeServers(animeId, episode, payload) {
+    return call('anime4up-servers/' + encodeURIComponent(animeId) + '/' + encodeURIComponent(episode), { method: 'POST', body: payload });
+  }
+  return { get, put, remove, list, getEpisodeServers, putEpisodeServers, setEpisodeServerResolved, listEpisodeServers, getAnime4upEpisodeServers, putAnime4upEpisodeServers, stats: () => call('stats') };
 }
 
 /** يعيد null إن لم تضبط المتغيرات. */
