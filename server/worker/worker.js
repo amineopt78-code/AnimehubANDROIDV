@@ -933,12 +933,19 @@ export default {
         upstream.searchParams.set('limit', '24');
         upstream.searchParams.set('page', String(page));
         if (query) upstream.searchParams.set('q', query);
-        const response = await fetch(upstream.href, {
-          headers: { Accept: 'application/json', 'User-Agent': 'AnimeZenKora/1.0 (character directory)' },
-          signal: AbortSignal.timeout(12000)
-        });
+        let response;
+        try {
+          response = await fetch(upstream.href, {
+            headers: { Accept: 'application/json', 'User-Agent': 'AnimeZenKora/1.0 (character directory)' },
+            signal: AbortSignal.timeout(12000)
+          });
+        } catch (error) {
+          console.error(JSON.stringify({ tag: 'characters', step: 'jikan_network_failed', name: error?.name || 'Error', message: String(error?.message || error).slice(0, 180) }));
+          throw fail(502, 'تعذر الاتصال بمصدر الشخصيات حالياً');
+        }
         const payload = await response.json().catch(() => null);
         if (!response.ok || !Array.isArray(payload?.data)) {
+          console.error(JSON.stringify({ tag: 'characters', step: 'jikan_bad_response', status: response.status, validData: Array.isArray(payload?.data) }));
           throw fail(response.status === 429 ? 503 : 502, response.status === 429
             ? 'مصدر الشخصيات مزدحم مؤقتاً، انتظر قليلاً ثم أعد المحاولة'
             : 'تعذر جلب الشخصيات من MyAnimeList');
@@ -946,22 +953,28 @@ export default {
         const ids = payload.data.map(item => Number(item?.mal_id)).filter(id => Number.isInteger(id) && id > 0);
         let counts = new Map();
         if (ids.length) {
-          const result = await env.DB.prepare(
-            `SELECT j.value AS character_id, COALESCE(c.heart_count, 0) AS heart_count,
-              EXISTS(SELECT 1 FROM character_heart_votes v
-                WHERE v.character_id = CAST(j.value AS INTEGER) AND v.install_id = ?) AS hearted
-             FROM json_each(?) j
-             LEFT JOIN character_heart_counts c ON c.character_id = CAST(j.value AS INTEGER)`
-          ).bind(installId, JSON.stringify(ids)).all();
-          counts = new Map(result.results.map(row => [Number(row.character_id), {
-            appHearts: Number(row.heart_count) || 0, hearted: Boolean(row.hearted)
-          }]));
+          try {
+            const result = await env.DB.prepare(
+              `SELECT j.value AS character_id, COALESCE(c.heart_count, 0) AS heart_count,
+                EXISTS(SELECT 1 FROM character_heart_votes v
+                  WHERE v.character_id = CAST(j.value AS INTEGER) AND v.install_id = ?) AS hearted
+               FROM json_each(?) j
+               LEFT JOIN character_heart_counts c ON c.character_id = CAST(j.value AS INTEGER)`
+            ).bind(installId, JSON.stringify(ids)).all();
+            counts = new Map((result.results || []).map(row => [Number(row.character_id), {
+              appHearts: Number(row.heart_count) || 0, hearted: Boolean(row.hearted)
+            }]));
+          } catch (error) {
+            console.error(JSON.stringify({ tag: 'characters', step: 'd1_list_failed', message: String(error?.message || error).slice(0, 220) }));
+            throw fail(503, 'تعذر قراءة بيانات قلوب الشخصيات من الكاش');
+          }
         }
         const data = payload.data.map(item => ({
           ...item,
           appHearts: counts.get(Number(item.mal_id))?.appHearts || 0,
           hearted: counts.get(Number(item.mal_id))?.hearted || false
-        })).sort((a, b) => a.appHearts - b.appHearts);
+        })).sort((a, b) => b.appHearts - a.appHearts);
+        console.log(JSON.stringify({ tag: 'characters', step: 'ok', page, count: data.length }));
         return json({ data, pagination: payload.pagination || {} });
       }
       if (characterHeartRoute) {
@@ -1122,7 +1135,10 @@ export default {
       }
       throw fail(405, 'طريقة غير مدعومة');
     } catch (error) {
-      if (!error.status) console.error(error.stack || error.message);
+      const failedUrl = new URL(request.url);
+      if (failedUrl.pathname === '/v1/characters' || /^\/v1\/characters\/\d+\/heart$/.test(failedUrl.pathname)) {
+        console.error(JSON.stringify({ tag: 'characters', step: 'request_failed', path: failedUrl.pathname, status: error.status || 500, message: String(error.message || error).slice(0, 220) }));
+      } else if (!error.status) console.error(error.stack || error.message);
       if (error.stage) log('failed', { stage: error.stage, status: error.status, code: error.code || '' });
       // 503 يشمل بلوغ حدود D1 اليومية: الخادم يكمل دون كاش.
       return json({ error: error.status ? error.message : 'الكاش غير متاح', ...(error.stage ? { stage: error.stage } : {}), ...(error.code && error.stage ? { code: error.code } : {}), ...(error.viewerUrl ? { viewerUrl: error.viewerUrl } : {}) }, error.status || 503);
