@@ -311,3 +311,12 @@ html,body,#app,#app *{-webkit-user-select:none!important;user-select:none!import
 .upcoming-copy strong{color:#e5bdff;font-size:11px}
 .upcoming-type{width:max-content;padding:3px 8px;border-radius:8px;background:#7137a433;color:#d9b4ff;font-size:10px}
 .upcoming-source{margin:0;color:#9588a2;font-size:10px;line-height:1.7}
+
+
+/* Account, profile and authentication */
+.account-panel{max-width:620px;margin:12px auto 35px;padding:18px;border:1px solid #ffffff18;border-radius:20px;background:linear-gradient(145deg,#1b1528,#100e18);box-shadow:0 12px 38px #0004}
+.account-heading span{font-size:10px;letter-spacing:2px;color:#c99aff}.account-heading h3{font-size:21px;margin:8px 0}.account-heading p,.google-auth-note{font-size:12px;color:#a9a1b5;line-height:1.8}
+.account-tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:18px 0}.account-tabs button{padding:11px;border:1px solid #ffffff18;border-radius:11px;background:#1c1826;color:#c9c1d4}.account-tabs button.active{background:#6d3c9a;color:#fff;border-color:#b879ed}
+.account-form{display:grid;gap:13px;margin-top:18px}.account-form label{display:grid;gap:7px;font-size:12px;color:#d8cde5}.account-form input{width:100%;box-sizing:border-box;padding:12px;border:1px solid #ffffff20;border-radius:11px;background:#0d0b13;color:#fff;outline:none}.account-form input:focus{border-color:#b879ed}.account-form p{font-size:12px;color:#f0b6c5;min-height:18px;margin:0}.primary-btn{width:100%;padding:13px;border:0;border-radius:12px;background:linear-gradient(110deg,#7c3aed,#a855f7);color:white;font-weight:800}.primary-btn:disabled{opacity:.6}
+.profile-hero{display:flex;align-items:center;gap:15px;padding-bottom:18px;border-bottom:1px solid #ffffff14}.profile-hero h3{margin:0 0 4px}.profile-hero p{margin:0 0 5px;color:#c99aff}.profile-hero small{color:#93899f;font-size:10px}.profile-avatar{width:68px;height:68px;flex:none;display:grid;place-items:center;border-radius:50%;overflow:hidden;background:#352447;color:#fff;font-size:25px;font-weight:900;border:2px solid #b879ed}.profile-avatar img{width:100%;height:100%;object-fit:cover}
+.watchtime-card{display:grid;gap:6px;margin:16px 0;padding:16px;border-radius:14px;background:#251b35;border:1px solid #ffffff12}.watchtime-card span,.watchtime-card small{font-size:11px;color:#b9abc9}.watchtime-card strong{font-size:25px;color:#ead8ff}.account-logout{width:100%;margin-top:14px;padding:12px}.google-auth-note{margin-top:14px;text-align:center}
