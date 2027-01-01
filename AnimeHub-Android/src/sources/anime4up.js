@@ -4,7 +4,7 @@
 import { createHttp, requireHost, SourceError } from './http.js';
 import { classifyUrl } from '../playback.js';
 
-const BASE = 'https://w1.anime4up.rest';
+const BASE = 'https://animee4up.com';
 const UA = 'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
 const decode = s => String(s || '').replace(/&amp;/gi, '&').replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16))).replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)));
 const text = s => decode(String(s || '').replace(/<script\b[\s\S]*?<\/script>/gi, ' ').replace(/<style\b[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
@@ -50,7 +50,7 @@ function safeUrl(value, base, allowedHosts) {
 export function createAnime4up({ request, baseUrl = BASE }) {
   const http = createHttp(request, { userAgent: UA });
   const base = new URL(baseUrl).origin;
-  const baseHost = 'anime4up.rest';
+  const baseHost = 'animee4up.com';
   const docHeaders = referer => ({ Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Upgrade-Insecure-Requests': '1', ...(referer ? { Referer: referer } : {}) });
   const cache = new Map();
 
