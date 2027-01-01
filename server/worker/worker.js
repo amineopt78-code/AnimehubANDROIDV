@@ -927,11 +927,13 @@ export default {
         const query = String(url.searchParams.get('q') || '').trim().slice(0, 100);
         const installId = String(url.searchParams.get('installId') || '');
         if (!/^[A-Za-z0-9_-]{20,80}$/.test(installId)) throw fail(400, 'معرّف التطبيق غير صالح');
-        const upstream = new URL('https://api.jikan.moe/v4/characters');
+        // Jikan's public API was discontinued; Tenrai keeps the compatible MAL/Jikan response schema.
+        const upstream = new URL('https://api.tenrai.org/v1/characters');
         upstream.searchParams.set('order_by', 'favorites');
         upstream.searchParams.set('sort', 'desc');
         upstream.searchParams.set('limit', '24');
         upstream.searchParams.set('page', String(page));
+        upstream.searchParams.set('sfw-strict', '');
         if (query) upstream.searchParams.set('q', query);
         let response;
         try {
@@ -940,12 +942,12 @@ export default {
             signal: AbortSignal.timeout(12000)
           });
         } catch (error) {
-          console.error(JSON.stringify({ tag: 'characters', step: 'jikan_network_failed', name: error?.name || 'Error', message: String(error?.message || error).slice(0, 180) }));
+          console.error(JSON.stringify({ tag: 'characters', step: 'jikan_network_failed', provider: 'tenrai', name: error?.name || 'Error', message: String(error?.message || error).slice(0, 180) }));
           throw fail(502, 'تعذر الاتصال بمصدر الشخصيات حالياً');
         }
         const payload = await response.json().catch(() => null);
         if (!response.ok || !Array.isArray(payload?.data)) {
-          console.error(JSON.stringify({ tag: 'characters', step: 'jikan_bad_response', status: response.status, validData: Array.isArray(payload?.data) }));
+          console.error(JSON.stringify({ tag: 'characters', step: 'tenrai_bad_response', status: response.status, validData: Array.isArray(payload?.data) }));
           throw fail(response.status === 429 ? 503 : 502, response.status === 429
             ? 'مصدر الشخصيات مزدحم مؤقتاً، انتظر قليلاً ثم أعد المحاولة'
             : 'تعذر جلب الشخصيات من MyAnimeList');
