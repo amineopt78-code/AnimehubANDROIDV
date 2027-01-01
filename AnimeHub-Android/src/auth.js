@@ -16,7 +16,7 @@ export async function restoreSession() { if(!readToken())return null; try{curren
 export async function registerAccount(data) { return accept(await request('register',{method:'POST',auth:false,body:data})); }
 export async function loginAccount(email,password) { return accept(await request('login',{method:'POST',auth:false,body:{email,password}})); }
 export async function updateAccountProfile(profile) { const data=await request('profile',{method:'PUT',body:profile});currentUser=data.user;return currentUser; }
-export async function addWatchSeconds(seconds) { if(!readToken())return null;try{const data=await request('watchtime',{method:'POST',body:{seconds}});if(currentUser)currentUser.watchSeconds=data.watchSeconds;return data.watchSeconds;}catch{return null;} }
+export async function addWatchSeconds(seconds) { if(!readToken() || !currentUser)return null;try{const data=await request('watchtime',{method:'POST',body:{seconds}});if(currentUser){currentUser.watchSeconds=Number(data.watchSeconds)||0;window.dispatchEvent(new CustomEvent('animehub:watchtime',{detail:{watchSeconds:currentUser.watchSeconds}}));}return currentUser?.watchSeconds??null;}catch(error){console.warn('[AnimeZenKora] تعذر حفظ مدة المشاهدة:',error);return null;} }
 export async function logoutAccount() { try{if(readToken())await request('logout',{method:'POST'});}finally{saveToken('');currentUser=null;} }
 export async function googleLogin(credential) { return accept(await request('google',{method:'POST',auth:false,body:{credential}})); }
 async function socialRequest(path, { method='GET', body, formData } = {}) {
