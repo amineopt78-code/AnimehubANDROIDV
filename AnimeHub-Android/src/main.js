@@ -1437,7 +1437,7 @@ function playEpisode(a, number) {
         if (!alive() || controller.signal.aborted || !link?.url || link.kind === 'embed') return;
         const label = String(link.label || '');
         const inferred = /megamax|share4max/i.test(label) ? 'MEGA'
-          : /(^|\\b)voe(?:\\.sx)?\\b/i.test(label) || /(^|\\.)voe\\.[a-z]+$/i.test(new URL(link.url).hostname) ? 'VOE'
+          : /(^|\\b)voe(?:\\.sx)?\\b/i.test(label) || /(^|\\.)voe\\.[a-z]+$/i.test((() => { try { return new URL(link.url).hostname; } catch { return ''; } })()) ? 'VOE'
           : /streamwish/i.test(label) ? 'STREAMWISH'
           : /vidhide|vid\\.hide/i.test(label) ? 'VIDHIDE'
           : /pixeldrain/i.test(label) ? 'PD'
