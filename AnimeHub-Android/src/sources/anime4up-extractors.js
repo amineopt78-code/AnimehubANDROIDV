@@ -131,7 +131,21 @@ export function createPlayerResolver({ http, subtle = globalThis.crypto?.subtle 
   const docHeaders = referer => ({ Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', ...(referer ? { Referer: referer } : {}) });
   const streamHeaders = origin => ({ Referer: origin + '/', Origin: origin, 'User-Agent': PLAYER_UA });
 
-  const mk = (label, url, kind, quality, headers, serverCode = 'ANIME4UP') => ({ label, url, kind, quality: quality || null, headers, serverCode });
+  const serverCodeForLabel = label => {
+    const value = String(label || '').toLowerCase();
+    if (/megamax|share4max/.test(value)) return 'MEGA';
+    if (/(^|\\b)voe(?:\\.sx)?\\b/.test(value)) return 'VOE';
+    if (/streamwish/.test(value)) return 'STREAMWISH';
+    if (/vidhide|vid\\.hide/.test(value)) return 'VIDHIDE';
+    if (/pixeldrain/.test(value)) return 'PD';
+    if (/mediafire/.test(value)) return 'MF';
+    if (/gofile/.test(value)) return 'GOFILE';
+    return 'ANIME4UP';
+  };
+  const mk = (label, url, kind, quality, headers, serverCode) => ({
+    label, url, kind, quality: quality || null, headers,
+    serverCode: serverCode || serverCodeForLabel(label)
+  });
   function push(out, label, rawUrl, kind, quality, headers) {
     if (!/^https:\/\//i.test(rawUrl || '')) { out.notes.push(label + ': تم تجاهل رابط وسائط غير مشفّر (HTTP).'); return; }
     if (out.links.some(l => l.url === rawUrl)) return;
