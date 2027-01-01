@@ -1065,14 +1065,14 @@ export default {
         if (action === 'comments' && parts[3] && parts[4]) {
           const animeId=String(parts[3]).slice(0,80), episode=String(parts[4]).slice(0,24);
           if (request.method === 'GET') {
-            const rows=await env.DB.prepare(`SELECT c.id,c.body,c.created_at,u.user_id,u.username,u.display_name,u.avatar_url
-              FROM episode_comments c JOIN users u ON u.id=c.author_id
+            const rows=await env.DB.prepare(`SELECT c.id,c.body,c.created_at,COALESCE(f.is_spoiler,0) AS is_spoiler,u.user_id,u.username,u.display_name,u.avatar_url
+              FROM episode_comments c JOIN users u ON u.id=c.author_id LEFT JOIN episode_comment_flags f ON f.comment_id=c.id
               WHERE c.anime_id=? AND c.episode_number=? ORDER BY c.id DESC LIMIT 100`).bind(animeId,episode).all();
             const replyRows=await env.DB.prepare(`SELECT r.id,r.comment_id,r.body,r.created_at,u.user_id,u.username,u.display_name,u.avatar_url
               FROM episode_comment_replies r JOIN users u ON u.id=r.author_id
               WHERE r.anime_id=? AND r.episode_number=? ORDER BY r.id ASC LIMIT 300`).bind(animeId,episode).all();
             const replies=new Map();
-            for(const row of replyRows.results){const list=replies.get(row.comment_id)||[];list.push({id:row.id,text:row.body,createdAt:row.created_at,user:{id:row.user_id,username:row.username,name:row.display_name,avatar:row.avatar_url||''}});replies.set(row.comment_id,list);}
+            for(const row of replyRows.results){const list=replies.get(row.comment_id)||[];list.push({id:row.id,text:row.body,isSpoiler:Boolean(row.is_spoiler),createdAt:row.created_at,user:{id:row.user_id,username:row.username,name:row.display_name,avatar:row.avatar_url||''}});replies.set(row.comment_id,list);}
             return json({items:rows.results.reverse().map(row=>({id:row.id,text:row.body,createdAt:row.created_at,user:{id:row.user_id,username:row.username,name:row.display_name,avatar:row.avatar_url||''},replies:replies.get(row.id)||[]}))});
           }
           if (request.method === 'POST') {
@@ -1093,7 +1093,9 @@ export default {
             if (Number(recent?.n||0)>=5) throw fail(429,'انتظر قليلاً قبل إضافة تعليق آخر');
             const row=await env.DB.prepare('INSERT INTO episode_comments(anime_id,episode_number,author_id,body,created_at) VALUES(?,?,?,?,?) RETURNING id,body,created_at')
               .bind(animeId,episode,user.id,text,stamp).first();
-            return json({item:{id:row.id,text:row.body,createdAt:row.created_at,user:{id:user.user_id,username:user.username,name:user.display_name,avatar:user.avatar_url||''},replies:[]}},201);
+            const isSpoiler=body.isSpoiler===true;
+            if(isSpoiler)await env.DB.prepare('INSERT INTO episode_comment_flags(comment_id,is_spoiler) VALUES(?,1) ON CONFLICT(comment_id) DO UPDATE SET is_spoiler=1').bind(row.id).run();
+            return json({item:{id:row.id,text:row.body,isSpoiler,createdAt:row.created_at,user:{id:user.user_id,username:user.username,name:user.display_name,avatar:user.avatar_url||''},replies:[]}},201);
           }
         }
         if (action === 'favorites' || action === 'library') {
