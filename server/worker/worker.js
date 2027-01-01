@@ -1073,7 +1073,7 @@ export default {
               WHERE r.anime_id=? AND r.episode_number=? ORDER BY r.id ASC LIMIT 300`).bind(animeId,episode).all();
             const replies=new Map();
             for(const row of replyRows.results){const list=replies.get(row.comment_id)||[];list.push({id:row.id,text:row.body,isSpoiler:Boolean(row.is_spoiler),createdAt:row.created_at,user:{id:row.user_id,username:row.username,name:row.display_name,avatar:row.avatar_url||''}});replies.set(row.comment_id,list);}
-            return json({items:rows.results.reverse().map(row=>({id:row.id,text:row.body,createdAt:row.created_at,user:{id:row.user_id,username:row.username,name:row.display_name,avatar:row.avatar_url||''},replies:replies.get(row.id)||[]}))});
+            return json({items:rows.results.reverse().map(row=>({id:row.id,text:row.body,isSpoiler:Boolean(row.is_spoiler),createdAt:row.created_at,user:{id:row.user_id,username:row.username,name:row.display_name,avatar:row.avatar_url||''},replies:replies.get(row.id)||[]}))});
           }
           if (request.method === 'POST') {
             const user=await requireUser(), body=await authBody(request), text=String(body.text||'').trim();
