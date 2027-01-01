@@ -72,6 +72,10 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon assembleDebug
 
+      - name: Print Android debug signing fingerprints
+        working-directory: AnimeHub-Android/android
+        run: ./gradlew --no-daemon :app:signingReport
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
