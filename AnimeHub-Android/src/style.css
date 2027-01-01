@@ -451,9 +451,15 @@ main{min-height:calc(100dvh - 68px)}#schedule-panel,#extra-page,#catalog-panel{m
   box-sizing:border-box;
 }
 
-/* Move the episode and comments navigation bars closer to the top edge. */
+/* Align episode/comments headers and reclaim the space above their content. */
 .modal-card .episode-page-header,
 .modal-card .comments-page-header{
-  transform:translateY(-24px);
-  margin-bottom:-22px;
+  transform:translateY(-30px);
+  margin-bottom:-30px;
+}
+/* Keep both header actions moving with the bar, not in the old layout slot. */
+.modal-card .episode-page-header > button,
+.modal-card .comments-page-header > button{
+  position:relative;
+  top:-2px;
 }
