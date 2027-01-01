@@ -746,8 +746,8 @@ function playEpisode(a, number) {
   }
 
   // السيرفرات الخارجية المدعومة القادمة من الكاش السحابي فقط (provider = animehub). بقية مصادر Anivexa لا تمر من هنا.
-  const CLOUD_SERVER_TYPES = ['PD', 'MF', 'MF2', 'GOFILE', 'STREAMWISH', 'VIDHIDE', 'MEGA', 'WITANIME_YONAPLAY', 'WITANIME_GOOGLE', 'WITANIME_HGCLOUD', 'WITANIME_4SHARED'];
-  const CLOUD_SERVER_LABELS = { PD: 'PD', MF: 'MF', MF2: 'MF2', GOFILE: 'GoFile', STREAMWISH: 'StreamWish', VIDHIDE: 'VidHide', MEGA: 'Mega', WITANIME_YONAPLAY: 'YonaPlay', WITANIME_GOOGLE: 'Google', WITANIME_HGCLOUD: 'HGCloud', WITANIME_4SHARED: '4Shared' };
+  const CLOUD_SERVER_TYPES = ['PD', 'MF', 'MF2', 'GOFILE', 'STREAMWISH', 'VIDHIDE', 'MEGA', 'ANIME4UP', 'WITANIME_YONAPLAY', 'WITANIME_GOOGLE', 'WITANIME_HGCLOUD', 'WITANIME_4SHARED'];
+  const CLOUD_SERVER_LABELS = { PD: 'PD', MF: 'MF', MF2: 'MF2', GOFILE: 'GoFile', STREAMWISH: 'StreamWish', VIDHIDE: 'VidHide', MEGA: 'Mega', ANIME4UP: 'Anime4up', WITANIME_YONAPLAY: 'YonaPlay', WITANIME_GOOGLE: 'Google', WITANIME_HGCLOUD: 'HGCloud', WITANIME_4SHARED: '4Shared' };
   const isCloudServer = candidate => candidate.provider === 'animehub' && CLOUD_SERVER_TYPES.includes(String(candidate.server || '').toUpperCase());
   function renderServerSections() {
     const cloudBox = $('#cloud-server-list');
@@ -1436,23 +1436,28 @@ function playEpisode(a, number) {
             reportAnime4upStatus('لم نعثر على الحلقة المطابقة لهذا الأنمي.');
             return;
           }
-          const result = await anime4upSource.links(episodeUrl);
-          if (!alive() || controller.signal.aborted) return;
           let added = 0;
-          for (const link of result.links || []) {
-            if (link.serverCode === 'MEGA') {
-              if (streams.some(existing => existing.provider === 'animehub' && existing.server === 'MEGA' && existing.originalUrl === link.url)) continue;
-              streams.push({ url: link.url, originalUrl: link.url, quality: link.quality ? String(link.quality) + 'p' : '', type: 'external', server: 'MEGA', provider: 'animehub', headers: link.headers || {} });
-            } else {
-              if (streams.some(existing => existing.provider === 'anime4up' && existing.url === link.url)) continue;
-              streams.push({
-                url: link.url, originalUrl: link.url, quality: link.quality ? String(link.quality) + 'p' : '',
-                type: link.kind === 'hls' ? 'hls' : 'mp4', server: link.label || 'Anime4up',
-                provider: 'anime4up', headers: link.headers || {}, referer: link.headers?.Referer || ''
-              });
-            }
+          const addAnime4upLink = link => {
+            if (!alive() || controller.signal.aborted || !link?.url) return;
+            // AZ Player receives only a resolved HLS/file URL, never an unresolved HTML embed page.
+            if (link.kind === 'embed') return;
+            const serverCode = String(link.serverCode || 'ANIME4UP').toUpperCase();
+            const server = serverCode === 'MEGA' ? 'MEGA' : 'ANIME4UP';
+            if (streams.some(existing => existing.provider === 'animehub' && existing.server === server && existing.originalUrl === link.url)) return;
+            streams.push({
+              url: link.url, originalUrl: link.url,
+              quality: link.quality ? String(link.quality) + 'p' : (link.label || 'سيرفر'),
+              type: 'external', server, provider: 'animehub',
+              headers: link.headers || {}, referer: link.headers?.Referer || ''
+            });
             added += 1;
-          }
+            renderSourceOptions();
+          };
+          const result = await anime4upSource.links(episodeUrl, { onLink: addAnime4upLink });
+          if (!alive() || controller.signal.aborted) return;
+          // The callback adds links as soon as each resolver finishes. This pass is a safe
+          // fallback for callers/adapters that do not invoke the progressive callback.
+          for (const link of result.links || []) addAnime4upLink(link);
           renderSourceOptions();
           const notes = (result.notes || []).slice(0, 8);
           const summary = added ? 'تم العثور على ' + added + ' رابط تشغيل. اختر السيرفر من القائمة.' : '';

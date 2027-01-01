@@ -71,11 +71,16 @@ function safeUrl(value, base, isAllowedHost) {
     return u.href;
   } catch { return ''; }
 }
-async function mapLimit(items, limit, fn) {
+async function mapLimit(items, limit, fn, onItem) {
   const out = new Array(items.length);
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (next < items.length) { const i = next++; out[i] = await fn(items[i], i); }
+    while (next < items.length) {
+      const i = next++;
+      const value = await fn(items[i], i);
+      out[i] = value;
+      try { onItem?.(value, i); } catch {}
+    }
   }));
   return out;
 }
@@ -256,7 +261,7 @@ export function createAnime4up({ request, baseUrl = BASE }) {
     return u.href;
   }
 
-  async function links(episodeUrl) {
+  async function links(episodeUrl, { onLink } = {}) {
     const start = requireSiteUrl(episodeUrl);
     const res = await page(start, 'صفحة حلقة Anime4up');
     const html = String(res.data || '');
@@ -272,7 +277,8 @@ export function createAnime4up({ request, baseUrl = BASE }) {
     const endpoint = finalUrl.includes('?') ? finalUrl.split('?')[0] + '?a4sl_media=1' : finalUrl.replace(/\/+$/, '') + '/?a4sl_media=1';
     let halted = false;
 
-    const outcomes = await mapLimit(serverItems.slice(0, 20), 4, async match => {
+    const liveSeen = new Set();
+    const outcomes = await mapLimit(serverItems.slice(0, 20), 8, async match => {
       const out = { links: [], notes: [] };
       const a = attrs(match[1]);
       const raw = (a['data-watch'] || '').trim();
@@ -310,6 +316,12 @@ export function createAnime4up({ request, baseUrl = BASE }) {
         out.notes.push(label + ': ' + (error.message || 'تعذر استخراج رابط التشغيل.'));
       }
       return out;
+    }, outcome => {
+      for (const link of outcome.links) {
+        if (liveSeen.has(link.url)) continue;
+        liveSeen.add(link.url);
+        try { onLink?.(link); } catch {}
+      }
     });
 
     const found = [], notes = [], seen = new Set();
