@@ -362,8 +362,8 @@ function playEpisode(a, number) {
   $('#episode-comments-toggle').onclick=()=>{ $('#episode-page').classList.add('hidden'); $('#episode-comments-page').classList.remove('hidden'); loadEpisodeComments(a,number); };
   $('#episode-comments-back').onclick=()=>{ $('#episode-comments-page').classList.add('hidden'); $('#episode-page').classList.remove('hidden'); };
   $('#comment-compose-open').onclick=()=>{const form=$('#episode-comment-form');form.classList.remove('hidden');$('#comment-compose-open').classList.add('hidden');form.elements.text.focus();};
-  $('#comment-compose-cancel').onclick=()=>{const form=$('#episode-comment-form');form.reset();delete form.dataset.replyTo;$('#comment-reply-context')?.classList.add('hidden');form.classList.add('hidden');$('#comment-compose-open').classList.remove('hidden');};
-  $('#episode-comment-form').addEventListener('submit',async event=>{event.preventDefault();const form=event.currentTarget,status=$('#comment-status'),button=form.querySelector('[type=submit]');if(!getCurrentUser()){status.textContent='سجّل الدخول أولاً لإضافة تعليق.';return;}button.disabled=true;status.textContent='جارٍ النشر...';try{await postEpisodeComment(a.id,number,form.elements.text.value,form.dataset.replyTo||null,form.elements.isSpoiler.checked);form.reset();delete form.dataset.replyTo;$('#comment-reply-context')?.classList.add('hidden');form.elements.text.placeholder='اكتب تعليقك...';form.classList.add('hidden');$('#comment-compose-open').classList.remove('hidden');status.textContent='تم النشر.';await loadEpisodeComments(a,number);}catch(error){status.textContent=error.message;}finally{button.disabled=false;}});
+  $('#comment-compose-cancel').onclick=()=>{const form=$('#episode-comment-form');form.reset();delete form.dataset.replyTo;if(form.elements.isSpoiler)form.elements.isSpoiler.disabled=false;$('#comment-reply-context')?.classList.add('hidden');form.classList.add('hidden');$('#comment-compose-open').classList.remove('hidden');};
+  $('#episode-comment-form').addEventListener('submit',async event=>{event.preventDefault();const form=event.currentTarget,status=$('#comment-status'),button=form.querySelector('[type=submit]');if(!getCurrentUser()){status.textContent='سجّل الدخول أولاً لإضافة تعليق.';return;}button.disabled=true;status.textContent='جارٍ النشر...';try{await postEpisodeComment(a.id,number,form.elements.text.value,form.dataset.replyTo||null,form.elements.isSpoiler.checked);form.reset();delete form.dataset.replyTo;if(form.elements.isSpoiler)form.elements.isSpoiler.disabled=false;$('#comment-reply-context')?.classList.add('hidden');form.elements.text.placeholder='اكتب تعليقك...';form.classList.add('hidden');$('#comment-compose-open').classList.remove('hidden');status.textContent='تم النشر.';await loadEpisodeComments(a,number);}catch(error){status.textContent=error.message;}finally{button.disabled=false;}});
   $('#player-area').innerHTML = `
     <div class="episode-nav episode-nav-top"><button id="prev-episode" class="secondary-btn">الحلقة السابقة</button><strong>الحلقة ${escapeHtml(number)}</strong><button id="next-episode" class="secondary-btn">الحلقة التالية</button></div>
     <section id="cloud-server-section" class="server-section">
@@ -1848,6 +1848,8 @@ async function loadEpisodeComments(anime,episode) {
    const form=$('#episode-comment-form'),context=$('#comment-reply-context'),textarea=form?.elements.text;
    if(!form||!context||!textarea)return;
    form.dataset.replyTo=button.dataset.replyId;
+   form.classList.remove('hidden');$('#comment-compose-open')?.classList.add('hidden');
+   if(form.elements.isSpoiler){form.elements.isSpoiler.checked=false;form.elements.isSpoiler.disabled=true;}
    context.textContent='الرد على '+button.dataset.replyName;
    context.classList.remove('hidden');
    textarea.placeholder='اكتب ردك...';
