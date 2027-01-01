@@ -364,14 +364,14 @@ html,body{min-height:100%;min-height:100dvh}
 body{padding-top:env(safe-area-inset-top)}
 #app{min-height:100dvh}
 .modal{position:fixed;inset:0;z-index:40;display:flex;align-items:stretch;justify-content:stretch;width:100%;height:100%;height:100dvh;min-height:100dvh;padding:0;overflow:hidden}
-.modal-card{width:100%;height:100%;height:100dvh;max-width:none;max-height:100dvh;overflow-y:auto;overscroll-behavior:contain;border:0;border-radius:0;padding:calc(44px + env(safe-area-inset-top)) 15px calc(24px + env(safe-area-inset-bottom));scrollbar-width:none}
+.modal-card{width:100%;height:100%;height:100dvh;max-width:none;max-height:100dvh;overflow-y:auto;overscroll-behavior:contain;border:0;border-radius:0;padding:calc(32px + env(safe-area-inset-top)) 15px calc(24px + env(safe-area-inset-bottom));scrollbar-width:none}
 .modal-card::-webkit-scrollbar{display:none}
-.close-btn{position:fixed;top:calc(8px + env(safe-area-inset-top));left:12px;z-index:60}
+.close-btn{position:fixed;top:calc(7px + env(safe-area-inset-top));left:10px;z-index:60;width:38px;height:38px;font-size:26px}
 .episode-page,.comments-page,.public-profile-page{width:100%;min-height:calc(100dvh - 80px);padding-bottom:calc(20px + env(safe-area-inset-bottom))}
 .episode-page{gap:12px}
-.episode-page-header,.comments-page-header{position:sticky;top:0;z-index:25;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:7px;margin:calc(-44px - env(safe-area-inset-top)) -15px 2px;padding:calc(10px + env(safe-area-inset-top)) 12px 10px 108px;background:#100d19f5;border-bottom:1px solid #ffffff16;backdrop-filter:blur(16px)}
+.episode-page-header,.comments-page-header{position:sticky;top:0;z-index:25;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:7px;margin:calc(-32px - env(safe-area-inset-top)) -15px 2px;padding:calc(8px + env(safe-area-inset-top)) 12px 8px 56px;background:#100d19f5;border-bottom:1px solid #ffffff16;backdrop-filter:blur(16px)}
 .episode-page-header strong,.comments-page-header strong{min-width:0;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
-.episode-page-header .primary-btn,.episode-page-header .secondary-btn,.comments-page-header .secondary-btn{width:auto;min-width:0;white-space:nowrap;padding:7px 10px;font-size:10px;border-radius:9px}
+.episode-page-header .primary-btn,.episode-page-header .secondary-btn,.comments-page-header .secondary-btn{width:auto;min-width:0;white-space:nowrap;padding:9px 12px;font-size:12px;border-radius:10px}
 .comments-page{display:flex;flex-direction:column;gap:14px}
 .comments-page-header{margin-bottom:2px}
 .comments-page #episode-comments-list{display:flex;flex-direction:column;gap:0}
@@ -380,7 +380,7 @@ body{padding-top:env(safe-area-inset-top)}
 .comments-page .episode-comment-form{position:sticky;bottom:0;margin-top:auto;padding:13px;border:1px solid #ffffff18;border-radius:16px;background:#15111ff2;backdrop-filter:blur(14px)}
 .comments-page .episode-comment-form textarea{min-height:92px;background:#0d0b14;border-color:#ffffff20}
 .comments-page .episode-comment-form .primary-btn{width:100%;padding:10px}
-@media(min-width:600px){.modal-card{padding-left:22px;padding-right:22px}.episode-page-header,.comments-page-header{margin-left:-22px;margin-right:-22px;padding-right:66px;padding-left:108px}.episode-page-header .primary-btn,.episode-page-header .secondary-btn,.comments-page-header .secondary-btn{font-size:11px;padding:8px 12px}}
+@media(min-width:600px){.modal-card{padding-left:22px;padding-right:22px}.episode-page-header,.comments-page-header{margin-left:-22px;margin-right:-22px;padding-right:12px;padding-left:56px}.episode-page-header .primary-btn,.episode-page-header .secondary-btn,.comments-page-header .secondary-btn{font-size:11px;padding:8px 12px}}
 
 /* Keep secondary app pages at least viewport-height as well. */
 main{min-height:calc(100dvh - 68px)}#schedule-panel,#extra-page,#catalog-panel{min-height:calc(100dvh - 150px)}
@@ -394,3 +394,16 @@ main{min-height:calc(100dvh - 68px)}#schedule-panel,#extra-page,#catalog-panel{m
 .episode-comment-reply p{margin:6px 0;font-size:12px;line-height:1.7}
 .episode-comment-reply time{font-size:10px;color:var(--muted,#999)}
 .comment-reply-context{padding:8px 10px;border-radius:9px;background:#2b1d3c;color:#dfc3ff;font-size:12px}
+
+/* Correct episode header and comment composer */
+.episode-page-header,.comments-page-header{grid-template-columns:auto minmax(0,1fr) auto;column-gap:8px;padding-left:56px!important;padding-right:12px!important}
+.episode-page-header .primary-btn,.episode-page-header .secondary-btn,.comments-page-header .secondary-btn{font-size:12px!important;padding:9px 12px!important;min-height:38px}
+.comments-warning{padding:11px 13px;border:1px solid #e2a34a55;border-radius:12px;background:#3a291b66;color:#ffd79a;font-size:12px;line-height:1.8}
+.comment-compose-open{position:fixed;z-index:30;left:18px;bottom:calc(22px + env(safe-area-inset-bottom));width:54px;height:54px;border:0;border-radius:50%;background:linear-gradient(135deg,#9333ea,#6d28d9);color:white;font-size:32px;line-height:1;box-shadow:0 8px 26px #0008}
+.episode-comment-form{padding:13px;border:1px solid #ffffff1c;border-radius:16px;background:#171321}
+.episode-comment-form.hidden{display:none!important}
+.comment-spoiler-option{display:flex;align-items:center;gap:8px;color:#ffd79a;font-size:12px}
+.comment-spoiler-option input{accent-color:#a855f7;width:17px;height:17px}
+.comment-compose-cancel{width:100%;padding:10px}
+.spoiler-reveal{padding:8px 11px;border:1px solid #d99b3d66;border-radius:9px;background:#392b1d;color:#ffd79a;font-size:12px}
+.spoiler-text{padding:10px;border-radius:10px;background:#292033}
