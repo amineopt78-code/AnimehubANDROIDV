@@ -450,3 +450,10 @@ main{min-height:calc(100dvh - 68px)}#schedule-panel,#extra-page,#catalog-panel{m
   max-width:none;
   box-sizing:border-box;
 }
+
+/* Move the episode and comments navigation bars closer to the top edge. */
+.modal-card .episode-page-header,
+.modal-card .comments-page-header{
+  transform:translateY(-16px);
+  margin-bottom:-14px;
+}
