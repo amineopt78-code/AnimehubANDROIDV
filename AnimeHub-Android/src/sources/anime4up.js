@@ -54,31 +54,65 @@ export function createAnime4up({ request, baseUrl = BASE }) {
   const docHeaders = referer => ({ Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Upgrade-Insecure-Requests': '1', ...(referer ? { Referer: referer } : {}) });
   const cache = new Map();
 
+  function searchVariants(value) {
+    const original = String(value || '').trim();
+    if (!original) return [];
+    const variants = [original];
+    // AniList titles often include a subtitle or season suffix that Anime4up omits.
+    const withoutSubtitle = original.split(/\\s*[:：|]\\s*/)[0].trim();
+    if (withoutSubtitle.length >= 4 && withoutSubtitle !== original) variants.push(withoutSubtitle);
+    const withoutSeason = original
+      .replace(/\\s*[-:：]?\\s*(?:season|saison|الموسم)\\s*(?:[0-9一二三四五六七八九]+|ii|iii|iv|v)?\\s*$/i, '')
+      .replace(/\\s+(?:2nd|3rd|4th|5th)\\s+season\\s*$/i, '').trim();
+    if (withoutSeason.length >= 4 && withoutSeason !== original) variants.push(withoutSeason);
+    return [...new Set(variants)];
+  }
+
+  function titleScore(wanted, candidate, slug) {
+    const a = norm(wanted), b = norm(candidate), c = norm(String(slug || '').replace(/[-_]/g, ' '));
+    if (!a) return 0;
+    if (a === b || a === c) return 100;
+    if (b.includes(a) || a.includes(b)) return 82;
+    if (c.includes(a) || a.includes(c)) return 76;
+    const tokens = value => [...new Set(norm(value).split(' ').filter(t => t.length > 1))];
+    const left = tokens(wanted), right = new Set([...tokens(candidate), ...tokens(String(slug || '').replace(/[-_]/g, ' '))]);
+    if (!left.length || !right.size) return 0;
+    const overlap = left.filter(token => right.has(token)).length;
+    const recall = overlap / left.length;
+    const precision = overlap / right.size;
+    const f1 = precision + recall ? 2 * precision * recall / (precision + recall) : 0;
+    return Math.round(f1 * 70 + recall * 18);
+  }
+
   async function searchAnime(titles) {
-    for (const title of titles) {
+    const queries = [...new Set((Array.isArray(titles) ? titles : [titles])
+      .flatMap(searchVariants).filter(Boolean))].slice(0, 18);
+    const ranked = new Map();
+    for (const query of queries) {
       const url = new URL('/', base);
-      url.searchParams.set('s', title);
+      url.searchParams.set('s', query);
       const res = http.requireOk(await http.get(url.href, { headers: docHeaders(base + '/') }), 'بحث Anime4up');
-      const wanted = norm(title);
-      const candidates = anchors(res.data).map(a => {
+      const html = String(res.data || '');
+      for (const a of anchors(html)) {
         const href = safeUrl(a.href, res.url || url.href, [baseHost]);
-        if (!href) return null;
-        const path = new URL(href).pathname.toLowerCase();
-        if (/\/(?:episode|watch)\//.test(path) || path === '/' || /\.(?:jpg|jpeg|png|webp|svg)$/i.test(path)) return null;
-        const candidate = norm(a.title);
-        if (!candidate || candidate.length < 3) return null;
-        const exact = candidate === wanted;
-        const includes = candidate.includes(wanted) || wanted.includes(candidate);
-        const wantedTokens = wanted.split(' ').filter(token => token.length > 2);
-        const candidateTokens = new Set(candidate.split(' '));
-        const overlap = wantedTokens.length ? wantedTokens.filter(token => candidateTokens.has(token)).length / wantedTokens.length : 0;
-        const cardBoost = /anime-card-title/i.test(a.className) ? 1 : 0;
-        const score = exact ? 5 + cardBoost : includes ? 4 + cardBoost : overlap >= 0.7 ? 2 + cardBoost : 0;
-        return score ? { href, score } : null;
-      }).filter(Boolean).sort((a, b) => b.score - a.score);
-      if (candidates.length) return candidates[0].href;
+        if (!href) continue;
+        const parsed = new URL(href);
+        const path = parsed.pathname.toLowerCase();
+        if (/\\/(?:episode|watch)\\//.test(path) || path === '/' || /\\.(?:jpg|jpeg|png|webp|svg)$/i.test(path)) continue;
+        // Match the original provider's anime-card-themex / anime-card-title result cards.
+        const at = html.indexOf('<a', Math.max(0, html.indexOf(a.href) - 80));
+        const context = html.slice(Math.max(0, at - 1800), Math.min(html.length, at + 700));
+        const isAnimeCard = /anime-card-themex|anime-card-title/i.test(context);
+        if (!isAnimeCard) continue;
+        const candidateTitle = a.title || parsed.pathname.split('/').filter(Boolean).pop().replace(/[-_]+/g, ' ');
+        const score = titleScore(query, candidateTitle, parsed.pathname);
+        if (score < 43) continue;
+        const previous = ranked.get(href);
+        const adjusted = score + (/anime-card-title/i.test(context) ? 8 : 0);
+        if (!previous || adjusted > previous.score) ranked.set(href, { href, score: adjusted });
+      }
     }
-    return '';
+    return [...ranked.values()].sort((a, b) => b.score - a.score)[0]?.href || '';
   }
 
   async function findEpisodeUrl(titles, episode) {
