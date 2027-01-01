@@ -53,7 +53,7 @@ export async function verifyGoogleIdToken(token, audience) {
     sub: String(claims.sub),
     email: String(claims.email || '').slice(0, 320),
     name: String(claims.name || '').slice(0, 160),
-    picture: /^https:\\/\\//i.test(String(claims.picture || '')) ? String(claims.picture).slice(0, 1000) : ''
+    picture: String(claims.picture || '').startsWith('https://') ? String(claims.picture).slice(0, 1000) : ''
   };
 }
 
