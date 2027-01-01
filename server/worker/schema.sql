@@ -178,3 +178,5 @@ CREATE INDEX IF NOT EXISTS episode_comment_replies_lookup
   ON episode_comment_replies(anime_id,episode_number,comment_id,id);
 CREATE INDEX IF NOT EXISTS episode_comment_replies_author
   ON episode_comment_replies(author_id,created_at);
+
+CREATE TABLE IF NOT EXISTS episode_comment_flags (comment_id INTEGER PRIMARY KEY REFERENCES episode_comments(id) ON DELETE CASCADE,is_spoiler INTEGER NOT NULL DEFAULT 0 CHECK(is_spoiler IN (0,1)));
