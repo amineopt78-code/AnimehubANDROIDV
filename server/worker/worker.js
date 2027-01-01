@@ -770,6 +770,44 @@ export default {
       // يعتمدان على D1 فقط، وأي فشل في R2/إعداد التخزين يجب ألا يعطّل تشغيلها.
       let storage = null;
       const getStorage = () => storage || (storage = createStorage(env));
+      if (version === 'v1' && resource === 'anime4up-servers' && raw) {
+        const parts = url.pathname.split('/').filter(Boolean);
+        const animeId = Number(parts[2]), episode = Number(parts[3]);
+        if (!Number.isInteger(animeId) || animeId <= 0 || animeId > 100000000 ||
+            !Number.isFinite(episode) || episode < 0 || episode > 5000) throw fail(400, 'مفتاح حلقة Anime4up غير صالح');
+        if (request.method === 'GET') {
+          const rows = await env.DB.prepare('SELECT quality,original_url,resolved_url,referer,source_episode_url,updated_at FROM anime4up_episode_servers WHERE anime_id = ? AND episode_number = ? ORDER BY quality DESC, updated_at DESC').bind(animeId, episode).all();
+          const items = rows.results.map(row => ({ quality: row.quality, originalUrl: row.original_url, resolvedUrl: row.resolved_url, referer: row.referer, sourceEpisodeUrl: row.source_episode_url, updatedAt: row.updated_at }));
+          return json({ items, checkedAt: items[0]?.updatedAt || '' });
+        }
+        if (request.method === 'POST') {
+          const body = await request.json().catch(() => { throw fail(400, 'JSON غير صالح'); });
+          const sourceEpisodeUrl = String(body.sourceEpisodeUrl || '');
+          let source;
+          try { source = new URL(sourceEpisodeUrl); } catch { throw fail(400, 'رابط حلقة Anime4up غير صالح'); }
+          if (source.protocol !== 'https:' || !/(^|\.)animee?4up\./i.test(source.hostname)) throw fail(400, 'رابط الحلقة لا يتبع Anime4up');
+          const items = Array.isArray(body.items) ? body.items.slice(0, 30) : [];
+          const stamp = new Date().toISOString();
+          const statements = [env.DB.prepare('DELETE FROM anime4up_episode_servers WHERE anime_id = ? AND episode_number = ?').bind(animeId, episode)];
+          let stored = 0;
+          for (const item of items) {
+            const originalUrl = String(item.originalUrl || ''), resolvedUrl = String(item.resolvedUrl || originalUrl);
+            const quality = String(item.quality || '').slice(0, 40), referer = String(item.referer || '').slice(0, 500);
+            let media, ref;
+            try { media = new URL(originalUrl); ref = new URL(referer); } catch { continue; }
+            if (media.protocol !== 'https:' || media.username || media.password ||
+                ref.protocol !== 'https:' || !/(megamax|share4max)/i.test(ref.hostname) ||
+                resolvedUrl !== originalUrl) continue;
+            statements.push(env.DB.prepare('INSERT INTO anime4up_episode_servers (anime_id,episode_number,quality,original_url,resolved_url,referer,source_episode_url,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)')
+              .bind(animeId, episode, quality, originalUrl, resolvedUrl, referer, source.href, stamp, stamp));
+            stored += 1;
+          }
+          statements.push(env.DB.prepare('SELECT 1'));
+          await env.DB.batch(statements);
+          return json({ stored, checkedAt: stamp });
+        }
+        throw fail(405, 'طريقة غير مدعومة');
+      }
       if (publicEpisodeStream) return await streamEpisodeServer(request, env, url);
       if (version === 'v1' && resource === 'stats' && request.method === 'GET') return json(await stats(env, getStorage()));
       if (version === 'v1' && resource === 'episode-servers' && raw === 'resolve') {
