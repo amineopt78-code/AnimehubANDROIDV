@@ -913,8 +913,8 @@ export default {
       const publicEpisodeResolve = request.method === 'POST' && version === 'v1' && resource === 'episode-servers' && raw === 'resolve';
       const publicEpisodeStream = version === 'v1' && resource === 'episode-servers' && raw === 'stream' && ['GET','HEAD'].includes(request.method);
       const characterListRoute = version === 'v1' && resource === 'characters' && !raw && request.method === 'GET';
-      const characterHeartRoute = version === 'v1' && resource === 'characters' && /^\\d+$/.test(raw || '') && url.pathname.split('/').filter(Boolean)[3] === 'heart' && ['GET','POST'].includes(request.method);
-      const anime4upRoute = /^\\/v1\\/anime4up-servers\\/\\d+\\/\\d+(?:\\.\\d+)?$/.test(url.pathname);
+      const characterHeartRoute = version === 'v1' && resource === 'characters' && /^\d+$/.test(raw || '') && url.pathname.split('/').filter(Boolean)[3] === 'heart' && ['GET','POST'].includes(request.method);
+      const anime4upRoute = /^\/v1\/anime4up-servers\/\d+\/\d+(?:\.\d+)?$/.test(url.pathname);
       const publicAnime4upRead = request.method === 'GET' && anime4upRoute;
       if (anime4upRoute && request.method !== 'GET') throw fail(403, 'الكتابة إلى كاش MegaMax معطلة');
       if (!publicEpisodeRead && !publicEpisodeResolve && !publicEpisodeStream && !publicAnime4upRead && !characterListRoute && !characterHeartRoute && !await authorized(request, env)) throw fail(401, 'غير مصرح');
