@@ -233,7 +233,7 @@ function renderGrid() {
     <button class="anime-card" data-id="${escapeHtml(a.id)}">
       <div class="poster-wrap">${a.poster ? `<img src="${escapeHtml(posterOf(a))}" loading="lazy" alt="">` : '<div class="poster-placeholder">ANIME</div>'}
         <span class="card-tag">${escapeHtml(a.year || 'Anime')}</span>
-        <span class="save-mark">${state.saved.has(a.id) ? '♥' : '♡'}</span>
+        <span class="save-mark">${state.favorites.has(String(a.id)) ? '♥' : '♡'}</span>
       </div>
       <span class="card-title" dir="auto">${escapeHtml(a.title || 'بدون عنوان')}</span>
       <span class="card-meta">${escapeHtml(a.status || genresOf(a).slice(0,2).map(genreLabel).join('، ') || '')}</span>
@@ -256,13 +256,12 @@ function openAnime(id) {
       <div class="detail-meta">${escapeHtml([a.titleJa, a.external ? a.status : '', a.info].filter(Boolean).join(' · '))}</div>
       <p id="anime-story">${escapeHtml(a.story || 'لا توجد قصة متاحة حالياً.')}</p>
       <div class="detail-meta">${escapeHtml(genresArabic(a.genres))}</div>
-      ${a.external ? '<div class="muted">من AniList</div>' : ''}<div class="anime-social-actions"><button id="favorite-toggle" class="secondary-btn">${state.favorites.has(String(a.id)) ? '♥ في المفضلة' : '♡ أضف للمفضلة'}</button><button id="save-toggle" class="secondary-btn">${state.saved.has(a.id) ? 'إزالة من مكتبتي' : 'أضف إلى مكتبتي'}</button></div></div>
+      ${a.external ? '<div class="muted">من AniList</div>' : ''}<div class="anime-social-actions"><button id="favorite-toggle" class="secondary-btn">${state.favorites.has(String(a.id)) ? '♥ في المفضلة' : '♡ أضف للمفضلة'}</button></div></div>
     </div>
     <div id="player-area"></div>
     <h3 class="episode-heading">الحلقات <small id="episode-count"></small></h3>
     <div class="episode-list"></div>`;
   if (a.external) saveRecord(a);
-  $('#save-toggle').onclick = () => toggleSaved(a.id);
   $('#favorite-toggle').onclick = () => toggleFavorite(a.id);
   translateAnimeDescription(a, $('#anime-story'));
   if ($('#modal').classList.contains('hidden')) {
@@ -326,21 +325,22 @@ async function loadProviderEpisodes(a) {
     toast(listed.error?.message || EMPTY_NOTE);
   }
 }
-async function toggleSaved(id) {
-  const adding=!state.saved.has(id), anime=findAnime(id)||{id,title:String(id)};
-  adding ? state.saved.add(id) : state.saved.delete(id);
-  localStorage.setItem('animehub:saved', JSON.stringify([...state.saved]));
-  if (getCurrentUser()) { try { if(adding) await saveSocialAnime('library',anime); else await removeSocialAnime('library',id); } catch(error) { toast('تعذر مزامنة المكتبة: '+error.message); } }
-  if ($('.nav-item[data-tab="saved"]')?.classList.contains('active') && !state.saved.has(id)) state.filtered = state.filtered.filter(a => a.id !== id);
-  renderGrid();
-  if (state.activeAnime?.id === id) $('#save-toggle').textContent = state.saved.has(id) ? 'إزالة من مكتبتي' : 'أضف إلى مكتبتي';
-  toast(state.saved.has(id) ? 'أضيف إلى مكتبتك' : 'أزيل من مكتبتك');
-}
+async function toggleSaved(id) { return toggleFavorite(id); }
 async function toggleFavorite(id) {
   const key=String(id), adding=!state.favorites.has(key), anime=findAnime(id)||{id,title:String(id)};
   adding ? state.favorites.add(key) : state.favorites.delete(key);
-  if (getCurrentUser()) { try { if(adding) await saveSocialAnime('favorite',anime); else await removeSocialAnime('favorite',id); } catch(error) { toast('تعذرت مزامنة المفضلة: '+error.message); } }
-  if ($('#favorite-toggle')) $('#favorite-toggle').textContent=state.favorites.has(key)?'♥ في المفضلة':'♡ أضف للمفضلة';
+  if (adding) state.saved.add(key); else state.saved.delete(key);
+  try { localStorage.setItem('animehub:saved',JSON.stringify([...state.saved])); } catch {}
+  if (getCurrentUser()) {
+    try { if(adding) await saveSocialAnime('favorite',anime); else await removeSocialAnime('favorite',id); }
+    catch(error) { toast('تعذرت مزامنة المفضلة: '+error.message); }
+  }
+  if ($('#favorite-toggle')) {
+    $('#favorite-toggle').classList.toggle('is-favorite',adding);
+    $('#favorite-toggle').innerHTML=adding?'<span aria-hidden="true">♥</span> في المفضلة':'<span aria-hidden="true">♡</span> أضف للمفضلة';
+  }
+  if (state.page==='saved' && !adding) state.filtered=state.filtered.filter(a=>String(a.id)!==key);
+  renderGrid();
   toast(adding?'أضيف إلى المفضلة':'أزيل من المفضلة');
 }
 async function syncAccountSocial() {
@@ -348,7 +348,7 @@ async function syncAccountSocial() {
   try {
     const data=await getSocialProfile(user.id);
     state.favorites=new Set((data.favorites||[]).map(a=>String(a.id)));
-    state.saved=new Set((data.library||[]).map(a=>a.id));
+    state.saved=new Set(state.favorites);
     try { localStorage.setItem('animehub:saved',JSON.stringify([...state.saved])); } catch {}
     if(state.page==='account')renderAccountPage();
   } catch {}
@@ -641,13 +641,14 @@ function playEpisode(a, number) {
   document.querySelectorAll('.episode-btn').forEach(btn => btn.classList.toggle('last', btn.dataset.episode === String(number)));
   video.addEventListener('loadedmetadata', () => { if (resume > 10 && video.currentTime < 1) video.currentTime = resume; }, { once: true });
   clearInterval(state.watchTimer);
-  let watchLastTime = video.currentTime || 0;
+  let watchLastWall = Date.now();
   state.watchTimer = setInterval(() => {
+    const now = Date.now(), elapsed = Math.round((now - watchLastWall) / 1000);
+    watchLastWall = now;
     if (video !== $('#video') || video.paused || video.seeking || video.readyState < 2) return;
-    const current = video.currentTime || 0, elapsed = current - watchLastTime;
-    watchLastTime = current;
-    if (elapsed >= 10 && elapsed <= 45) addWatchSeconds(Math.min(30, Math.round(elapsed)));
-  }, 30000);
+    // Count only real playback time; discard long gaps caused by buffering/backgrounding.
+    if (elapsed >= 1 && elapsed <= 12) addWatchSeconds(elapsed);
+  }, 10000);
   let savedAt = 0, completionSynced = Boolean(episodeState(a.id, number)?.done);
   const remember = () => {
     if (video.currentTime > 0) {
@@ -1825,7 +1826,7 @@ function renderAccountPage() {
   form.addEventListener('submit',async e=>{e.preventDefault();const button=form.querySelector('button[type=submit]');button.disabled=true;status.textContent='جارٍ الاتصال...';try{const d=Object.fromEntries(new FormData(form));if(mode==='register')await registerAccount(d);else await loginAccount(d.email,d.password);await syncAccountSocial();toast('تم تسجيل الدخول بنجاح');renderAccountPage();}catch(error){status.textContent=error.message||'تعذر تسجيل الدخول';}finally{button.disabled=false;}});return;
  }
  const avatar=user.avatar?'<img src="'+escapeHtml(user.avatar)+'" alt="">':'<span>'+escapeHtml((user.name||user.username||'A').slice(0,1).toUpperCase())+'</span>';
- host.innerHTML='<section class="account-panel" dir="rtl"><div class="profile-hero"><div class="profile-avatar">'+avatar+'</div><div><h3>'+escapeHtml(user.name)+'</h3><p>@'+escapeHtml(user.username)+'</p><small>'+escapeHtml(user.id)+'</small></div></div><div class="profile-stat-grid"><div class="watchtime-card"><span>مدة المشاهدة</span><strong>'+escapeHtml(formatWatchTime(user.watchSeconds))+'</strong></div><div class="watchtime-card"><span>حلقات مكتملة</span><strong id="completed-count">—</strong></div></div><form id="profile-form" class="account-form"><label>الاسم<input name="name" maxlength="60" required value="'+escapeHtml(user.name)+'"></label><label>Username<input name="username" maxlength="24" required dir="ltr" value="'+escapeHtml(user.username)+'"></label><button class="primary-btn" type="submit">حفظ التعديلات</button><p id="profile-status" role="status"></p></form><div class="avatar-upload"><label for="avatar-file">صورة الحساب (JPG / PNG / WebP؛ تُضغط تلقائيًا إلى WebP)</label><input id="avatar-file" type="file" accept="image/jpeg,image/png,image/webp"><p id="avatar-status" role="status"></p></div><section class="profile-collection"><h3>♥ المفضلة</h3><div id="profile-favorites" class="profile-anime-list"><div class="loading">جارٍ التحميل...</div></div></section><section class="profile-collection"><h3>مكتبتي</h3><div id="profile-library" class="profile-anime-list"><div class="loading">جارٍ التحميل...</div></div></section><button id="account-logout" class="secondary-btn account-logout">تسجيل الخروج</button></section>';
+ host.innerHTML='<section class="account-panel" dir="rtl"><div class="profile-hero"><div class="profile-avatar">'+avatar+'</div><div><h3>'+escapeHtml(user.name)+'</h3><p>@'+escapeHtml(user.username)+'</p><small>'+escapeHtml(user.id)+'</small></div></div><div class="profile-stat-grid"><div class="watchtime-card"><span>مدة المشاهدة</span><strong>'+escapeHtml(formatWatchTime(user.watchSeconds))+'</strong></div><div class="watchtime-card"><span>حلقات مكتملة</span><strong id="completed-count">—</strong></div></div><form id="profile-form" class="account-form"><label>الاسم<input name="name" maxlength="60" required value="'+escapeHtml(user.name)+'"></label><label>Username<input name="username" maxlength="24" required dir="ltr" value="'+escapeHtml(user.username)+'"></label><button class="primary-btn" type="submit">حفظ التعديلات</button><p id="profile-status" role="status"></p></form><div class="avatar-upload"><label for="avatar-file">صورة الحساب (JPG / PNG / WebP؛ تُضغط تلقائيًا إلى WebP)</label><input id="avatar-file" type="file" accept="image/jpeg,image/png,image/webp"><p id="avatar-status" role="status"></p></div><section class="profile-collection"><h3>♥ المفضلة</h3><div id="profile-favorites" class="profile-anime-list"><div class="loading">جارٍ التحميل...</div></div></section><button id="account-logout" class="secondary-btn account-logout">تسجيل الخروج</button></section>';
  $('#profile-form').addEventListener('submit',async e=>{e.preventDefault();const f=e.currentTarget,b=f.querySelector('button');b.disabled=true;$('#profile-status').textContent='جارٍ الحفظ...';try{await updateAccountProfile(Object.fromEntries(new FormData(f)));toast('تم تحديث الملف الشخصي');renderAccountPage();}catch(error){$('#profile-status').textContent=error.message;}finally{b.disabled=false;}});
  $('#avatar-file').addEventListener('change',async e=>{const file=e.target.files?.[0];if(!file)return;const status=$('#avatar-status');status.textContent='جارٍ رفع الصورة...';e.target.disabled=true;try{const compressed=await compressAvatarImage(file);status.textContent='تم ضغط الصورة؛ جارٍ رفعها...';const result=await uploadAccountAvatar(compressed);await updateAccountProfile({avatar:result.avatar});toast('تم تحديث صورة الحساب');renderAccountPage();}catch(error){status.textContent=error.message;}finally{e.target.disabled=false;}});
  $('#account-logout').addEventListener('click',async()=>{await logoutAccount();state.favorites.clear();toast('تم تسجيل الخروج');renderAccountPage();});
@@ -1833,7 +1834,7 @@ function renderAccountPage() {
    if(!$('#completed-count'))return;
    $('#completed-count').textContent=Number(data.completedEpisodes||0).toLocaleString('ar');
    const draw=(selector,items)=>{const el=$(selector);if(!el)return;el.innerHTML=items.length?items.map(a=>'<button class="profile-anime-card" data-profile-anime="'+escapeHtml(a.id)+'">'+(a.poster?'<img src="'+escapeHtml(posterOf(a))+'" alt="">':'<span class="poster-placeholder">ANIME</span>')+'<span>'+escapeHtml(a.title||'أنمي')+'</span></button>').join(''):'<p class="page-empty">لا توجد أعمال هنا بعد.</p>';el.querySelectorAll('[data-profile-anime]').forEach(b=>b.addEventListener('click',()=>{const anime=items.find(x=>String(x.id)===b.dataset.profileAnime);if(anime){state.external.set(String(anime.id),anime);openAnime(anime.id);}}));};
-   draw('#profile-favorites',data.favorites||[]);draw('#profile-library',data.library||[]);
+   state.favorites=new Set((data.favorites||[]).map(a=>String(a.id)));state.saved=new Set(state.favorites);try{localStorage.setItem('animehub:saved',JSON.stringify([...state.saved]));}catch{} draw('#profile-favorites',data.favorites||[]);
  }).catch(error=>{const el=$('#completed-count');if(el)el.textContent='—';});
 }
 async function loadEpisodeComments(anime,episode) {
@@ -2060,10 +2061,10 @@ function showAppPage(page) {
     renderGrid();
     if (page === 'popular') $('#catalog-title').textContent = 'الأكثر شهرة';
   } else if (page === 'saved') {
-    $('#catalog-title').textContent = 'مكتبتي';
+    $('#catalog-title').textContent = 'المفضلة';
     $('#genres').classList.add('hidden');
     const all = [...state.anime, ...state.discover, ...[...state.external.values()].filter(a => !state.anime.some(x => x.id === a.id) && !state.discover.some(y => y.id === a.id))];
-    state.filtered = all.filter(a => state.saved.has(a.id));
+    state.filtered = all.filter(a => state.favorites.has(String(a.id)));
     renderGrid();
   } else if (page === 'schedule') {
     $('#catalog-panel').classList.add('hidden');
