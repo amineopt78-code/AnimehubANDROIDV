@@ -1,4 +1,4 @@
-const WORKER = String(import.meta.env?.VITE_CACHE_WORKER_URL || '').replace(/\\/+$/, '');
+const WORKER = String(import.meta.env?.VITE_CACHE_WORKER_URL || '').replace(/\/+$/, '');
 const TOKEN_KEY = 'animehub:auth:session:v1';
 let currentUser = null;
 const readToken = () => { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; } };
