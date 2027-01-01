@@ -10,7 +10,10 @@
   <div id="app">
     <header class="topbar">
       <div class="brand"><span class="brand-mark">A</span><span>Anime<span class="accent">Hub</span></span></div>
-      <button id="search-toggle" class="icon-btn" aria-label="بحث">⌕</button>
+      <div class="topbar-actions">
+        <button id="account-btn" class="account-btn">تسجيل الدخول</button>
+        <button id="search-toggle" class="icon-btn" aria-label="بحث">⌕</button>
+      </div>
     </header>
     <main>
       <section id="hero" class="hero">
@@ -45,6 +48,22 @@
         <button id="modal-close" class="close-btn" aria-label="إغلاق">×</button>
         <div id="modal-body"></div>
       </div>
+    </div>
+    <div id="account-modal" class="account-modal hidden" role="dialog" aria-modal="true" aria-labelledby="account-title">
+      <section class="account-card">
+        <button id="account-close" class="close-btn" aria-label="إغلاق">×</button>
+        <h2 id="account-title">حساب AnimeHub</h2>
+        <div id="account-guest">
+          <p class="muted">سجّل الدخول لحفظ مكتبتك وسجل المشاهدة ومزامنتهما بين أجهزتك.</p>
+          <button id="google-login" class="google-login-btn">المتابعة باستخدام Google</button>
+        </div>
+        <div id="account-user" class="hidden">
+          <div id="account-profile" class="account-profile"></div>
+          <button id="account-sync" class="secondary-btn">مزامنة الآن</button>
+          <button id="account-logout" class="secondary-btn">تسجيل الخروج</button>
+        </div>
+        <p id="account-status" class="account-status" aria-live="polite"></p>
+      </section>
     </div>
     <div id="toast" class="toast hidden"></div>
   </div>
