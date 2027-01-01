@@ -112,7 +112,6 @@ function setMode(favoritesOnly) {
 }
 function cacheKey(query, page) { return String(query).toLowerCase() + '|' + page; }
 async function loadCharacters({ reset = true } = {}) {
-  if (state.favoritesOnly) return;
   if (reset) {
     state.page = 1;
     state.items = [];
@@ -124,7 +123,7 @@ async function loadCharacters({ reset = true } = {}) {
   const page = reset ? 1 : state.page + 1;
   const key = cacheKey(state.query, page);
   const cached = state.cache.get(key);
-  if (cached && Date.now() - cached.at < CACHE_TTL) {
+  if (!reset && cached && Date.now() - cached.at < CACHE_TTL) {
     state.items = reset ? cached.items.map(item => ({ ...item })) : [
       ...state.items, ...cached.items.filter(item => !state.items.some(old => characterId(old) === characterId(item))).map(item => ({ ...item }))
     ];
@@ -200,8 +199,7 @@ function renderCharactersPage() {
   $('#characters-favorites').addEventListener('click', () => setMode(true));
   $('#characters-more').addEventListener('click', () => loadCharacters({ reset: false }));
   setMode(state.favoritesOnly);
-  if (!state.items.length && !state.favoritesOnly) loadCharacters({ reset: true });
-  else render();
+  loadCharacters({ reset: true });
 }
 function openCharactersPage() {
   $('#side-drawer')?.classList.remove('open');
