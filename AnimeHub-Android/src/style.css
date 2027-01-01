@@ -576,3 +576,10 @@ main{min-height:calc(100dvh - 68px)}#schedule-panel,#extra-page,#catalog-panel{m
 .drawer-item:nth-of-type(7) .drawer-icon{color:#f0abfc}
 .drawer-item:nth-of-type(8) .drawer-icon{color:#fb923c}
 .drawer-item:nth-of-type(9) .drawer-icon{color:#2dd4bf}
+
+
+/* Comment scope and spoiler warning styling */
+.comments-warning,.comment-compose-warning{padding:11px 13px;border:1px solid #ef444466;border-radius:12px;background:#3b171dcc;color:#ffb4b4;font-size:12px;line-height:1.8}
+.comment-compose-warning{margin:0 0 2px}
+.spoiler-reveal{width:100%;text-align:right;padding:10px 12px;border:1px solid #ef444488;border-radius:10px;background:#40191f;color:#ffb4b4;font-size:13px;font-weight:700}
+.spoiler-reveal:active{background:#5a2028}
