@@ -962,22 +962,33 @@ export default {
         };
         const cleanText = value => decodeXml(String(value || '').replace(/<script\b[\s\S]*?<\/script>/gi, ' ').replace(/<style\b[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
         const items = [];
-        for (const match of xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)) {
+        // Accept RSS 2.0 and Atom entries. Crunchyroll's feed may use either
+        // plain-text link elements or Atom-style href attributes.
+        const entries = [...xml.matchAll(/<(?:item|entry)\\b[^>]*>([\\s\\S]*?)<\\/(?:item|entry)\\s*>/gi)];
+        for (const match of entries) {
           const block = match[1];
           const title = cleanText(tagValue(block, ['title']));
-          const link = tagValue(block, ['link']);
-          const publishedAt = tagValue(block, ['pubDate', 'published', 'updated', 'date']);
-          const description = tagValue(block, ['description', 'encoded', 'content']);
-          const imageMatch = block.match(/<(?:media:)?(?:content|thumbnail|enclosure)\b[^>]*(?:url|href)=["']([^"']+)["']/i)
-            || description.match(/<img\b[^>]*src=["']([^"']+)["']/i);
+          let link = tagValue(block, ['link', 'guid', 'id']);
+          if (!link) {
+            const href = block.match(/<link\\b[^>]*\\bhref=["']([^"']+)["']/i);
+            if (href) link = href[1];
+          }
+          if (!link || !/^https?:\\/\\//i.test(link)) {
+            const href = block.match(/<link\\b[^>]*\\bhref=["']([^"']+)["']/i);
+            if (href) link = href[1];
+          }
+          const publishedAt = tagValue(block, ['pubDate', 'published', 'updated', 'date', 'dc:date']);
+          const description = tagValue(block, ['description', 'encoded', 'content', 'summary']);
+          const imageMatch = block.match(/<(?:media:)?(?:content|thumbnail|enclosure)\\b[^>]*(?:url|href)=["']([^"']+)["']/i)
+            || description.match(/<img\\b[^>]*src=["']([^"']+)["']/i);
           const image = imageMatch ? decodeXml(imageMatch[1]) : '';
-          let url = '';
+          let articleUrl = '';
           try {
-            const parsed = new URL(link);
-            if (parsed.hostname === 'www.crunchyroll.com' && parsed.pathname.startsWith('/news/')) url = parsed.href;
+            const parsed = new URL(decodeXml(link).trim());
+            if (/(^|\\.)crunchyroll\\.com$/i.test(parsed.hostname) && /\\/news\\//i.test(parsed.pathname)) articleUrl = parsed.href;
           } catch {}
-          if (!title || !url) continue;
-          items.push({ title, url, image, publishedAt });
+          if (!title || !articleUrl) continue;
+          items.push({ title, url: articleUrl, image, publishedAt });
         }
         const unique = [...new Map(items.map(item => [item.url.split('?')[0], item])).values()]
           .sort((a, b) => (Date.parse(b.publishedAt) || 0) - (Date.parse(a.publishedAt) || 0))
