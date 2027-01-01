@@ -271,3 +271,23 @@ html,body,#app,#app *{-webkit-user-select:none!important;user-select:none!import
 .recent-page-card small{color:#bba4d2}
 .recent-arrow{font-size:25px;color:#bd80ff}
 .page-empty{padding:30px;text-align:center;color:#bba9ca;border:1px dashed #8b5cf655;border-radius:16px}
+
+
+/* MyAnimeList global ranking page */
+.mal-stats-page{display:grid;gap:14px}
+.mal-stats-heading{padding:15px;border:1px solid #8b5cf644;border-radius:16px;background:linear-gradient(135deg,#21152e,#12101a)}
+.mal-stats-heading span{color:#d9b4ff;font-size:10px;font-weight:900;letter-spacing:1px}
+.mal-stats-heading p{margin:7px 0 0;color:#c7b7d5;font-size:12px}
+.mal-top-tabs{display:flex;gap:8px;overflow-x:auto;padding:2px 1px 9px;scrollbar-width:thin}
+.mal-top-tab{flex:0 0 auto;padding:10px 13px;border:1px solid #ffffff20;border-radius:12px;background:#191522;color:#d7c8e5;font-size:12px;font-weight:800;white-space:nowrap}
+.mal-top-tab.active{border-color:#bd80ff;background:linear-gradient(135deg,#7137a4,#43245f);color:#fff;box-shadow:0 0 0 2px #c084fc1c}
+.mal-top-list{display:grid;gap:9px}
+.mal-top-card{position:relative;display:flex;align-items:center;gap:11px;min-height:106px;padding:9px;border:1px solid #ffffff16;border-radius:14px;background:linear-gradient(120deg,#1c1725,#121019);color:#f7efff;text-decoration:none}
+.mal-top-card img,.mal-top-placeholder{width:68px;height:88px;flex:0 0 68px;object-fit:cover;border-radius:9px;background:#251a32}
+.mal-top-placeholder{display:grid;place-items:center;color:#c9a4ec;font-weight:900}
+.mal-top-rank{align-self:flex-start;min-width:27px;padding:5px 4px;border-radius:8px;background:#7137a433;color:#d9b4ff;text-align:center;font-size:11px;font-weight:900}
+.mal-top-copy{display:grid;gap:6px;min-width:0;flex:1}
+.mal-top-copy b{font-size:13px;line-height:1.5}
+.mal-top-copy small{color:#a99ab9;font-size:10px}
+.mal-top-copy strong{color:#f4ca74;font-size:12px}
+.mal-stats-footnote{color:#9588a2;font-size:10px;line-height:1.7;padding:4px 2px}
