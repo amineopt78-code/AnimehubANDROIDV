@@ -830,10 +830,10 @@ export default {
           }
           const cachedBody = () => ({ items: rows.map(toItem), checkedAt: marker?.checked_at || '', animePath: marker?.anime_path || '', sourceEpisodeId: marker?.source_episode_id || '', cached: true });
           // An empty marker (written by earlier versions) is never treated as fresh.
-          // Keep the cache window short so newly added/changed external providers
-          // appear quickly instead of being hidden behind a five-minute snapshot.
+          // Keep the cache window for 24 hours to reduce repeated upstream lookups.
+          // Newly added/changed external providers may take up to 24 hours to appear.
           const forceRefresh = url.searchParams.get('refresh') === '1';
-          if (!forceRefresh && rows.length && marker?.checked_at && Date.now() - Date.parse(marker.checked_at) < 30000) return json(cachedBody());
+          if (!forceRefresh && rows.length && marker?.checked_at && Date.now() - Date.parse(marker.checked_at) < 24 * 60 * 60 * 1000) return json(cachedBody());
           let found;
           try {
             let suppliedTitles = [];
