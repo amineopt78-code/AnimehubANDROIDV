@@ -240,13 +240,29 @@ test('Anime4up is fetched by Worker, persisted in D1, and served from its 24h ca
     assert.equal(cached.cached, true);
     assert.equal(cached.items[0].originalUrl, play);
     assert.equal(calls, callsAfterFetch, 'fresh D1 cache must avoid all source requests');
+    assert.equal(env.sql.prepare('SELECT COUNT(*) AS n FROM anime4up_episode_servers_archive').get().n, 1, 'successful extraction is copied to permanent archive');
 
     env.sql.prepare("UPDATE anime4up_episode_servers SET updated_at = ? WHERE anime_id = 5 AND episode_number = 1 AND quality = '__CHECKED__'")
       .run(new Date(Date.now() - 24 * 60 * 60 * 1000 - 1000).toISOString());
+    const savedFetch = globalThis.fetch;
+    globalThis.fetch = async () => { calls++; throw new Error('Anime4up offline'); };
+    const stale = await (await worker.fetch(new Request(endpoint), env)).json();
+    assert.equal(stale.stale, true);
+    assert.equal(stale.items[0].originalUrl, play, 'expired D1 cache is served stale when Anime4up is offline');
+    assert.equal(env.sql.prepare('SELECT COUNT(*) AS n FROM anime4up_episode_servers_archive').get().n, 1, 'refresh failure never deletes the permanent copy');
+
+    // Simulate loss of the hot-cache rows: the permanent archive still serves the last good server.
+    env.sql.prepare('DELETE FROM anime4up_episode_servers WHERE anime_id = 5 AND episode_number = 1').run();
+    const archived = await (await worker.fetch(new Request(endpoint), env)).json();
+    assert.equal(archived.stale, true);
+    assert.equal(archived.items[0].originalUrl, play, 'archive fallback works without hot-cache rows');
+    globalThis.fetch = savedFetch;
+
     play = 'https://voe.sx/e/new-link';
     const refreshed = await (await worker.fetch(new Request(endpoint), env)).json();
     assert.equal(refreshed.cached, false);
     assert.equal(refreshed.items[0].originalUrl, play);
+    assert.equal(env.sql.prepare('SELECT original_url FROM anime4up_episode_servers_archive WHERE anime_id=5 AND episode_number=1 AND quality=?').get('MegaMax').original_url, play, 'successful refresh updates the permanent latest-known-good copy');
     assert.ok(calls > callsAfterFetch, 'expired cache must fetch Anime4up again');
 
     const denied = await worker.fetch(new Request('https://w/v1/anime4up-servers/5/1', { method: 'POST' }), env);
