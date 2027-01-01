@@ -203,13 +203,13 @@ export async function browseUpcomingAnime({ signal } = {}) {
       Page(page: 1, perPage: 50) {
         media(type: ANIME, status: NOT_YET_RELEASED, isAdult: false, sort: [START_DATE, POPULARITY_DESC]) {
           id title { romaji english native } synonyms coverImage { large }
-          startDate { year month day } seasonYear format episodes genres averageScore
+          startDate { year month day } seasonYear format episodes genres averageScore popularity
         }
       }
     }`, {}, signal);
     const list = (data?.Page?.media || []).map(m => ({
       id: 'anilist-' + m.id, anilistId: m.id,
-      title: m.title?.english || m.title?.romaji || m.title?.native || 'بدون عنوان',
+      title: m.title?.english || m.title?.romaji || m.title?.native || '',
       titleNative: m.title?.native || '',
       poster: m.coverImage?.large || '',
       format: m.format || 'UNKNOWN',
@@ -217,11 +217,12 @@ export async function browseUpcomingAnime({ signal } = {}) {
       startDate: m.startDate || {},
       episodes: m.episodes || 0,
       genres: m.genres || [],
-      score: m.averageScore || 0
-    })).sort((x,y) => {
-      const stamp = v => v.startDate?.year ? new Date(v.startDate.year, (v.startDate.month || 1)-1, v.startDate.day || 1).getTime() : Number.MAX_SAFE_INTEGER;
-      return stamp(x)-stamp(y);
-    });
+      score: m.averageScore || 0,
+      popularity: Number(m.popularity) || 0
+    }))
+      .filter(item => item.title.trim() && item.format !== 'UNKNOWN' && item.year)
+      .sort((x,y) => y.popularity - x.popularity)
+      .slice(0, 30);
     if (list.length) try { localStorage.setItem(upcomingCacheKey, JSON.stringify({ at: Date.now(), list })); } catch {}
     return list;
   } catch (error) {
