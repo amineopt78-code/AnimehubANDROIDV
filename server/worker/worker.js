@@ -954,7 +954,7 @@ export default {
           let stage = 'validate';
           try {
             const body=await authBody(request), email=authEmail(body.email), username=authUsername(body.username), name=String(body.name||'').trim().slice(0,60), password=String(body.password||'');
-            if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) throw fail(400,'البريد الإلكتروني غير صالح');
+            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw fail(400,'البريد الإلكتروني غير صالح');
             if (!/^[a-z0-9_]{3,24}$/.test(username)) throw fail(400,'اسم المستخدم يجب أن يكون 3 إلى 24 حرفاً إنجليزياً أو رقماً أو _');
             if (password.length < 8 || password.length > 128) throw fail(400,'كلمة المرور يجب أن تكون 8 أحرف على الأقل');
             if (!name) throw fail(400,'أدخل اسمك');
