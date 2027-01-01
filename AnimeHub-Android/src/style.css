@@ -357,3 +357,27 @@ html,body,#app,#app *{-webkit-user-select:none!important;user-select:none!import
 .public-profile-page{display:flex;flex-direction:column;gap:14px;min-height:55vh}
 .public-profile-page .profile-anime-list>span{padding:9px 12px;border:1px solid var(--line,#292938);border-radius:10px;font-size:12px}
 @media(max-width:420px){.episode-page-header{gap:5px}.episode-page-header .primary-btn,.episode-page-header .secondary-btn{padding:8px 9px;font-size:12px}.episode-page-header strong{font-size:12px}.profile-stat-grid .watchtime-card strong{font-size:17px}}
+
+
+/* Full-screen pages and Android safe-area handling */
+html,body{min-height:100%;min-height:100dvh}
+body{padding-top:env(safe-area-inset-top)}
+#app{min-height:100dvh}
+.modal{position:fixed;inset:0;z-index:40;display:flex;align-items:stretch;justify-content:stretch;width:100%;height:100%;height:100dvh;min-height:100dvh;padding:0;overflow:hidden}
+.modal-card{width:100%;height:100%;height:100dvh;max-width:none;max-height:100dvh;overflow-y:auto;overscroll-behavior:contain;border:0;border-radius:0;padding:calc(52px + env(safe-area-inset-top)) 15px calc(24px + env(safe-area-inset-bottom));scrollbar-width:none}
+.modal-card::-webkit-scrollbar{display:none}
+.close-btn{position:fixed;top:calc(8px + env(safe-area-inset-top));left:12px;z-index:60}
+.episode-page,.comments-page,.public-profile-page{width:100%;min-height:calc(100dvh - 80px);padding-bottom:calc(20px + env(safe-area-inset-bottom))}
+.episode-page{gap:12px}
+.episode-page-header,.comments-page-header{position:sticky;top:calc(-52px - env(safe-area-inset-top));z-index:25;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:7px;margin:calc(-52px - env(safe-area-inset-top)) -15px 2px;padding:calc(10px + env(safe-area-inset-top)) 58px 10px 12px;background:#100d19f5;border-bottom:1px solid #ffffff16;backdrop-filter:blur(16px)}
+.episode-page-header strong,.comments-page-header strong{min-width:0;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.episode-page-header .primary-btn,.episode-page-header .secondary-btn,.comments-page-header .secondary-btn{width:auto;min-width:0;white-space:nowrap;padding:7px 10px;font-size:10px;border-radius:9px}
+.comments-page{display:flex;flex-direction:column;gap:14px}
+.comments-page-header{margin-bottom:2px}
+.comments-page #episode-comments-list{display:flex;flex-direction:column;gap:0}
+.comments-page .episode-comment{padding:15px 4px;border-bottom:1px solid #ffffff14}
+.comments-page .episode-comment p{font-size:13px;line-height:1.9}
+.comments-page .episode-comment-form{position:sticky;bottom:0;margin-top:auto;padding:13px;border:1px solid #ffffff18;border-radius:16px;background:#15111ff2;backdrop-filter:blur(14px)}
+.comments-page .episode-comment-form textarea{min-height:92px;background:#0d0b14;border-color:#ffffff20}
+.comments-page .episode-comment-form .primary-btn{width:100%;padding:10px}
+@media(min-width:600px){.modal-card{padding-left:22px;padding-right:22px}.episode-page-header,.comments-page-header{margin-left:-22px;margin-right:-22px;padding-right:66px;padding-left:18px}.episode-page-header .primary-btn,.episode-page-header .secondary-btn,.comments-page-header .secondary-btn{font-size:11px;padding:8px 12px}}
