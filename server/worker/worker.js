@@ -951,22 +951,38 @@ export default {
       const authRoute = version === 'v1' && resource === 'auth' && ['register','login','google','me','profile','watchtime','logout'].includes(raw || '');
       if (authRoute) {
         if (raw === 'register' && request.method === 'POST') {
-          const body=await authBody(request), email=authEmail(body.email), username=authUsername(body.username), name=String(body.name||'').trim().slice(0,60), password=String(body.password||'');
-          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw fail(400,'البريد الإلكتروني غير صالح');
-          if (!/^[a-z0-9_]{3,24}$/.test(username)) throw fail(400,'اسم المستخدم يجب أن يكون 3 إلى 24 حرفاً إنجليزياً أو رقماً أو _');
-          if (password.length < 8 || password.length > 128) throw fail(400,'كلمة المرور يجب أن تكون 8 أحرف على الأقل');
-          if (!name) throw fail(400,'أدخل اسمك');
-          const exists=await env.DB.prepare('SELECT 1 FROM users WHERE email=? OR username=?').bind(email,username).first();
-          if (exists) throw fail(409,'البريد الإلكتروني أو اسم المستخدم مستخدم بالفعل');
-          const {salt,hash}=await passwordHash(password), id=authId(), stamp=new Date().toISOString();
-          let created;
+          let stage = 'validate';
           try {
-            created=await env.DB.prepare(`INSERT INTO users(user_id,email,username,display_name,password_salt,password_hash,created_at,updated_at)
+            const body=await authBody(request), email=authEmail(body.email), username=authUsername(body.username), name=String(body.name||'').trim().slice(0,60), password=String(body.password||'');
+            if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) throw fail(400,'البريد الإلكتروني غير صالح');
+            if (!/^[a-z0-9_]{3,24}$/.test(username)) throw fail(400,'اسم المستخدم يجب أن يكون 3 إلى 24 حرفاً إنجليزياً أو رقماً أو _');
+            if (password.length < 8 || password.length > 128) throw fail(400,'كلمة المرور يجب أن تكون 8 أحرف على الأقل');
+            if (!name) throw fail(400,'أدخل اسمك');
+
+            stage = 'db_lookup';
+            const exists=await env.DB.prepare('SELECT 1 FROM users WHERE email=? OR username=?').bind(email,username).first();
+            if (exists) throw fail(409,'البريد الإلكتروني أو اسم المستخدم مستخدم بالفعل');
+
+            stage = 'password_hash';
+            const {salt,hash}=await passwordHash(password), id=authId(), stamp=new Date().toISOString();
+
+            stage = 'user_insert';
+            const created=await env.DB.prepare(`INSERT INTO users(user_id,email,username,display_name,password_salt,password_hash,created_at,updated_at)
               VALUES(?,?,?,?,?,?,?,?) RETURNING id,user_id,email,username,display_name,avatar_url,total_watch_seconds`)
               .bind(id,email,username,name,salt,hash,stamp,stamp).first();
-          } catch { throw fail(409,'البريد الإلكتروني أو اسم المستخدم مستخدم بالفعل'); }
-          const session=await issueSession(env,created.id);
-          return json({user:publicUser(created),...session},201);
+            if (!created) throw new Error('User INSERT returned no row');
+
+            stage = 'session_insert';
+            const session=await issueSession(env,created.id);
+            return json({user:publicUser(created),...session},201);
+          } catch (error) {
+            if (error.status) throw error;
+            console.error('auth_register_failed', JSON.stringify({ stage, message: String(error?.message || error).slice(0, 220) }));
+            throw Object.assign(new Error('تعذر إكمال التسجيل'), {
+              stage: 'auth_register_' + stage,
+              code: 'AUTH_REGISTER_' + stage.toUpperCase()
+            });
+          }
         }
         if (raw === 'login' && request.method === 'POST') {
           const body=await authBody(request), email=authEmail(body.email), password=String(body.password||'');
