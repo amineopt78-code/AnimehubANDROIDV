@@ -48,6 +48,12 @@ jobs:
           compatibility_date = "2026-01-01"
           workers_dev = true
 
+          [observability.logs]
+          enabled = true
+          head_sampling_rate = 1
+          invocation_logs = true
+          persist = true
+
           [[d1_databases]]
           binding = "DB"
           database_name = "animehub-cache"
