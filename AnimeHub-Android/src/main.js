@@ -1743,14 +1743,79 @@ function renderRecentPage() {
   $('#extra-content').innerHTML = items.length ? '<div class="recent-page-list">'+items.map(item=>`<button class="recent-page-card" data-id="${escapeHtml(item.id)}"><img src="${escapeHtml(posterOf(item.anime)||'')}" alt=""><span><b>${escapeHtml(item.anime.title||'')}</b><small>آخر حلقة: ${escapeHtml(item.episode||'—')}</small></span><span class="recent-arrow">‹</span></button>`).join('')+'</div>' : '<div class="page-empty">لا توجد مشاهدات سابقة على هذا الجهاز حتى الآن.</div>';
   document.querySelectorAll('.recent-page-card').forEach(button=>button.addEventListener('click',()=>openAnime(button.dataset.id)));
 }
+const MAL_TOP_CATEGORIES = {
+  all: { label: 'أفضل الأنميات', type: 'tv' },
+  airing: { label: 'أفضل الأنميات المستمرة', type: 'tv', filter: 'airing' },
+  movie: { label: 'أفضل الأفلام', type: 'movie' },
+  ova: { label: 'أفضل الأوفا', type: 'ova' },
+  ona: { label: 'أفضل الأونا', type: 'ona' }
+};
+const malTopCache = new Map();
+async function loadMalTop(category = 'all') {
+  const host = $('#mal-top-list');
+  if (!host) return;
+  const config = MAL_TOP_CATEGORIES[category] || MAL_TOP_CATEGORIES.all;
+  document.querySelectorAll('.mal-top-tab').forEach(button => button.classList.toggle('active', button.dataset.malCategory === category));
+  host.innerHTML = '<div class="loading">جارٍ تحميل الترتيب العالمي من MyAnimeList...</div>';
+  try {
+    let items = malTopCache.get(category);
+    if (!items) {
+      const cacheKey = 'animehub:mal-top:v1:' + category;
+      try {
+        const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
+        if (cached?.at && Date.now() - cached.at < 30 * 60 * 1000 && Array.isArray(cached.items)) items = cached.items;
+      } catch {}
+      if (!items) {
+        const params = new URLSearchParams({ type: config.type, limit: '25' });
+        if (config.filter) params.set('filter', config.filter);
+        const response = await fetch('https://api.jikan.moe/v4/top/anime?' + params.toString(), { headers: { Accept: 'application/json' } });
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const data = await response.json();
+        items = Array.isArray(data.data) ? data.data : [];
+        try { localStorage.setItem(cacheKey, JSON.stringify({ at: Date.now(), items })); } catch {}
+      }
+      malTopCache.set(category, items);
+    }
+    if (!items.length) throw new Error('لا توجد نتائج متاحة حالياً');
+    host.innerHTML = items.map((anime, index) => {
+      const title = anime.title_english || anime.title || anime.title_japanese || 'بدون عنوان';
+      const poster = anime.images?.webp?.large_image_url || anime.images?.jpg?.large_image_url || '';
+      const score = Number(anime.score) ? Number(anime.score).toFixed(2) : '—';
+      const kind = anime.type || config.type.toUpperCase();
+      const year = anime.year || anime.aired?.prop?.from?.year || '—';
+      return `<a class="mal-top-card" href="${escapeHtml(anime.url || ('https://myanimelist.net/anime/' + anime.mal_id))}" target="_blank" rel="noopener noreferrer">
+        <span class="mal-top-rank">#${index + 1}</span>
+        ${poster ? `<img src="${escapeHtml(poster)}" alt="" loading="lazy">` : '<div class="mal-top-placeholder">MAL</div>'}
+        <span class="mal-top-copy"><b dir="auto">${escapeHtml(title)}</b><small>${escapeHtml(kind)} · ${escapeHtml(String(year))}</small><strong>★ ${score}</strong><small>${Number(anime.members || 0).toLocaleString('en-US')} عضو</small></span>
+      </a>`;
+    }).join('');
+  } catch (error) {
+    host.innerHTML = `<div class="page-empty">تعذّر تحميل ترتيب MyAnimeList حالياً.<br><small>${escapeHtml(error.message || '')}</small><br><button class="secondary-btn" id="mal-top-retry">إعادة المحاولة</button></div>`;
+    $('#mal-top-retry')?.addEventListener('click', () => loadMalTop(category));
+  }
+}
+function renderMalStatsPage() {
+  $('#extra-content').innerHTML = `
+    <section class="mal-stats-page" dir="rtl">
+      <div class="mal-stats-heading"><span>MYANIMELIST GLOBAL RANKING</span><p>أفضل الأعمال حسب تقييم وترتيب MyAnimeList.</p></div>
+      <div class="mal-top-tabs">
+        ${Object.entries(MAL_TOP_CATEGORIES).map(([key, value]) => `<button type="button" class="mal-top-tab${key === 'all' ? ' active' : ''}" data-mal-category="${key}">${value.label}</button>`).join('')}
+      </div>
+      <div id="mal-top-list" class="mal-top-list"></div>
+      <div class="mal-stats-footnote">المصدر: MyAnimeList عبر Jikan API · يتم تحديث النتائج تلقائياً مع تخزين مؤقت محلي لمدة 30 دقيقة.</div>
+    </section>`;
+  document.querySelectorAll('.mal-top-tab').forEach(button => button.addEventListener('click', () => loadMalTop(button.dataset.malCategory)));
+  loadMalTop('all');
+}
 function showExtraPage(page) {
   const pages = {
-    stats: ['الإحصائيات العالمية','ستتوفر الإحصائيات العالمية قريباً.'],
+    stats: ['الإحصائيات العالمية',''],
     upcoming: ['قادم قريباً','سنضيف هنا قائمة الأنميات المنتظرة ومواعيد صدورها قريباً.'],
     characters: ['الشخصيات','صفحة الشخصيات قادمة قريباً.'],
     news: ['الأخبار','أخبار الأنمي والتحديثات ستتوفر هنا قريباً.']
   };
   $('#extra-title').textContent = pages[page]?.[0] || '';
+  if (page === 'stats') { renderMalStatsPage(); return; }
   $('#extra-content').innerHTML = '<div class="coming-soon-panel"><span class="coming-soon-icon">✦</span><h3>'+escapeHtml(pages[page]?.[0]||'')+'</h3><p>'+escapeHtml(pages[page]?.[1]||'قريباً')+'</p><span class="coming-soon-label">قريباً</span></div>';
 }
 function showAppPage(page) {
