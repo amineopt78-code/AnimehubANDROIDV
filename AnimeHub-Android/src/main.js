@@ -604,6 +604,14 @@ function playEpisode(a, number) {
   saveProgress(a.id, number, resume);
   document.querySelectorAll('.episode-btn').forEach(btn => btn.classList.toggle('last', btn.dataset.episode === String(number)));
   video.addEventListener('loadedmetadata', () => { if (resume > 10 && video.currentTime < 1) video.currentTime = resume; }, { once: true });
+  clearInterval(state.watchTimer);
+  let watchLastTime = video.currentTime || 0;
+  state.watchTimer = setInterval(() => {
+    if (video !== $('#video') || video.paused || video.seeking || video.readyState < 2) return;
+    const current = video.currentTime || 0, elapsed = current - watchLastTime;
+    watchLastTime = current;
+    if (elapsed >= 10 && elapsed <= 45) addWatchSeconds(Math.min(30, Math.round(elapsed)));
+  }, 30000);
   let savedAt = 0;
   const remember = () => { if (video.currentTime > 0) saveProgress(a.id, number, video.currentTime, video.duration || 0); };
   video.addEventListener('timeupdate', () => { if (Date.now() - savedAt > 5000) { savedAt = Date.now(); remember(); } });
@@ -1907,6 +1915,7 @@ async function renderUpcomingPage() {
 
 function showExtraPage(page) {
   const pages = {
+    account: ['حسابي',''],
     stats: ['الإحصائيات العالمية',''],
     upcoming: ['قادم قريباً','سنضيف هنا قائمة الأنميات المنتظرة ومواعيد صدورها قريباً.'],
     characters: ['الشخصيات','صفحة الشخصيات قادمة قريباً.'],
@@ -1981,6 +1990,7 @@ document.addEventListener('touchend', event => {
   else if ($('#side-drawer').classList.contains('open') && dx < -70) closeDrawer();
 }, {passive:true});
 watchFullscreen();
+restoreSession().then(user => { if (user && state.page === 'account') renderAccountPage(); }).catch(() => {});
 state.page = 'home';
 showAppPage('home');
 loadLibrary();
