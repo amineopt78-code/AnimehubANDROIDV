@@ -451,13 +451,13 @@ main{min-height:calc(100dvh - 68px)}#schedule-panel,#extra-page,#catalog-panel{m
   box-sizing:border-box;
 }
 
-/* Align episode/comments headers and reclaim the space above their content. */
+/* Raise episode/comments headers by another 30px and reclaim the moved layout space. */
 .modal-card .episode-page-header,
 .modal-card .comments-page-header{
-  transform:translateY(-30px);
-  margin-bottom:-30px;
+  transform:translateY(-60px);
+  margin-bottom:-60px;
 }
-/* Keep both header actions moving with the bar, not in the old layout slot. */
+/* Keep the header actions aligned with the raised bars. */
 .modal-card .episode-page-header > button,
 .modal-card .comments-page-header > button{
   position:relative;
