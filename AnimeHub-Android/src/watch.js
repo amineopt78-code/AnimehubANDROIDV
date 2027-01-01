@@ -8,8 +8,9 @@ export function saveProgress(animeId, episode, time = 0, duration = 0) {
   const key = String(episode);
   entry.episode = key;
   entry.at = Date.now();
+  const updatedAt = entry.at;
   const done = duration > 0 && time / duration > 0.9;
-  entry.seen[key] = { time: done ? 0 : Math.floor(time), ratio: duration > 0 ? Math.min(1, time / duration) : 0, done: done || Boolean(entry.seen[key]?.done) };
+  entry.seen[key] = { time: done ? 0 : Math.floor(time), ratio: duration > 0 ? Math.min(1, time / duration) : 0, done: done || Boolean(entry.seen[key]?.done), updatedAt };
   all[animeId] = entry;
   try { localStorage.setItem(KEY, JSON.stringify(all)); } catch {}
 }
