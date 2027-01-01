@@ -1412,7 +1412,7 @@ export default {
       } else if (!error.status) console.error(error.stack || error.message);
       if (error.stage) log('failed', { stage: error.stage, status: error.status, code: error.code || '' });
       // 503 يشمل بلوغ حدود D1 اليومية: الخادم يكمل دون كاش.
-      return json({ error: error.status ? error.message : 'الكاش غير متاح', ...(error.stage ? { stage: error.stage } : {}), ...(error.code && error.stage ? { code: error.code } : {}), ...(error.viewerUrl ? { viewerUrl: error.viewerUrl } : {}) }, error.status || 503);
+      return json({ error: error.status ? error.message : (String(error.stage || '').startsWith('auth_register_') ? 'تعذر إكمال التسجيل (' + error.stage + ')' : 'الكاش غير متاح'), ...(error.stage ? { stage: error.stage } : {}), ...(error.code && error.stage ? { code: error.code } : {}), ...(error.viewerUrl ? { viewerUrl: error.viewerUrl } : {}) }, error.status || 503);
     }
   }
 };
