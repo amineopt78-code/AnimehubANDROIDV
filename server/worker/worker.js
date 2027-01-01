@@ -914,7 +914,7 @@ const authUsername = value => String(value || '').trim().toLowerCase();
 async function passwordHash(password, saltHex) {
   const salt = saltHex ? Uint8Array.from(saltHex.match(/.{2}/g).map(x=>parseInt(x,16))) : authRandom(16);
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
-  const bits = await crypto.subtle.deriveBits({ name:'PBKDF2', hash:'SHA-256', salt, iterations:210000 }, key, 256);
+  const bits = await crypto.subtle.deriveBits({ name:'PBKDF2', hash:'SHA-256', salt, iterations:100000 }, key, 256);
   return { salt:authHex(salt), hash:authHex(new Uint8Array(bits)) };
 }
 async function authUser(request, env) {
