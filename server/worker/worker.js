@@ -937,28 +937,28 @@ export default {
         const xml = await feedResponse.text();
 
         const decodeXml = value => String(value || '')
-          .replace(/<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>/g, '$1')
+          .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
           .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
-          .replace(/&#(\\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+          .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
           .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&apos;|&#39;/g, "'")
           .replace(/&lt;/g, '<').replace(/&gt;/g, '>');
         const tagValue = (block, names) => {
           for (const name of names) {
-            const match = block.match(new RegExp('<(?:[\\w.-]+:)?' + name + '\\b[^>]*>([\\s\\S]*?)<\\/(?:[\\w.-]+:)?' + name + '\\s*>', 'i'));
+            const match = block.match(new RegExp('<(?:[\w.-]+:)?' + name + '\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?' + name + '\s*>', 'i'));
             if (match) return decodeXml(match[1]).trim();
           }
           return '';
         };
-        const cleanText = value => decodeXml(String(value || '').replace(/<script\\b[\\s\\S]*?<\\/script>/gi, ' ').replace(/<style\\b[\\s\\S]*?<\\/style>/gi, ' ').replace(/<[^>]+>/g, ' ')).replace(/\\s+/g, ' ').trim();
+        const cleanText = value => decodeXml(String(value || '').replace(/<script\b[\s\S]*?<\/script>/gi, ' ').replace(/<style\b[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
         const items = [];
-        for (const match of xml.matchAll(/<item\\b[^>]*>([\\s\\S]*?)<\\/item>/gi)) {
+        for (const match of xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)) {
           const block = match[1];
           const title = cleanText(tagValue(block, ['title']));
           const link = tagValue(block, ['link']);
           const publishedAt = tagValue(block, ['pubDate', 'published', 'updated', 'date']);
           const description = tagValue(block, ['description', 'encoded', 'content']);
-          const imageMatch = block.match(/<(?:media:)?(?:content|thumbnail|enclosure)\\b[^>]*(?:url|href)=["']([^"']+)["']/i)
-            || description.match(/<img\\b[^>]*src=["']([^"']+)["']/i);
+          const imageMatch = block.match(/<(?:media:)?(?:content|thumbnail|enclosure)\b[^>]*(?:url|href)=["']([^"']+)["']/i)
+            || description.match(/<img\b[^>]*src=["']([^"']+)["']/i);
           const image = imageMatch ? decodeXml(imageMatch[1]) : '';
           let url = '';
           try {
