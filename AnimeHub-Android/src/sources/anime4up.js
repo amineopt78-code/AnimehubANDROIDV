@@ -99,14 +99,13 @@ export function createAnime4up({ request, baseUrl = BASE }) {
         const parsed = new URL(href);
         const path = parsed.pathname.toLowerCase();
         if (/\/(?:episode|watch)\//.test(path) || path === '/' || /\.(?:jpg|jpeg|png|webp|svg)$/i.test(path)) continue;
-        // Anime4up changes its card markup between theme versions. Treat card
-        // classes as a ranking hint, never as a hard requirement.
-        const context = html.slice(Math.max(0, a.index - 2200), Math.min(html.length, a.index + 900));
-        const cardTitle = context.match(/class=["'][^"']*anime-card-title[^"']*["'][^>]*>[\s\S]{0,900}?<h3[^>]*>\s*<a[^>]*>([\s\S]*?)<\/a>/i)?.[1];
-        const candidateTitle = text(cardTitle) || a.title || parsed.pathname.split('/').filter(Boolean).pop().replace(/[-_]+/g, ' ');
-        const score = Math.max(titleScore(query, candidateTitle, parsed.pathname), titleScore(query, a.title, parsed.pathname));
+        // Do not depend on a theme-specific card wrapper. The anchor text and
+        // permalink slug are stable across the site's search-result layouts.
+        const candidateTitle = a.title || parsed.pathname.split('/').filter(Boolean).pop().replace(/[-_]+/g, ' ');
+        const score = titleScore(query, candidateTitle, parsed.pathname);
         if (score < 35) continue;
         const previous = ranked.get(href);
+        const adjusted = score;
         const adjusted = score + (/anime-card-themex|anime-card-title/i.test(context) ? 8 : 0);
       }
     }
