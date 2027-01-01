@@ -943,8 +943,19 @@ export default {
           .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&apos;|&#39;/g, "'")
           .replace(/&lt;/g, '<').replace(/&gt;/g, '>');
         const tagValue = (block, names) => {
+          const patterns = {
+            title: /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i,
+            link: /<link\b[^>]*>([\s\S]*?)<\/link\s*>/i,
+            pubDate: /<pubDate\b[^>]*>([\s\S]*?)<\/pubDate\s*>/i,
+            published: /<(?:[\w.-]+:)?published\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?published\s*>/i,
+            updated: /<(?:[\w.-]+:)?updated\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?updated\s*>/i,
+            date: /<(?:[\w.-]+:)?date\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?date\s*>/i,
+            description: /<description\b[^>]*>([\s\S]*?)<\/description\s*>/i,
+            encoded: /<(?:[\w.-]+:)?encoded\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?encoded\s*>/i,
+            content: /<(?:[\w.-]+:)?content\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?content\s*>/i
+          };
           for (const name of names) {
-            const match = block.match(new RegExp('<(?:[\w.-]+:)?' + name + '\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?' + name + '\s*>', 'i'));
+            const match = patterns[name]?.exec(block);
             if (match) return decodeXml(match[1]).trim();
           }
           return '';
