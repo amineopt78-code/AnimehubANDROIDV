@@ -192,7 +192,7 @@ export async function browseAiringSchedule({ signal } = {}) {
 }
 
 
-const upcomingCacheKey = 'animehub:upcoming:v1';
+const upcomingCacheKey = 'animehub:upcoming:v2';
 /** أعمال الأنمي التي لم تصدر بعد، بما فيها الأفلام وOVA وONA والخاصة. */
 export async function browseUpcomingAnime({ signal } = {}) {
   let saved = null;
@@ -201,7 +201,7 @@ export async function browseUpcomingAnime({ signal } = {}) {
   try {
     const data = await graphql(`query {
       Page(page: 1, perPage: 50) {
-        media(type: ANIME, status: NOT_YET_RELEASED, isAdult: false, sort: [START_DATE, POPULARITY_DESC]) {
+        media(type: ANIME, status: NOT_YET_RELEASED, isAdult: false, sort: [POPULARITY_DESC]) {
           id title { romaji english native } synonyms coverImage { large }
           startDate { year month day } seasonYear format episodes genres averageScore popularity
         }
