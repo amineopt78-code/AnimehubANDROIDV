@@ -1430,8 +1430,9 @@ function playEpisode(a, number) {
       };
       const anime4upTitles = [...new Set([a.title, a.titleJa, ...(Array.isArray(a.names) ? a.names : [])]
         .map(value => String(value || '').trim()).filter(Boolean))].slice(0, 6);
-      const anime4upCacheUrl = anilistId
-        ? `${getServerUrl()}/api/anime4up-servers/${anilistId}/${encodeURIComponent(number)}` : '';
+      const anime4upWorkerUrl = String(import.meta.env?.VITE_CACHE_WORKER_URL || '').replace(/\/+$/, '');
+      const anime4upCacheUrl = anilistId && anime4upWorkerUrl
+        ? `${anime4upWorkerUrl}/v1/anime4up-servers/${anilistId}/${encodeURIComponent(number)}` : '';
       const addAnime4upLink = (link, fromCache = false) => {
         if (!alive() || controller.signal.aborted || !link?.url || link.kind === 'embed') return;
         const serverCode = String(link.serverCode || 'ANIME4UP').toUpperCase();
@@ -1472,34 +1473,21 @@ function playEpisode(a, number) {
           reportAnime4upStatus('لم نعثر على الحلقة المطابقة لهذا الأنمي.');
           return;
         }
-        const cacheItems = new Map();
         const addResolved = link => {
+          // كاش MegaMax للقراءة فقط؛ الروابط الجديدة تعمل مباشرة ولا تُرفع إلى D1.
           addAnime4upLink(link);
-          if (/megamax|share4max/i.test(String(link?.label || '')) && link?.url && link.headers?.Referer) {
-            cacheItems.set(link.url, {
-              quality: link.quality ? String(link.quality) + 'p' : String(link.label || 'MegaMax').slice(0, 40),
-              originalUrl: link.url, resolvedUrl: link.url, referer: link.headers.Referer
-            });
-          }
         };
         const result = await anime4upSource.links(episodeUrl, { onLink: addResolved });
         if (!alive() || controller.signal.aborted) return;
         // Fallback for adapters that do not invoke the progressive callback.
         for (const link of result.links || []) addResolved(link);
         renderSourceOptions();
-        if (cacheItems.size && anime4upCacheUrl) {
-          await fetchJson(anime4upCacheUrl, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ sourceEpisodeUrl: episodeUrl, items: [...cacheItems.values()] }),
-            signal: controller.signal, timeoutMs: 10000
-          }).catch(() => null);
-        }
         const added = result.links?.filter(link => link.kind !== 'embed').length || 0;
         const notes = (result.notes || []).slice(0, 8);
         const summary = added ? 'تم العثور على ' + added + ' رابط تشغيل. اختر السيرفر من القائمة.' : '';
         if (notes.length) reportAnime4upStatus([summary, ...notes].filter(Boolean).join(' ').slice(0, 2500));
         else if (!added) reportAnime4upStatus('وجدنا صفحة الحلقة لكن لم نستخرج رابط فيديو مباشرًا متوافقًا بعد.');
-        else reportAnime4upStatus(cacheItems.size ? summary + ' وتم حفظ MegaMax في D1.' : summary);
+        else reportAnime4upStatus(summary);
       })().catch(error => {
         if (!alive() || controller.signal.aborted) return;
         reportAnime4upStatus(error.message || 'تعذر جلب سيرفرات Anime4up.');
