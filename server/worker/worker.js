@@ -997,6 +997,35 @@ export default {
           console.error(JSON.stringify({ tag: 'characters-news', step: 'rss_parse_empty', contentType: feedResponse.headers.get('content-type') || '', bytes: xml.length }));
           throw fail(502, 'لم نتمكن من قراءة موجز أخبار Crunchyroll');
         }
+        // Translate headlines to Arabic while keeping the original article URL unchanged.
+        const translateHeadline = async title => {
+          try {
+            const endpoint = new URL('https://translate.googleapis.com/translate_a/single');
+            endpoint.searchParams.set('client', 'gtx');
+            endpoint.searchParams.set('sl', 'en');
+            endpoint.searchParams.set('tl', 'ar');
+            endpoint.searchParams.set('dt', 't');
+            endpoint.searchParams.set('q', title.slice(0, 500));
+            const translated = await fetch(endpoint.href, {
+              headers: { Accept: 'application/json' },
+              signal: AbortSignal.timeout(8000)
+            });
+            if (!translated.ok) return title;
+            const payload = await translated.json();
+            const result = Array.isArray(payload?.[0])
+              ? payload[0].map(part => Array.isArray(part) ? part[0] || '' : '').join('').trim()
+              : '';
+            return result || title;
+          } catch (error) {
+            console.error(JSON.stringify({ tag: 'crunchyroll-news', step: 'translation_failed', message: String(error?.message || error).slice(0, 120) }));
+            return title;
+          }
+        };
+        for (let i = 0; i < unique.length; i += 4) {
+          const batch = unique.slice(i, i + 4);
+          const translated = await Promise.all(batch.map(item => translateHeadline(item.title)));
+          batch.forEach((item, index) => { item.titleAr = translated[index]; });
+        }
         const response = json({ source: 'Crunchyroll News', items: unique, fetchedAt: new Date().toISOString() });
         response.headers.set('Cache-Control', 'public, max-age=300');
         await caches.default.put(cacheKey, response.clone());
