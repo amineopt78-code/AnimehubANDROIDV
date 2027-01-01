@@ -102,7 +102,7 @@ export function createAnime4up({ request, baseUrl = BASE }) {
         // Anime4up changes its card markup between theme versions. Treat card
         // classes as a ranking hint, never as a hard requirement.
         const context = html.slice(Math.max(0, a.index - 2200), Math.min(html.length, a.index + 900));
-        const cardTitle = context.match(/class=["'][^"']*anime-card-title[^"']*["'][^>]*>[\\s\\S]{0,900}?<h3[^>]*>\\s*<a[^>]*>([\\s\\S]*?)<\\/a>/i)?.[1];
+        const cardTitle = context.match(/class=["'][^"']*anime-card-title[^"']*["'][^>]*>[\s\S]{0,900}?<h3[^>]*>\s*<a[^>]*>([\s\S]*?)<\/a>/i)?.[1];
         const candidateTitle = text(cardTitle) || a.title || parsed.pathname.split('/').filter(Boolean).pop().replace(/[-_]+/g, ' ');
         const score = Math.max(titleScore(query, candidateTitle, parsed.pathname), titleScore(query, a.title, parsed.pathname));
         if (score < 35) continue;
@@ -125,9 +125,9 @@ export function createAnime4up({ request, baseUrl = BASE }) {
     const animeHtml = String(anime.data || '');
     const listStart = animeHtml.search(/id=["']episodesList["']/i);
     const episodeRegion = listStart >= 0 ? animeHtml.slice(listStart, listStart + 50000) : animeHtml;
-    let episodeLinks = anchors(episodeRegion).filter(a => /\\/episode\\//i.test(a.href));
+    let episodeLinks = anchors(episodeRegion).filter(a => /\/episode\//i.test(a.href));
     const first = animeHtml.match(/class=["'][^"']*anime-first-ep[^"']*["'][^>]*href=["']([^"']+)["']/i)?.[1]
-      || animeHtml.match(/<a\\b[^>]*href=["']([^"']+)["'][^>]*class=["'][^"']*anime-first-ep/i)?.[1]
+      || animeHtml.match(/<a\b[^>]*href=["']([^"']+)["'][^>]*class=["'][^"']*anime-first-ep/i)?.[1]
       || episodeLinks[0]?.href;
     const pickEpisode = list => list.map(a => ({
       ...a, url: safeUrl(a.href, animeUrl, [baseHost]), number: episodeNumber(a.title + ' ' + a.href)
