@@ -123,3 +123,21 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 
 .stage-rotate{left:46px}
 .video-error span{white-space:pre-line;word-break:break-word}
+
+
+/* حساب المستخدم وتسجيل Google */
+.topbar-actions{display:flex;align-items:center;gap:8px}
+.account-btn{max-width:145px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px solid #ffffff22;border-radius:12px;background:#171522;color:#eee;padding:8px 12px;font-size:12px;font-weight:800}
+.account-modal{position:fixed;inset:0;z-index:30;display:grid;place-items:center;padding:20px;background:#05040bd9;backdrop-filter:blur(12px)}
+.account-modal.hidden{display:none}
+.account-card{position:relative;width:min(100%,390px);padding:26px 20px 20px;border:1px solid #ffffff18;border-radius:22px;background:#171522;box-shadow:0 20px 70px #000b}
+.account-card h2{margin:0 0 14px;font-size:20px}
+.account-card p{font-size:13px;line-height:1.8}
+.account-card .close-btn{position:absolute;top:10px;left:12px}
+.google-login-btn{width:100%;min-height:48px;border:0;border-radius:13px;background:#fff;color:#222;font-weight:900}
+.account-profile{display:flex;align-items:center;gap:12px;margin:12px 0 18px;direction:rtl}
+.account-profile img{width:48px;height:48px;border-radius:50%;object-fit:cover;background:#30283f}
+.account-profile strong{display:block;font-size:14px}
+.account-profile small{display:block;color:#aaa;font-size:11px;direction:ltr;text-align:right}
+.account-card #account-sync,.account-card #account-logout{width:100%;margin-top:9px}
+.account-status{min-height:20px;margin:12px 0 0;color:#c7a8ff}
