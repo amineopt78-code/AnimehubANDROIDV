@@ -920,7 +920,7 @@ async function passwordHash(password, saltHex) {
 async function authUser(request, env) {
   const token = String(request.headers.get('Authorization') || '').replace(/^Bearer\s+/i,'').trim();
   if (!/^[a-f0-9]{64}$/i.test(token)) throw fail(401,'يلزم تسجيل الدخول');
-  const row = await env.DB.prepare(`SELECT u.user_id,u.email,u.username,u.display_name,u.avatar_url,u.total_watch_seconds
+  const row = await env.DB.prepare(`SELECT u.id,u.user_id,u.email,u.username,u.display_name,u.avatar_url,u.total_watch_seconds
     FROM user_sessions s JOIN users u ON u.id=s.user_id
     WHERE s.token_hash=? AND s.expires_at > ?`).bind(await sha256(token),new Date().toISOString()).first();
   if (!row) throw fail(401,'انتهت الجلسة؛ سجل الدخول مجدداً');
