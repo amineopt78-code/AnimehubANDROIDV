@@ -320,3 +320,40 @@ html,body,#app,#app *{-webkit-user-select:none!important;user-select:none!import
 .account-form{display:grid;gap:13px;margin-top:18px}.account-form label{display:grid;gap:7px;font-size:12px;color:#d8cde5}.account-form input{width:100%;box-sizing:border-box;padding:12px;border:1px solid #ffffff20;border-radius:11px;background:#0d0b13;color:#fff;outline:none}.account-form input:focus{border-color:#b879ed}.account-form p{font-size:12px;color:#f0b6c5;min-height:18px;margin:0}.primary-btn{width:100%;padding:13px;border:0;border-radius:12px;background:linear-gradient(110deg,#7c3aed,#a855f7);color:white;font-weight:800}.primary-btn:disabled{opacity:.6}
 .profile-hero{display:flex;align-items:center;gap:15px;padding-bottom:18px;border-bottom:1px solid #ffffff14}.profile-hero h3{margin:0 0 4px}.profile-hero p{margin:0 0 5px;color:#c99aff}.profile-hero small{color:#93899f;font-size:10px}.profile-avatar{width:68px;height:68px;flex:none;display:grid;place-items:center;border-radius:50%;overflow:hidden;background:#352447;color:#fff;font-size:25px;font-weight:900;border:2px solid #b879ed}.profile-avatar img{width:100%;height:100%;object-fit:cover}
 .watchtime-card{display:grid;gap:6px;margin:16px 0;padding:16px;border-radius:14px;background:#251b35;border:1px solid #ffffff12}.watchtime-card span,.watchtime-card small{font-size:11px;color:#b9abc9}.watchtime-card strong{font-size:25px;color:#ead8ff}.account-logout{width:100%;margin-top:14px;padding:12px}.google-auth-note{margin-top:14px;text-align:center}
+
+
+/* Social profiles and dedicated episode pages */
+.anime-social-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.episode-page{display:flex;flex-direction:column;gap:14px;min-height:60vh}
+.episode-page-header{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 0;background:var(--panel,#101019)}
+.episode-page-header strong{flex:1;min-width:0;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.episode-page-header .primary-btn,.episode-page-header .secondary-btn{white-space:nowrap;padding:9px 12px}
+.episode-comments{padding:16px;border:1px solid var(--line,#292938);border-radius:16px;background:var(--panel,#101019)}
+.episode-comments h3{margin:0 0 14px}
+.episode-comment{padding:12px 0;border-bottom:1px solid var(--line,#292938)}
+.episode-comment:last-child{border-bottom:0}
+.comment-author{display:flex;align-items:center;gap:8px;background:none;border:0;color:inherit;padding:0;text-align:right}
+.comment-author small{color:var(--muted,#999)}
+.comment-avatar{width:34px;height:34px;display:grid;place-items:center;overflow:hidden;border-radius:50%;background:#29233d}
+.comment-avatar img{width:100%;height:100%;object-fit:cover}
+.episode-comment p{margin:9px 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}
+.episode-comment time{font-size:11px;color:var(--muted,#999)}
+.episode-comment-form{display:flex;flex-direction:column;gap:10px;margin-top:16px}
+.episode-comment-form textarea{width:100%;min-height:82px;resize:vertical;border:1px solid var(--line,#292938);border-radius:12px;padding:12px;background:#0b0b13;color:inherit;font:inherit}
+.episode-comment-form small{color:var(--muted,#999)}
+.profile-stat-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0}
+.profile-stat-grid .watchtime-card{margin:0;min-width:0}
+.profile-stat-grid .watchtime-card strong{font-size:20px}
+.avatar-upload{display:flex;flex-direction:column;gap:10px;padding:14px;margin:14px 0;border:1px solid var(--line,#292938);border-radius:14px}
+.avatar-upload label{font-weight:600}
+.avatar-upload input{max-width:100%;color:inherit}
+.avatar-upload p{margin:0;color:var(--muted,#aaa);font-size:12px}
+.profile-collection{margin:22px 0}
+.profile-collection h3{margin:0 0 12px}
+.profile-anime-list{display:flex;gap:10px;overflow-x:auto;padding:3px 1px 10px}
+.profile-anime-card{flex:0 0 104px;display:flex;flex-direction:column;gap:7px;text-align:right;background:var(--panel,#101019);color:inherit;border:1px solid var(--line,#292938);border-radius:12px;padding:7px;overflow:hidden}
+.profile-anime-card img,.profile-anime-card .poster-placeholder{width:100%;height:132px;object-fit:cover;border-radius:8px}
+.profile-anime-card>span:last-child{font-size:12px;line-height:1.4;max-height:34px;overflow:hidden}
+.public-profile-page{display:flex;flex-direction:column;gap:14px;min-height:55vh}
+.public-profile-page .profile-anime-list>span{padding:9px 12px;border:1px solid var(--line,#292938);border-radius:10px;font-size:12px}
+@media(max-width:420px){.episode-page-header{gap:5px}.episode-page-header .primary-btn,.episode-page-header .secondary-btn{padding:8px 9px;font-size:12px}.episode-page-header strong{font-size:12px}.profile-stat-grid .watchtime-card strong{font-size:17px}}
