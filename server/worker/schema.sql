@@ -129,3 +129,39 @@ CREATE TABLE IF NOT EXISTS user_sessions (
 );
 CREATE INDEX IF NOT EXISTS user_sessions_user ON user_sessions(user_id);
 CREATE INDEX IF NOT EXISTS user_sessions_expiry ON user_sessions(expires_at);
+
+
+-- User-generated social features: completed episodes, favorites/library, avatars and comments.
+CREATE TABLE IF NOT EXISTS user_completed_episodes (
+  user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+  anime_id TEXT NOT NULL,
+  episode_number TEXT NOT NULL,
+  completed_at TEXT NOT NULL,
+  PRIMARY KEY(user_id,anime_id,episode_number)
+);
+CREATE INDEX IF NOT EXISTS user_completed_episodes_user ON user_completed_episodes(user_id);
+CREATE TABLE IF NOT EXISTS user_anime_lists (
+  user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK(kind IN ('favorite','library')),
+  anime_id TEXT NOT NULL,
+  anime_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY(user_id,kind,anime_id)
+);
+CREATE INDEX IF NOT EXISTS user_anime_lists_user ON user_anime_lists(user_id,kind,created_at);
+CREATE TABLE IF NOT EXISTS episode_comments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  anime_id TEXT NOT NULL,
+  episode_number TEXT NOT NULL,
+  author_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL CHECK(length(body) BETWEEN 1 AND 1000),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS episode_comments_lookup ON episode_comments(anime_id,episode_number,id);
+CREATE INDEX IF NOT EXISTS episode_comments_author ON episode_comments(author_id,created_at);
+CREATE TABLE IF NOT EXISTS user_avatars (
+  user_id TEXT PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
+  path TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
