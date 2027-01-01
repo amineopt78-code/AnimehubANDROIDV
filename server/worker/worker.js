@@ -802,7 +802,6 @@ export default {
               .bind(animeId, episode, quality, originalUrl, resolvedUrl, referer, source.href, stamp, stamp));
             stored += 1;
           }
-          statements.push(env.DB.prepare('SELECT 1'));
           await env.DB.batch(statements);
           return json({ stored, checkedAt: stamp });
         }
