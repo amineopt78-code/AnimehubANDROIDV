@@ -1666,6 +1666,7 @@ function toast(msg) { const el=$('#toast'); el.textContent=msg; el.classList.rem
 
 function closeModal() {
   if ($('#modal').classList.contains('hidden')) return;
+  clearInterval(state.watchTimer); state.watchTimer = null;
   destroyPlayer(); state.listing?.abort(); $('#modal').classList.add('hidden'); $('#modal-body').innerHTML = '';
   renderHome();
   if (Number.isFinite(state.modalScrollY)) window.scrollTo(0, state.modalScrollY);
@@ -1922,7 +1923,8 @@ function showExtraPage(page) {
     news: ['الأخبار','أخبار الأنمي والتحديثات ستتوفر هنا قريباً.']
   };
   $('#extra-title').textContent = pages[page]?.[0] || '';
-  if (page === 'account') { renderAccountPage(); return; }\n  if (page === 'account') { renderAccountPage(); return; }\n  if (page === 'stats') { renderMalStatsPage(); return; }
+  if (page === 'account') { renderAccountPage(); return; }
+  if (page === 'stats') { renderMalStatsPage(); return; }
   if (page === 'upcoming') { renderUpcomingPage(); return; }
   $('#extra-content').innerHTML = '<div class="coming-soon-panel"><span class="coming-soon-icon">✦</span><h3>'+escapeHtml(pages[page]?.[0]||'')+'</h3><p>'+escapeHtml(pages[page]?.[1]||'قريباً')+'</p><span class="coming-soon-label">قريباً</span></div>';
 }
