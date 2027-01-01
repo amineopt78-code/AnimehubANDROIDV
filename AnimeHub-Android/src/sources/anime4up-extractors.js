@@ -321,6 +321,30 @@ export function createPlayerResolver({ http, subtle = globalThis.crypto?.subtle 
     if (!out.links.length) out.notes.push(label + ': OK.ru لم يُرجع أي رابط وسائط.');
   }
 
+  // Static HTML5 media extraction for hosts whose public page exposes a direct source.
+  // Never execute player scripts or treat an iframe/page URL as a playable stream.
+  function staticMediaCandidates(html, pageUrl) {
+    const raw = [], source = String(html || '');
+    const add = value => { const v = decodeEntities(String(value || '').replace(/\\\\\//g, '/').trim()); if (v) raw.push(v); };
+    for (const m of source.matchAll(/<(?:video|source)\\b[^>]*\\bsrc\\s*=\\s*(?:"([^"]+)"|'([^']+)'|([^\\s>]+))/gi)) add(m[1] || m[2] || m[3]);
+    for (const m of source.matchAll(/\\b(?:file|src|source|hls|mp4)\\s*[:=]\\s*["'](https?:\\/\\/[^"']+|\\/[^"']+)["']/gi)) add(m[1]);
+    const out = [], seen = new Set();
+    for (const value of raw) {
+      let u; try { u = new URL(value, pageUrl); } catch { continue; }
+      if (u.protocol !== 'https:' || u.username || u.password || !/\\.(?:m3u8|mp4|m4v|webm)(?:$|[?#])/i.test(u.href)) continue;
+      if (!seen.has(u.href)) { seen.add(u.href); out.push(u.href); }
+    }
+    return out;
+  }
+  async function staticHostPlayer(url, label, referer, out) {
+    const response = await get(url, docHeaders(referer || originOf(url) + '/'));
+    if (response.status < 200 || response.status > 299) { out.notes.push(label + ': صفحة المشغّل أعادت HTTP ' + response.status + '.'); return; }
+    const pageUrl = response.url || url, origin = originOf(pageUrl);
+    const candidates = staticMediaCandidates(asText(response.data), pageUrl);
+    for (const media of candidates) push(out, label, media, /\\.m3u8(?:$|[?#])/i.test(media) ? 'hls' : 'direct', heightOf(media), streamHeaders(origin));
+    if (!candidates.length) out.notes.push(label + ': لم يظهر رابط وسائط مباشر في HTML؛ صفحة المشغّل وحدها ليست رابط فيديو.');
+  }
+
   // ---------- Anime4up's own VnxPlayer page (kept from the previous implementation) ----------
   async function vnxPlayer(url, label, referer, out) {
     const embed = http.requireOk(await get(url, docHeaders(referer)), 'صفحة مشغّل ' + label);
@@ -341,14 +365,16 @@ export function createPlayerResolver({ http, subtle = globalThis.crypto?.subtle 
     ['voe', /(^|\.)voe\.[a-z]/],
     ['okru', /(^|\.)ok\.ru$|odnoklassniki/],
     ['ouqload', /(ouqload|oqload)/]
-  ];
+,
+    ['static-host', /(krakenfiles|mp4upload|lulustream|streamhg|streamwish|mixdrop|earnvids|morencius)/]  ];
   const LABEL_RULES = [
     ['vidstack', /(rpmshare|upnshare|upns|streamp2p|p2pstream)/],
     ['leech', /(megamax|share4max)/],
     ['voe', /^voe\b/],
     ['okru', /^ok(\.ru)?$|odnoklassniki/],
     ['ouqload', /(ouqload|oqload)/]
-  ];
+,
+    ['static-host', /(krakenfiles|mp4upload|lulustream|streamhg|streamwish|mixdrop|earnvids|morencius)/]  ];
   function classify(host, label) {
     for (const [type, re] of HOST_RULES) if (re.test(host)) return type;
     const l = String(label || '').toLowerCase().trim();
@@ -372,6 +398,7 @@ export function createPlayerResolver({ http, subtle = globalThis.crypto?.subtle 
       else if (type === 'voe') await voe(parsed.href, label, referer, out);
       else if (type === 'okru') await okRu(parsed.href, label, out);
       else if (type === 'ouqload') out.notes.push(`${label}: Ouqload غير مدعوم — لا يوجد مستخرج له في المستودع المرجعي، ولم أخترع واحدًا.`);
+      else if (type === 'static-host') await staticHostPlayer(parsed.href, label, referer, out);
       else await vnxPlayer(parsed.href, label, referer, out);
     } catch (error) { out.notes.push(`${label}: ${error.message || 'تعذر استخراج رابط التشغيل.'}`); }
   }
