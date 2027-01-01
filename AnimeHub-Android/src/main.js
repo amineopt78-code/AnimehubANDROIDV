@@ -1752,12 +1752,16 @@ const MAL_TOP_CATEGORIES = {
 };
 const malTopCache = new Map();
 let malTopRequest = null;
+let malTopTimeout = null;
 async function loadMalTop(category = 'all') {
   const host = $('#mal-top-list');
   if (!host) return;
   malTopRequest?.abort();
+  clearTimeout(malTopTimeout);
   malTopRequest = new AbortController();
   const request = malTopRequest;
+  let timedOut = false;
+  malTopTimeout = setTimeout(() => { timedOut = true; request.abort(); }, 12000);
   const config = MAL_TOP_CATEGORIES[category] || MAL_TOP_CATEGORIES.all;
   document.querySelectorAll('.mal-top-tab').forEach(button => button.classList.toggle('active', button.dataset.malCategory === category));
   host.innerHTML = '<div class="loading">جارٍ تحميل الترتيب العالمي من MyAnimeList...</div>';
@@ -1801,10 +1805,14 @@ async function loadMalTop(category = 'all') {
       </a>`;
     }).join('');
   } catch (error) {
-    if (error.name === 'AbortError' || request.signal.aborted) return;
+    if ((error.name === 'AbortError' || request.signal.aborted) && !timedOut) return;
     if ($('#mal-top-list') !== host || !host.isConnected) return;
-    host.innerHTML = `<div class="page-empty">تعذّر تحميل ترتيب MyAnimeList حالياً.<br><small>${escapeHtml(error.message || 'تحقق من الاتصال ثم أعد المحاولة')}</small><br><button class="secondary-btn" id="mal-top-retry">إعادة المحاولة</button></div>`;
+    const message = timedOut ? 'انتهت مهلة الاتصال بمصدر الترتيب، أعد المحاولة.' : (error.message || 'تحقق من الاتصال ثم أعد المحاولة');
+    host.innerHTML = `<div class="page-empty">تعذّر تحميل ترتيب MyAnimeList حالياً.<br><small>${escapeHtml(message)}</small><br><button class="secondary-btn" id="mal-top-retry">إعادة المحاولة</button></div>`;
     $('#mal-top-retry')?.addEventListener('click', () => loadMalTop(category));
+  } finally {
+    clearTimeout(malTopTimeout);
+    if (malTopRequest === request) malTopTimeout = null;
   }
 }
 function renderMalStatsPage() {
@@ -1815,7 +1823,7 @@ function renderMalStatsPage() {
         ${Object.entries(MAL_TOP_CATEGORIES).map(([key, value]) => `<button type="button" class="mal-top-tab${key === 'all' ? ' active' : ''}" data-mal-category="${key}">${value.label}</button>`).join('')}
       </div>
       <div id="mal-top-list" class="mal-top-list"></div>
-      <div class="mal-stats-footnote">المصدر: MyAnimeList عبر Jikan API · يتم تحديث النتائج تلقائياً مع تخزين مؤقت محلي لمدة 30 دقيقة.</div>
+      <div class="mal-stats-footnote">المصدر: بيانات MyAnimeList عبر Tenrai API · يتم تحديث النتائج تلقائياً مع تخزين مؤقت محلي لمدة 30 دقيقة.</div>
     </section>`;
   document.querySelectorAll('.mal-top-tab').forEach(button => button.addEventListener('click', () => loadMalTop(button.dataset.malCategory)));
   loadMalTop('all');
