@@ -103,3 +103,29 @@ BEGIN
   SET heart_count = MAX(0, heart_count - 1), updated_at = datetime('now')
   WHERE character_id = OLD.character_id;
 END;
+
+ 
+-- User accounts and authenticated viewing-time totals.
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL UNIQUE,
+  email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  display_name TEXT NOT NULL,
+  avatar_url TEXT NOT NULL DEFAULT '',
+  auth_provider TEXT NOT NULL DEFAULT 'password' CHECK(auth_provider IN ('password','google')),
+  password_salt TEXT,
+  password_hash TEXT,
+  google_sub TEXT UNIQUE,
+  total_watch_seconds INTEGER NOT NULL DEFAULT 0 CHECK(total_watch_seconds >= 0),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS user_sessions (
+  token_hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS user_sessions_user ON user_sessions(user_id);
+CREATE INDEX IF NOT EXISTS user_sessions_expiry ON user_sessions(expires_at);
