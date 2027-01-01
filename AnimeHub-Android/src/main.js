@@ -17,6 +17,7 @@ import { resolveStored, centralTrack, isEmbeddedArabic } from './central-subtitl
 import { fetchLibrary } from './library.js';
 import { rotate, watchFullscreen } from './screen.js';
 import { saveProgress, episodeState, readHistory, recentlyWatched } from './watch.js';
+import { initializeAccount, signInWithGoogle, syncAccount, signOutAccount, getAccountUser } from './account.js';
 
 // روابط المكتبة من شبكة AniZone، وخوادمها قد تشترط هذا الـReferer.
 const DEFAULT_REFERER = 'https://anizone.to/';
@@ -222,6 +223,7 @@ function toggleSaved(id) {
   renderGrid();
   if (state.activeAnime?.id === id) $('#save-toggle').textContent = state.saved.has(id) ? 'إزالة من مكتبتي' : 'أضف إلى مكتبتي';
   toast(state.saved.has(id) ? 'أضيف إلى مكتبتك' : 'أزيل من مكتبتك');
+  queueAccountSync();
 }
 function playEpisode(a, number) {
   const url = a.links?.[number] || '';
@@ -297,7 +299,7 @@ function playEpisode(a, number) {
   document.querySelectorAll('.episode-btn').forEach(btn => btn.classList.toggle('last', btn.dataset.episode === String(number)));
   video.addEventListener('loadedmetadata', () => { if (resume > 10 && video.currentTime < 1) video.currentTime = resume; }, { once: true });
   let savedAt = 0;
-  const remember = () => { if (video.currentTime > 0) saveProgress(a.id, number, video.currentTime, video.duration || 0); };
+  const remember = () => { if (video.currentTime > 0) { saveProgress(a.id, number, video.currentTime, video.duration || 0); queueAccountSync(); } };
   video.addEventListener('timeupdate', () => { if (Date.now() - savedAt > 5000) { savedAt = Date.now(); remember(); } });
   video.addEventListener('pause', remember);
   video.addEventListener('ended', () => { remember(); if ($('#video') === video && at >= 0 && numbers[at + 1] !== undefined) playEpisode(a, numbers[at + 1]); });
@@ -1032,5 +1034,81 @@ document.querySelectorAll('.nav-item').forEach(btn => btn.addEventListener('clic
   else { state.filtered=state.anime; state.query=''; $('#search-input').value=''; $('#search-panel').classList.add('hidden'); }
   renderGrid();
 }));
+
+let accountSyncTimer = 0;
+function queueAccountSync() {
+  if (!getAccountUser()) return;
+  clearTimeout(accountSyncTimer);
+  accountSyncTimer = setTimeout(async () => {
+    try {
+      await syncAccount();
+      state.saved = readSaved();
+      renderGrid();
+    } catch {}
+  }, 1800);
+}
+function renderAccountPanel() {
+  const user = getAccountUser();
+  $('#account-btn').textContent = user?.name ? String(user.name).slice(0, 14) : user ? 'حسابي' : 'تسجيل الدخول';
+  $('#account-guest').classList.toggle('hidden', Boolean(user));
+  $('#account-user').classList.toggle('hidden', !user);
+  $('#account-profile').innerHTML = user ? `
+    ${user.picture ? `<img src="${escapeHtml(user.picture)}" alt="">` : '<span class="account-avatar">A</span>'}
+    <span><strong>${escapeHtml(user.name || 'مستخدم AnimeHub')}</strong><small>${escapeHtml(user.email || '')}</small></span>` : '';
+}
+$('#account-btn').addEventListener('click', () => {
+  renderAccountPanel();
+  $('#account-status').textContent = '';
+  $('#account-modal').classList.remove('hidden');
+});
+$('#account-close').addEventListener('click', () => $('#account-modal').classList.add('hidden'));
+$('#account-modal').addEventListener('click', event => {
+  if (event.target.id === 'account-modal') $('#account-modal').classList.add('hidden');
+});
+$('#google-login').addEventListener('click', async () => {
+  const button = $('#google-login');
+  button.disabled = true;
+  button.textContent = 'جارٍ الاتصال بـ Google...';
+  $('#account-status').textContent = '';
+  try {
+    await signInWithGoogle();
+    state.saved = readSaved();
+    renderGrid();
+    renderHome();
+    renderAccountPanel();
+    $('#account-status').textContent = 'تم تسجيل الدخول ومزامنة بياناتك.';
+  } catch (error) {
+    $('#account-status').textContent = error.message || 'تعذر تسجيل الدخول. حاول مجدداً.';
+  } finally {
+    button.disabled = false;
+    button.textContent = 'المتابعة باستخدام Google';
+  }
+});
+$('#account-sync').addEventListener('click', async () => {
+  const button = $('#account-sync');
+  button.disabled = true;
+  $('#account-status').textContent = 'جارٍ مزامنة بياناتك...';
+  try {
+    await syncAccount();
+    state.saved = readSaved();
+    renderGrid();
+    renderHome();
+    $('#account-status').textContent = 'اكتملت المزامنة.';
+  } catch (error) {
+    $('#account-status').textContent = error.message || 'تعذرت المزامنة.';
+  } finally { button.disabled = false; }
+});
+$('#account-logout').addEventListener('click', async () => {
+  await signOutAccount();
+  renderAccountPanel();
+  $('#account-status').textContent = 'تم تسجيل الخروج. بياناتك المحلية بقيت على هذا الجهاز.';
+});
+initializeAccount().then(() => {
+  state.saved = readSaved();
+  renderGrid();
+  renderHome();
+  renderAccountPanel();
+}).catch(() => renderAccountPanel());
+
 watchFullscreen();
 loadLibrary();
