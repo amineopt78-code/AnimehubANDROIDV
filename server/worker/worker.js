@@ -1,5 +1,6 @@
 // واجهة الكاش المركزي. لا يتصل بها إلا خادم AnimeHub (سر CACHE_API_KEY). لا مفاتيح R2 أو D1: الربط داخل Cloudflare.
 import { createStorage } from './storage.js';
+import { createGoogleSession, authenticateAccount, readAccountData, writeAccountData, revokeAccountSession } from './account-auth.js';
 
 const RANK = { archive: 3, provider: 2, machine: 1 };
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -535,7 +536,24 @@ export default {
       const publicEpisodeRead = request.method === 'GET' && version === 'v1' && resource === 'episode-servers' && /^\d+$/.test(raw || '') && /^\d+(?:\.\d+)?$/.test(url.pathname.split('/').filter(Boolean)[3] || '');
       const publicEpisodeResolve = request.method === 'POST' && version === 'v1' && resource === 'episode-servers' && raw === 'resolve';
       const publicEpisodeStream = version === 'v1' && resource === 'episode-servers' && raw === 'stream' && ['GET','HEAD'].includes(request.method);
-      if (!publicEpisodeRead && !publicEpisodeResolve && !publicEpisodeStream && !await authorized(request, env)) throw fail(401, 'غير مصرح');
+      const publicGoogleAuth = version === 'v1' && resource === 'auth' && raw === 'google' && request.method === 'POST';
+      const accountSyncRoute = version === 'v1' && resource === 'account' && raw === 'sync' && ['GET','PUT'].includes(request.method);
+      const accountLogoutRoute = version === 'v1' && resource === 'auth' && raw === 'logout' && request.method === 'POST';
+      if (!publicEpisodeRead && !publicEpisodeResolve && !publicEpisodeStream && !publicGoogleAuth && !accountSyncRoute && !accountLogoutRoute && !await authorized(request, env)) throw fail(401, 'غير مصرح');
+      if (publicGoogleAuth) {
+        const body = await request.json().catch(() => { throw fail(400, 'JSON غير صالح'); });
+        return json(await createGoogleSession(env, body.idToken));
+      }
+      if (accountSyncRoute) {
+        const user = await authenticateAccount(request, env);
+        if (request.method === 'GET') return json(await readAccountData(env, user));
+        const body = await request.json().catch(() => { throw fail(400, 'JSON غير صالح'); });
+        return json(await writeAccountData(env, user, body));
+      }
+      if (accountLogoutRoute) {
+        await authenticateAccount(request, env);
+        return json(await revokeAccountSession(request, env));
+      }
       const storage = createStorage(env);
       if (publicEpisodeStream) return await streamEpisodeServer(request, env, url);
       if (version === 'v1' && resource === 'stats' && request.method === 'GET') return json(await stats(env, storage));
