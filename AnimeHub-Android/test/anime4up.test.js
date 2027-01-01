@@ -281,7 +281,7 @@ test('مستخرجات Anime4up الإضافية: استخراج مصادر HTML
   const hosts = ['krakenfiles.com', 'www.mp4upload.com', 'lulustream.com', 'streamhg.com', 'streamwish.to', 'mixdrop.ag', 'earnvids.com', 'morencius.com'];
   for (const [index, host] of hosts.entries()) {
     const media = `https://cdn.test/${index}.m3u8?token=ok`;
-    const r = resolverFor([[new RegExp(host.replace(/[.*+?^${}()|[\]\\\\]/g, '\\\\$&')), ok(`<html><video controls><source src="${media}" type="application/x-mpegURL"></video></html>`)]]);
+    const r = resolverFor([[new RegExp(host.split('.')[0]), ok(`<html><video controls><source src="${media}" type="application/x-mpegURL"></video></html>`)]]);
     const out = await r.players.resolve(`https://${host}/embed/${index}`, { label: host, referer: `${H}/episode/e/` });
     assert.deepEqual(out.links.map(link => [link.url, link.kind]), [[media, 'hls']], host);
     assert.equal(out.links[0].headers.Referer, `https://${host}/`, host);
