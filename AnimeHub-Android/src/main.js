@@ -1464,9 +1464,29 @@ function playEpisode(a, number) {
         const outcomes = await Promise.all((cached?.items || []).slice(0, 20).map(async item => {
           const target = String(item.resolvedUrl || item.originalUrl || '');
           const label = String(item.label || item.quality || 'Anime4up');
+          const referer = String(item.referer || item.sourceEpisodeUrl || '');
           if (!target) return { links: [], notes: [label + ': رابط فارغ في الكاش.'] };
+          // Keep resolved playback links on-device for 24 hours. D1 caches the
+          // provider's server targets; this second layer avoids re-resolving them
+          // every time the same episode is reopened.
+          const resolvedCacheKey = 'animehub:anime4up:resolved:' + target;
           try {
-            return await anime4upSource.resolveServer(target, { label, referer: String(item.referer || item.sourceEpisodeUrl || '') });
+            const saved = JSON.parse(localStorage.getItem(resolvedCacheKey) || 'null');
+            if (saved && saved.expiresAt > Date.now() && Array.isArray(saved.links) && saved.links.length) {
+              return { links: saved.links, notes: [], resolvedCache: true };
+            }
+          } catch {}
+          try {
+            const result = await anime4upSource.resolveServer(target, { label, referer });
+            if (result.links?.length) {
+              try {
+                localStorage.setItem(resolvedCacheKey, JSON.stringify({
+                  expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+                  links: result.links
+                }));
+              } catch {}
+            }
+            return result;
           } catch (error) {
             return { links: [], notes: [label + ': ' + (error.message || 'تعذر استخراج رابط التشغيل.')] };
           }
