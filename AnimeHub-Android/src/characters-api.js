@@ -1,31 +1,48 @@
 import { fetchJson } from './net.js';
+import { clientId } from './central.js';
 
-export const JIKAN_BASE_URL = 'https://api.jikan.moe/v4';
+const env = import.meta.env || {};
+export const CHARACTER_API_BASE = String(
+  env.VITE_CACHE_WORKER_URL || 'https://animehub-cache.amineopt12.workers.dev'
+).replace(/\\/+$/, '');
 export const CHARACTERS_PER_PAGE = 24;
 
-export function buildCharacterSearchUrl(query = '', page = 1) {
-  const url = new URL(JIKAN_BASE_URL + '/characters');
-  url.searchParams.set('order_by', 'favorites');
-  url.searchParams.set('sort', 'desc');
-  url.searchParams.set('limit', String(CHARACTERS_PER_PAGE));
+export function buildCharactersUrl(query = '', page = 1, installId = '00000000000000000000000000000000') {
+  const url = new URL(CHARACTER_API_BASE + '/v1/characters');
   url.searchParams.set('page', String(Math.max(1, Number(page) || 1)));
+  url.searchParams.set('installId', String(installId));
   if (String(query).trim()) url.searchParams.set('q', String(query).trim());
   return url.href;
 }
 
-export function sortCharactersByFavorites(characters) {
+export function sortCharactersByHearts(characters) {
   return [...(Array.isArray(characters) ? characters : [])]
-    .sort((a, b) => (Number(b?.favorites) || 0) - (Number(a?.favorites) || 0));
+    .sort((a, b) => (Number(b?.appHearts) || 0) - (Number(a?.appHearts) || 0));
 }
 
 export async function fetchCharacters(query = '', { page = 1, signal } = {}) {
-  const result = await fetchJson(buildCharacterSearchUrl(query, page), {
+  const result = await fetchJson(buildCharactersUrl(query, page, clientId()), {
     signal,
-    timeoutMs: 15000,
+    timeoutMs: 20000,
     headers: { Accept: 'application/json' }
   });
   return {
-    items: sortCharactersByFavorites(result?.data),
+    items: sortCharactersByHearts(result?.data).map(item => ({
+      ...item,
+      appHearts: Math.max(0, Number(item?.appHearts) || 0),
+      hearted: Boolean(item?.hearted)
+    })),
     pagination: result?.pagination || {}
   };
+}
+
+export async function setCharacterHeart(characterId, liked) {
+  const id = Number(characterId);
+  if (!Number.isInteger(id) || id <= 0) throw new Error('معرّف الشخصية غير صالح');
+  return fetchJson(CHARACTER_API_BASE + '/v1/characters/' + id + '/heart', {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ installId: clientId(), liked: Boolean(liked) }),
+    timeoutMs: 12000
+  });
 }
