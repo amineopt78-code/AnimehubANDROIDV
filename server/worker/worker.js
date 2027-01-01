@@ -924,36 +924,61 @@ export default {
       let storage = null;
       const getStorage = () => storage || (storage = createStorage(env));
       if (newsRoute) {
-        const cache = await caches.default.match('https://animehub-cache.internal/v1/news');
-        if (cache) return cache;
-        const source = await fetch('https://www.crunchyroll.com/news/', {
-          headers: { Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9,ar;q=0.8', 'User-Agent': 'Mozilla/5.0 (compatible; AnimeZenKoraNews/1.0)' },
+        const cacheKey = 'https://animehub-cache.internal/v1/news';
+        const cached = await caches.default.match(cacheKey);
+        if (cached) return cached;
+
+        // Crunchyroll's own RSS feed is more stable than scraping its HTML page.
+        const feedResponse = await fetch('https://cr-news-api-service.prd.crunchyrollsvc.com/v1/en-US/rss', {
+          headers: { Accept: 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8' },
           signal: AbortSignal.timeout(15000)
         });
-        if (!source.ok) throw fail(502, 'تعذر جلب أخبار Crunchyroll (HTTP ' + source.status + ')');
-        const html = await source.text();
-        const decode = value => String(value || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)));
-        const strip = value => decode(String(value || '').replace(/<script\b[\s\S]*?<\/script>/gi, ' ').replace(/<style\b[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
-        const found = new Map();
-        for (const match of html.matchAll(/<a\b([^>]*href=["']([^"']*\/news\/[^"']+)["'][^>]*)>([\s\S]*?)<\/a>/gi)) {
-          const href = match[2].startsWith('http') ? match[2] : 'https://www.crunchyroll.com' + (match[2].startsWith('/') ? '' : '/') + match[2];
-          let parsed;
-          try { parsed = new URL(href); } catch { continue; }
-          if (parsed.hostname !== 'www.crunchyroll.com' || !/^\/news\//.test(parsed.pathname) || parsed.pathname === '/news/' || parsed.pathname === '/news/latest/') continue;
-          const title = strip(match[3]);
-          if (!title || title.length < 12 || /^(latest news|read more|more)$/i.test(title)) continue;
-          const pos = match.index || 0, context = html.slice(Math.max(0, pos - 1800), Math.min(html.length, pos + 2200));
-          const date = context.match(/<time[^>]*datetime=["']([^"']+)["']/i)?.[1] || context.match(/(?:datePublished|publishedTime)["']?\s*[:=]\s*["']([^"']+)["']/i)?.[1] || '';
-          const imageRaw = context.match(/<img[^>]+(?:src|data-src)=["']([^"']+)["']/i)?.[1] || '';
-          const image = imageRaw.startsWith('//') ? 'https:' + imageRaw : imageRaw.startsWith('/') ? 'https://www.crunchyroll.com' + imageRaw : imageRaw;
-          const key = parsed.href.split('?')[0];
-          if (!found.has(key)) found.set(key, { title, url: parsed.href, image, publishedAt: date });
+        if (!feedResponse.ok) throw fail(502, 'تعذر جلب موجز أخبار Crunchyroll (HTTP ' + feedResponse.status + ')');
+        const xml = await feedResponse.text();
+
+        const decodeXml = value => String(value || '')
+          .replace(/<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>/g, '$1')
+          .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+          .replace(/&#(\\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+          .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&apos;|&#39;/g, "'")
+          .replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+        const tagValue = (block, names) => {
+          for (const name of names) {
+            const match = block.match(new RegExp('<(?:[\\w.-]+:)?' + name + '\\b[^>]*>([\\s\\S]*?)<\\/(?:[\\w.-]+:)?' + name + '\\s*>', 'i'));
+            if (match) return decodeXml(match[1]).trim();
+          }
+          return '';
+        };
+        const cleanText = value => decodeXml(String(value || '').replace(/<script\\b[\\s\\S]*?<\\/script>/gi, ' ').replace(/<style\\b[\\s\\S]*?<\\/style>/gi, ' ').replace(/<[^>]+>/g, ' ')).replace(/\\s+/g, ' ').trim();
+        const items = [];
+        for (const match of xml.matchAll(/<item\\b[^>]*>([\\s\\S]*?)<\\/item>/gi)) {
+          const block = match[1];
+          const title = cleanText(tagValue(block, ['title']));
+          const link = tagValue(block, ['link']);
+          const publishedAt = tagValue(block, ['pubDate', 'published', 'updated', 'date']);
+          const description = tagValue(block, ['description', 'encoded', 'content']);
+          const imageMatch = block.match(/<(?:media:)?(?:content|thumbnail|enclosure)\\b[^>]*(?:url|href)=["']([^"']+)["']/i)
+            || description.match(/<img\\b[^>]*src=["']([^"']+)["']/i);
+          const image = imageMatch ? decodeXml(imageMatch[1]) : '';
+          let url = '';
+          try {
+            const parsed = new URL(link);
+            if (parsed.hostname === 'www.crunchyroll.com' && parsed.pathname.startsWith('/news/')) url = parsed.href;
+          } catch {}
+          if (!title || !url) continue;
+          items.push({ title, url, image, publishedAt });
         }
-        const items = [...found.values()].sort((a,b) => (Date.parse(b.publishedAt)||0) - (Date.parse(a.publishedAt)||0)).slice(0,40);
-        if (!items.length) throw fail(502, 'لم نتمكن من قراءة قائمة أخبار Crunchyroll');
-        const response = json({ source: 'Crunchyroll News', items, fetchedAt: new Date().toISOString() });
+        const unique = [...new Map(items.map(item => [item.url.split('?')[0], item])).values()]
+          .sort((a, b) => (Date.parse(b.publishedAt) || 0) - (Date.parse(a.publishedAt) || 0))
+          .slice(0, 40);
+        if (!unique.length) {
+          console.error(JSON.stringify({ tag: 'characters-news', step: 'rss_parse_empty', contentType: feedResponse.headers.get('content-type') || '', bytes: xml.length }));
+          throw fail(502, 'لم نتمكن من قراءة موجز أخبار Crunchyroll');
+        }
+        const response = json({ source: 'Crunchyroll News', items: unique, fetchedAt: new Date().toISOString() });
         response.headers.set('Cache-Control', 'public, max-age=300');
-        await caches.default.put('https://animehub-cache.internal/v1/news', response.clone());
+        await caches.default.put(cacheKey, response.clone());
+        console.log(JSON.stringify({ tag: 'crunchyroll-news', step: 'ok', count: unique.length }));
         return response;
       }
       if (characterListRoute) {
