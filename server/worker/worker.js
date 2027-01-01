@@ -128,6 +128,128 @@ async function authorized(request, env) {
 }
 
 
+
+// ---------- Anime4up episode discovery + D1 cache (24h) ----------
+const A4_BASE = 'https://animee4up.com';
+const A4_UA = 'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
+const a4Decode = s => String(s || '').replace(/&amp;/gi,'&').replace(/&quot;/gi,'"').replace(/&#39;|&apos;/gi,"'").replace(/&#x([0-9a-f]+);/gi,(_,n)=>String.fromCodePoint(parseInt(n,16))).replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Number(n)));
+const a4Text = s => a4Decode(String(s||'').replace(/<script\b[\s\S]*?<\/script>/gi,' ').replace(/<style\b[\s\S]*?<\/style>/gi,' ').replace(/<[^>]+>/g,' ')).replace(/\s+/g,' ').trim();
+const a4Attrs = s => { const o={}; for(const m of String(s||'').matchAll(/([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)) o[m[1].toLowerCase()]=a4Decode(m[2]??m[3]??m[4]??''); return o; };
+const a4Safe = (v,base) => { try { const u=new URL(a4Decode(v).replace(/\\\//g,'/'),base); return u.protocol==='https:'&&!u.username&&!u.password?u.href:''; } catch { return ''; } };
+const a4Norm = s => a4Text(s).normalize('NFKC').toLowerCase().replace(/[\u064B-\u065F\u0670]/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+function a4EpisodeNumber(title,href) {
+ const t=a4Text(title), slug=(()=>{try{return decodeURIComponent(new URL(href).pathname.split('/').filter(Boolean).pop()||'')}catch{return ''}})();
+ const re=/(?:الحلقة|حلقة|episode|ep)[\s#:_-]*(\d{1,4})/iu;
+ const m=t.match(re)||slug.match(re)||slug.match(/(?:^|-)(\d{1,4})$/);
+ if(m)return Number(m[1]);
+ const nums=t.match(/\d{1,4}/g); return nums?.length?Number(nums[nums.length-1]):null;
+}
+async function a4Fetch(url,init={}) {
+ const response=await fetch(url,{...init,headers:{'User-Agent':A4_UA,'Accept-Language':'ar,en-US;q=0.9,en;q=0.8',...(init.headers||{})},redirect:'follow',signal:AbortSignal.timeout(18000)});
+ if(response.status===403||response.status===503) {
+  const body=(await response.clone().text().catch(()=>'')).slice(0,4000);
+  if(/challenge|just a moment|cf-chl|cloudflare/i.test(body)||response.headers.get('cf-mitigated')) throw fail(502,'Anime4up يعرض تحدّي حماية؛ لم يتم تجاوز الحماية.');
+ }
+ if(!response.ok) throw fail(502,'Anime4up أعاد HTTP '+response.status);
+ return {url:response.url||url,html:await response.text()};
+}
+function a4Anchors(html,base) {
+ const out=[];
+ for(const m of String(html||'').matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+  const at=m.index||0, attrs=a4Attrs(m[1]), href=a4Safe(attrs.href,base);
+  if(!href)continue;
+  const before=String(html).slice(Math.max(0,at-260),at);
+  if(/\/(?:episode|watch|tag|category|genre|page|author)\//i.test(new URL(href).pathname)) {
+   out.push({href,title:a4Text(m[2])||attrs.title||'',episode:true}); continue;
+  }
+  if(/anime-card-title/i.test(before)||/anime-card-themex/i.test(before)) out.push({href,title:a4Text(m[2])||attrs.title||''});
+ }
+ return out;
+}
+async function fetchAnime4upEpisode(titles,episode) {
+ const names=[...new Set((Array.isArray(titles)?titles:[]).map(x=>String(x||'').trim()).filter(Boolean))].slice(0,8);
+ if(!names.length) throw fail(400,'أرسل اسم الأنمي للبحث في Anime4up');
+ const ranked=new Map(); let host=A4_BASE;
+ for(const name of names) {
+  const search=new URL('/',host); search.searchParams.set('s',name);
+  const page=await a4Fetch(search.href); host=new URL(page.url).origin;
+  for(const item of a4Anchors(page.html,page.url)) {
+   const path=new URL(item.href).pathname;
+   if(path==='/'||/\.(?:jpg|jpeg|png|webp|svg|gif)$/i.test(path)||/\/(?:episode|watch|tag|category|genre|page)\//i.test(path))continue;
+   const title=a4Norm(item.title), wanted=a4Norm(name), slug=a4Norm(path.split('/').filter(Boolean).pop().replace(/[-_]/g,' '));
+   const score=title===wanted||slug===wanted?100:(title.includes(wanted)||wanted.includes(title)?85:(slug.includes(wanted)||wanted.includes(slug)?72:0));
+   if(score>=65&&(!ranked.has(item.href)||ranked.get(item.href).score<score))ranked.set(item.href,{href:item.href,score});
+  }
+  if([...ranked.values()].some(x=>x.score===100))break;
+ }
+ const candidates=[...ranked.values()].sort((a,b)=>b.score-a.score).slice(0,4);
+ if(!candidates.length) throw fail(404,'لم نعثر على الأنمي في Anime4up');
+ let episodeUrl='';
+ for(const candidate of candidates) {
+  const anime=await a4Fetch(candidate.href);
+  const episodeAnchors=a4Anchors(anime.html,anime.url).filter(x=>/\/episode\//i.test(new URL(x.href).pathname));
+  let found=episodeAnchors.find(x=>a4EpisodeNumber(x.title,x.href)===Number(episode));
+  if(!found) {
+   const first=anime.html.match(/class=["'][^"']*anime-first-ep[^"']*["'][^>]*href=["']([^"']+)["']/i)?.[1]
+    ||anime.html.match(/<a\b[^>]*href=["']([^"']+)["'][^>]*class=["'][^"']*anime-first-ep/i)?.[1]
+    ||episodeAnchors[0]?.href;
+   const firstUrl=first&&a4Safe(first,anime.url);
+   if(firstUrl) {
+    const epPage=await a4Fetch(firstUrl);
+    const sidebarStart=epPage.html.search(/class=["'][^"']*all-episodes-list/i);
+    const region=sidebarStart>=0?epPage.html.slice(sidebarStart,sidebarStart+60000):epPage.html;
+    found=a4Anchors(region,epPage.url).filter(x=>/\/episode\//i.test(new URL(x.href).pathname)).find(x=>a4EpisodeNumber(x.title,x.href)===Number(episode));
+    if(!found)found=a4Anchors(epPage.html,epPage.url).filter(x=>/\/episode\//i.test(new URL(x.href).pathname)).find(x=>a4EpisodeNumber(x.title,x.href)===Number(episode));
+   }
+  }
+  if(found){episodeUrl=found.href;break;}
+ }
+ if(!episodeUrl)throw fail(404,'لم نعثر على الحلقة المطابقة في Anime4up');
+ const episodePage=await a4Fetch(episodeUrl);
+ const finalUrl=episodePage.url, origin=new URL(finalUrl).origin, html=episodePage.html;
+ const episodeId=html.match(/id=["']ep-comments["'][^>]*data-ep=["'](\d+)["']/i)?.[1]
+  ||html.match(/data-ep=["'](\d+)["'][^>]*id=["']ep-comments["']/i)?.[1]
+  ||html.match(/\bepisodeId\s*=\s*["']?(\d+)/i)?.[1];
+ const servers=[...html.matchAll(/<li\b([^>]*\bdata-watch[^>]*)>([\s\S]*?)<\/li>/gi)].slice(0,20);
+ if(!servers.length)throw fail(404,'لم تظهر قائمة سيرفرات المشاهدة في صفحة الحلقة');
+ const endpoint=finalUrl.includes('?')?finalUrl.split('?')[0]+'?a4sl_media=1':finalUrl.replace(/\/+$/,'')+'/?a4sl_media=1';
+ const items=await Promise.all(servers.map(async match=>{
+  const attrs=a4Attrs(match[1]), raw=String(attrs['data-watch']||'').trim();
+  const label=a4Text(match[2].match(/class=["'][^"']*watch-server-name[^"']*["'][^>]*>([\s\S]*?)<\//i)?.[1])||'Anime4up';
+  if(!raw)return null;
+  let target=a4Safe(raw,finalUrl);
+  if(!target) {
+   if(!episodeId)return null;
+   const body=new URLSearchParams({ep:episodeId,kind:'watch',id:raw});
+   const response=await fetch(endpoint,{method:'POST',headers:{'User-Agent':A4_UA,'Accept':'application/json','Content-Type':'application/x-www-form-urlencoded;charset=UTF-8','X-Requested-With':'XMLHttpRequest','Origin':origin,'Referer':finalUrl},body:body.toString(),redirect:'follow',signal:AbortSignal.timeout(15000)});
+   if(!response.ok) return null;
+   const data=await response.json().catch(()=>null);
+   target=data?.play?a4Safe(data.play,finalUrl):'';
+  }
+  return target?{label,url:target,referer:finalUrl,sourceEpisodeUrl:finalUrl}:null;
+ }));
+ const unique=[...new Map(items.filter(Boolean).map(x=>[x.label+'|'+x.url,x])).values()];
+ return {episodeUrl:finalUrl,items:unique};
+}
+async function cacheAnime4upEpisode(env,animeId,episode,found) {
+ const stamp=new Date().toISOString();
+ const statements=[env.DB.prepare('DELETE FROM anime4up_episode_servers WHERE anime_id=? AND episode_number=?').bind(animeId,episode)];
+ for(const item of found.items) statements.push(env.DB.prepare('INSERT INTO anime4up_episode_servers (anime_id,episode_number,quality,original_url,resolved_url,referer,source_episode_url,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)').bind(animeId,episode,item.label,item.url,item.url,item.referer,found.episodeUrl,stamp,stamp));
+ // A marker row records successful lookup even when Anime4up has no usable servers.
+ statements.push(env.DB.prepare('INSERT INTO anime4up_episode_servers (anime_id,episode_number,quality,original_url,resolved_url,referer,source_episode_url,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)').bind(animeId,episode,'__CHECKED__','', '', '',found.episodeUrl,stamp,stamp));
+ await env.DB.batch(statements);
+ return stamp;
+}
+async function readOrFetchAnime4up(env,animeId,episode,titles) {
+ const rows=await env.DB.prepare('SELECT quality,original_url,resolved_url,referer,source_episode_url,updated_at FROM anime4up_episode_servers WHERE anime_id=? AND episode_number=? ORDER BY updated_at DESC').bind(animeId,episode).all();
+ const marker=rows.results.find(x=>x.quality==='__CHECKED__');
+ const age=marker?Date.now()-Date.parse(marker.updated_at):Infinity;
+ if(marker&&age>=0&&age<24*60*60*1000) return {items:rows.results.filter(x=>x.quality!=='__CHECKED__').map(x=>({label:x.quality,originalUrl:x.original_url,resolvedUrl:x.resolved_url,referer:x.referer,sourceEpisodeUrl:x.source_episode_url,updatedAt:x.updated_at})),checkedAt:marker.updated_at,cached:true};
+ const found=await fetchAnime4upEpisode(titles,episode);
+ const checkedAt=await cacheAnime4upEpisode(env,animeId,episode,found);
+ return {items:found.items.map(x=>({label:x.label,originalUrl:x.url,resolvedUrl:x.url,referer:x.referer,sourceEpisodeUrl:x.sourceEpisodeUrl,updatedAt:checkedAt})),checkedAt,cached:false};
+}
+
 const WITCHER_PROJECT = 'animewitcher-1c66d';
 const WITCHER_FIRESTORE = 'https://firestore.googleapis.com/v1/projects/' + WITCHER_PROJECT + '/databases/(default)/documents/';
 const witcherText = (f, k) => f?.[k]?.stringValue ?? '';
@@ -778,13 +900,10 @@ export default {
         const animeId = Number(parts[2]), episode = Number(parts[3]);
         if (!Number.isInteger(animeId) || animeId <= 0 || animeId > 100000000 ||
             !Number.isFinite(episode) || episode < 0 || episode > 5000) throw fail(400, 'مفتاح حلقة Anime4up غير صالح');
-        if (request.method === 'GET') {
-          const rows = await env.DB.prepare('SELECT quality,original_url,resolved_url,referer,source_episode_url,updated_at FROM anime4up_episode_servers WHERE anime_id = ? AND episode_number = ? ORDER BY quality DESC, updated_at DESC').bind(animeId, episode).all();
-          const items = rows.results.map(row => ({ quality: row.quality, originalUrl: row.original_url, resolvedUrl: row.resolved_url, referer: row.referer, sourceEpisodeUrl: row.source_episode_url, updatedAt: row.updated_at }));
-          return json({ items, checkedAt: items[0]?.updatedAt || '' });
-        }
-        if (request.method !== 'GET') throw fail(403, 'الكتابة إلى كاش MegaMax معطلة');
-        throw fail(405, 'طريقة غير مدعومة');
+        if (request.method !== 'GET') throw fail(403, 'هذا المسار مخصص للقراءة فقط');
+        const titles = (url.searchParams.get('titles') || '').split('|').map(value => value.trim()).filter(Boolean).slice(0, 8);
+        const result = await readOrFetchAnime4up(env, animeId, episode, titles);
+        return json(result);
       }
       if (publicEpisodeStream) return await streamEpisodeServer(request, env, url);
       if (version === 'v1' && resource === 'stats' && request.method === 'GET') return json(await stats(env, getStorage()));
