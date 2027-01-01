@@ -38,7 +38,9 @@ function looksLikeChallenge(reply) {
   return /Just a moment/i.test(body) || body.includes('challenge-platform') || body.includes('cf-chl');
 }
 
-export function createHttp(request, { userAgent }) {
+// `finalUrlFromTransport`: the injected `request` follows redirects itself and reports the final URL
+// (Anime4up). Off by default, so every other source keeps its exact previous behaviour.
+export function createHttp(request, { userAgent, finalUrlFromTransport = false }) {
   const jars = new Map();
   const cookieFor = host => [...(jars.get(host)?.entries() || [])].map(([k, v]) => `${k}=${v}`).join('; ');
   const remember = (host, setCookie) => {
@@ -70,7 +72,7 @@ export function createHttp(request, { userAgent }) {
         if (reply.status !== 307 && reply.status !== 308) { verb = 'GET'; payload = undefined; }
         continue;
       }
-      reply.url = current;
+      reply.url = finalUrlFromTransport && raw.url ? raw.url : current;
       return reply;
     }
     throw new SourceError(`عدد التحويلات أكبر من الحد المسموح (${MAX_REDIRECTS}).`);

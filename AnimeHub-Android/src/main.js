@@ -1454,10 +1454,11 @@ function playEpisode(a, number) {
             added += 1;
           }
           renderSourceOptions();
-          const notes = (result.notes || []).slice(0, 5);
-          if (notes.length) reportAnime4upStatus(notes.join(' '));
+          const notes = (result.notes || []).slice(0, 8);
+          const summary = added ? 'تم العثور على ' + added + ' رابط تشغيل. اختر السيرفر من القائمة.' : '';
+          if (notes.length) reportAnime4upStatus([summary, ...notes].filter(Boolean).join(' ').slice(0, 2500));
           else if (!added) reportAnime4upStatus('وجدنا صفحة الحلقة لكن لم نستخرج رابط فيديو مباشرًا متوافقًا بعد.');
-          else reportAnime4upStatus('تم العثور على ' + added + ' رابط تشغيل. اختر السيرفر من القائمة.');
+          else reportAnime4upStatus(summary);
         })
         .catch(error => {
           if (!alive() || controller.signal.aborted) return;
