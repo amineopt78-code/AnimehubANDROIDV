@@ -18,7 +18,7 @@ function anchors(html) {
   const out = [];
   for (const m of String(html || '').matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
     const a = attrs(m[1]);
-    if (a.href) out.push({ href: a.href, title: text(m[2]) || a.title || a.alt || '', className: a.class || '' });
+    if (a.href) out.push({ href: a.href, title: text(m[2]) || a.title || a.alt || '', className: a.class || '', index: m.index });
   }
   return out;
 }
@@ -59,11 +59,11 @@ export function createAnime4up({ request, baseUrl = BASE }) {
     if (!original) return [];
     const variants = [original];
     // AniList titles often include a subtitle or season suffix that Anime4up omits.
-    const withoutSubtitle = original.split(/\\s*[:：|]\\s*/)[0].trim();
+    const withoutSubtitle = original.split(/\s*[:：|]\s*/)[0].trim();
     if (withoutSubtitle.length >= 4 && withoutSubtitle !== original) variants.push(withoutSubtitle);
     const withoutSeason = original
-      .replace(/\\s*[-:：]?\\s*(?:season|saison|الموسم)\\s*(?:[0-9一二三四五六七八九]+|ii|iii|iv|v)?\\s*$/i, '')
-      .replace(/\\s+(?:2nd|3rd|4th|5th)\\s+season\\s*$/i, '').trim();
+      .replace(/\s*[-:：]?\s*(?:season|saison|الموسم)\s*(?:[0-9一二三四五六七八九]+|ii|iii|iv|v)?\s*$/i, '')
+      .replace(/\s+(?:2nd|3rd|4th|5th)\s+season\s*$/i, '').trim();
     if (withoutSeason.length >= 4 && withoutSeason !== original) variants.push(withoutSeason);
     return [...new Set(variants)];
   }
@@ -98,12 +98,10 @@ export function createAnime4up({ request, baseUrl = BASE }) {
         if (!href) continue;
         const parsed = new URL(href);
         const path = parsed.pathname.toLowerCase();
-        if (/\\/(?:episode|watch)\\//.test(path) || path === '/' || /\\.(?:jpg|jpeg|png|webp|svg)$/i.test(path)) continue;
+        if (/\/(?:episode|watch)\//.test(path) || path === '/' || /\.(?:jpg|jpeg|png|webp|svg)$/i.test(path)) continue;
         // Match the original provider's anime-card-themex / anime-card-title result cards.
-        const at = html.indexOf('<a', Math.max(0, html.indexOf(a.href) - 80));
-        const context = html.slice(Math.max(0, at - 1800), Math.min(html.length, at + 700));
-        const isAnimeCard = /anime-card-themex|anime-card-title/i.test(context);
-        if (!isAnimeCard) continue;
+        const context = html.slice(Math.max(0, a.index - 1800), Math.min(html.length, a.index + 700));
+        if (!/anime-card-themex|anime-card-title/i.test(context)) continue;
         const candidateTitle = a.title || parsed.pathname.split('/').filter(Boolean).pop().replace(/[-_]+/g, ' ');
         const score = titleScore(query, candidateTitle, parsed.pathname);
         if (score < 43) continue;
