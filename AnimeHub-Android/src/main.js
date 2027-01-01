@@ -1456,50 +1456,34 @@ function playEpisode(a, number) {
         renderSourceOptions();
       };
       (async () => {
-        // روابط MegaMax المباشرة قصيرة العمر؛ نستخدم نسخة D1 الحديثة فقط.
-        if (anime4upCacheUrl) {
-          const cached = await fetchJson(anime4upCacheUrl, { signal: controller.signal, timeoutMs: 5000 }).catch(() => null);
-          const age = cached?.checkedAt ? Date.now() - Date.parse(cached.checkedAt) : Infinity;
-          if (cached?.items?.length && age >= 0 && age < 10 * 60 * 1000) {
-            for (const item of cached.items) {
-              const referer = String(item.referer || '');
-              let headers = {};
-              try { if (referer) headers = { Referer: referer, Origin: new URL(referer).origin }; } catch {}
-              addAnime4upLink({
-                url: item.resolvedUrl || item.originalUrl,
-                label: 'MegaMax' + (item.quality ? ' (' + item.quality + ')' : ''),
-                quality: Number(String(item.quality || '').match(/\\d{3,4}/)?.[0]) || null,
-                headers
-              }, true);
-            }
-            reportAnime4upStatus('تم تحميل روابط MegaMax المحفوظة في D1.');
-            return;
+        if (!anime4upCacheUrl) throw new Error('رابط Worker غير مضبوط؛ تعذر استخدام كاش Anime4up المركزي.');
+        const requestUrl = anime4upCacheUrl + '?titles=' + encodeURIComponent(anime4upTitles.join('|'));
+        const cached = await fetchJson(requestUrl, { signal: controller.signal, timeoutMs: 25000 });
+        if (!alive() || controller.signal.aborted) return;
+        const notes = [];
+        const outcomes = await Promise.all((cached?.items || []).slice(0, 20).map(async item => {
+          const target = String(item.resolvedUrl || item.originalUrl || '');
+          const label = String(item.label || item.quality || 'Anime4up');
+          if (!target) return { links: [], notes: [label + ': رابط فارغ في الكاش.'] };
+          try {
+            return await anime4upSource.resolveServer(target, { label, referer: String(item.referer || item.sourceEpisodeUrl || '') });
+          } catch (error) {
+            return { links: [], notes: [label + ': ' + (error.message || 'تعذر استخراج رابط التشغيل.')] };
           }
+        }));
+        for (const result of outcomes) {
+          for (const link of result.links || []) addAnime4upLink(link, Boolean(cached.cached));
+          notes.push(...(result.notes || []));
         }
-        const episodeUrl = await anime4upSource.findEpisodeUrl(anime4upTitles, number);
-        if (!alive() || controller.signal.aborted) return;
-        if (!episodeUrl) {
-          reportAnime4upStatus('لم نعثر على الحلقة المطابقة لهذا الأنمي.');
-          return;
-        }
-        const addResolved = link => {
-          // كاش MegaMax للقراءة فقط؛ الروابط الجديدة تعمل مباشرة ولا تُرفع إلى D1.
-          addAnime4upLink(link);
-        };
-        const result = await anime4upSource.links(episodeUrl, { onLink: addResolved });
-        if (!alive() || controller.signal.aborted) return;
-        // Fallback for adapters that do not invoke the progressive callback.
-        for (const link of result.links || []) addResolved(link);
         renderSourceOptions();
-        const added = result.links?.filter(link => link.kind !== 'embed').length || 0;
-        const notes = (result.notes || []).slice(0, 8);
-        const summary = added ? 'تم العثور على ' + added + ' رابط تشغيل. اختر السيرفر من القائمة.' : '';
+        const added = outcomes.reduce((sum, result) => sum + (result.links || []).filter(link => link.kind !== 'embed').length, 0);
+        const summary = added ? 'تم العثور على ' + added + ' رابط تشغيل من ' + (cached.cached ? 'كاش D1' : 'Anime4up وحُفظت النتائج في D1') + '.' : '';
         if (notes.length) reportAnime4upStatus([summary, ...notes].filter(Boolean).join(' ').slice(0, 2500));
-        else if (!added) reportAnime4upStatus('وجدنا صفحة الحلقة لكن لم نستخرج رابط فيديو مباشرًا متوافقًا بعد.');
+        else if (!added) reportAnime4upStatus(cached?.items?.length ? 'وجدنا السيرفرات لكن لم نستطع استخراج روابط تشغيل مباشرة.' : 'لا توجد سيرفرات متاحة لهذه الحلقة في Anime4up.');
         else reportAnime4upStatus(summary);
       })().catch(error => {
         if (!alive() || controller.signal.aborted) return;
-        reportAnime4upStatus(error.message || 'تعذر جلب سيرفرات Anime4up.');
+        reportAnime4upStatus(error.message || 'تعذر جلب سيرفرات Anime4up من Worker.');
       });
 
       // الكاش ثم المكتبة المركزية. أي فشل هنا لا يمنع المزودات ثم SubDL ثم Gemini.
