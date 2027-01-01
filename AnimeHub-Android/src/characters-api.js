@@ -4,7 +4,7 @@ import { clientId } from './central.js';
 const env = import.meta.env || {};
 export const CHARACTER_API_BASE = String(
   env.VITE_CACHE_WORKER_URL || 'https://animehub-cache.amineopt12.workers.dev'
-).replace(/\\/+$/, '');
+).replace(/\/+$/, '');
 export const CHARACTERS_PER_PAGE = 24;
 
 export function buildCharactersUrl(query = '', page = 1, installId = '00000000000000000000000000000000') {
