@@ -105,8 +105,7 @@ export function createAnime4up({ request, baseUrl = BASE }) {
         const score = titleScore(query, candidateTitle, parsed.pathname);
         if (score < 35) continue;
         const previous = ranked.get(href);
-        const adjusted = score;
-        const adjusted = score + (/anime-card-themex|anime-card-title/i.test(context) ? 8 : 0);
+        if (!previous || score > previous.score) ranked.set(href, { href, score });
       }
     }
     return [...ranked.values()].sort((a, b) => b.score - a.score)[0]?.href || '';
@@ -141,9 +140,9 @@ export function createAnime4up({ request, baseUrl = BASE }) {
         const pageHtml = String(page.data || '');
         const sidebarStart = pageHtml.search(/class=["'][^"']*all-episodes-list/i);
         const sidebarRegion = sidebarStart >= 0 ? pageHtml.slice(sidebarStart, sidebarStart + 50000) : pageHtml;
-        const listed = anchors(sidebarRegion).filter(a => /\\/episode\\//i.test(a.href));
+        const listed = anchors(sidebarRegion).filter(a => /\/episode\//i.test(a.href));
         match = pickEpisode(listed);
-        if (!match) match = pickEpisode(anchors(pageHtml).filter(a => /\\/episode\\//i.test(a.href)));
+        if (!match) match = pickEpisode(anchors(pageHtml).filter(a => /\/episode\//i.test(a.href)));
       }
     }
     const result = match?.url || '';
