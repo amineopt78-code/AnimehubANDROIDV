@@ -203,3 +203,27 @@ test('refresh=1 bypasses a fresh D1 snapshot and stores newly added providers', 
   assert.ok(state.calls > before);
   assert.equal((await get(env)).cached, true);
 }));
+
+test('Anime4up MegaMax links are persisted independently in D1 with their playback Referer', async () => {
+  const env = d1();
+  env.CACHE_API_KEY = 'test-cache-key';
+  const endpoint = 'https://w/v1/anime4up-servers/5/1';
+  const items = [
+    { quality: '1080p', originalUrl: 'https://cdn.megamax.example/video/master.m3u8', resolvedUrl: 'https://cdn.megamax.example/video/master.m3u8', referer: 'https://megamax.example/e/abc' },
+    { quality: '720p', originalUrl: 'https://cdn.megamax.example/video/720.m3u8', resolvedUrl: 'https://cdn.megamax.example/video/720.m3u8', referer: 'https://megamax.example/e/abc' }
+  ];
+  const saved = await worker.fetch(new Request(endpoint, {
+    method: 'POST', headers: { Authorization: 'Bearer test-cache-key', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sourceEpisodeUrl: 'https://animee4up.com/episode/sample/', items })
+  }), env);
+  assert.equal(saved.status, 200);
+  assert.equal((await saved.json()).stored, 2);
+  const read = await worker.fetch(new Request(endpoint, { headers: { Authorization: 'Bearer test-cache-key' } }), env);
+  const data = await read.json();
+  assert.equal(read.status, 200);
+  assert.equal(data.items.length, 2);
+  assert.equal(data.items[0].referer, 'https://megamax.example/e/abc');
+  assert.equal(data.items[0].resolvedUrl, data.items[0].originalUrl);
+  const denied = await worker.fetch(new Request(endpoint), env);
+  assert.equal(denied.status, 401);
+});
