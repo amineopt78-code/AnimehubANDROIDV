@@ -912,14 +912,88 @@ export default {
       const publicEpisodeRead = request.method === 'GET' && version === 'v1' && resource === 'episode-servers' && /^\d+$/.test(raw || '') && /^\d+(?:\.\d+)?$/.test(url.pathname.split('/').filter(Boolean)[3] || '');
       const publicEpisodeResolve = request.method === 'POST' && version === 'v1' && resource === 'episode-servers' && raw === 'resolve';
       const publicEpisodeStream = version === 'v1' && resource === 'episode-servers' && raw === 'stream' && ['GET','HEAD'].includes(request.method);
-      const anime4upRoute = /^\/v1\/anime4up-servers\/\d+\/\d+(?:\.\d+)?$/.test(url.pathname);
+      const characterListRoute = version === 'v1' && resource === 'characters' && !raw && request.method === 'GET';
+      const characterHeartRoute = version === 'v1' && resource === 'characters' && /^\\d+$/.test(raw || '') && url.pathname.split('/').filter(Boolean)[3] === 'heart' && ['GET','POST'].includes(request.method);
+      const anime4upRoute = /^\\/v1\\/anime4up-servers\\/\\d+\\/\\d+(?:\\.\\d+)?$/.test(url.pathname);
       const publicAnime4upRead = request.method === 'GET' && anime4upRoute;
       if (anime4upRoute && request.method !== 'GET') throw fail(403, 'الكتابة إلى كاش MegaMax معطلة');
-      if (!publicEpisodeRead && !publicEpisodeResolve && !publicEpisodeStream && !publicAnime4upRead && !await authorized(request, env)) throw fail(401, 'غير مصرح');
+      if (!publicEpisodeRead && !publicEpisodeResolve && !publicEpisodeStream && !publicAnime4upRead && !characterListRoute && !characterHeartRoute && !await authorized(request, env)) throw fail(401, 'غير مصرح');
       // لا تهيّئ مخزن الترجمات في طلبات السيرفرات؛ GoFile وحل روابط الحلقات
       // يعتمدان على D1 فقط، وأي فشل في R2/إعداد التخزين يجب ألا يعطّل تشغيلها.
       let storage = null;
       const getStorage = () => storage || (storage = createStorage(env));
+      if (characterListRoute) {
+        const page = Math.min(1000, Math.max(1, Number(url.searchParams.get('page')) || 1));
+        const query = String(url.searchParams.get('q') || '').trim().slice(0, 100);
+        const installId = String(url.searchParams.get('installId') || '');
+        if (!/^[A-Za-z0-9_-]{20,80}$/.test(installId)) throw fail(400, 'معرّف التطبيق غير صالح');
+        const upstream = new URL('https://api.jikan.moe/v4/characters');
+        upstream.searchParams.set('order_by', 'favorites');
+        upstream.searchParams.set('sort', 'desc');
+        upstream.searchParams.set('limit', '24');
+        upstream.searchParams.set('page', String(page));
+        if (query) upstream.searchParams.set('q', query);
+        const response = await fetch(upstream.href, {
+          headers: { Accept: 'application/json', 'User-Agent': 'AnimeZenKora/1.0 (character directory)' },
+          signal: AbortSignal.timeout(12000)
+        });
+        const payload = await response.json().catch(() => null);
+        if (!response.ok || !Array.isArray(payload?.data)) {
+          throw fail(response.status === 429 ? 503 : 502, response.status === 429
+            ? 'مصدر الشخصيات مزدحم مؤقتاً، انتظر قليلاً ثم أعد المحاولة'
+            : 'تعذر جلب الشخصيات من MyAnimeList');
+        }
+        const ids = payload.data.map(item => Number(item?.mal_id)).filter(id => Number.isInteger(id) && id > 0);
+        let counts = new Map();
+        if (ids.length) {
+          const result = await env.DB.prepare(
+            `SELECT j.value AS character_id, COALESCE(c.heart_count, 0) AS heart_count,
+              EXISTS(SELECT 1 FROM character_heart_votes v
+                WHERE v.character_id = CAST(j.value AS INTEGER) AND v.install_id = ?) AS hearted
+             FROM json_each(?) j
+             LEFT JOIN character_heart_counts c ON c.character_id = CAST(j.value AS INTEGER)`
+          ).bind(installId, JSON.stringify(ids)).all();
+          counts = new Map(result.results.map(row => [Number(row.character_id), {
+            appHearts: Number(row.heart_count) || 0, hearted: Boolean(row.hearted)
+          }]));
+        }
+        const data = payload.data.map(item => ({
+          ...item,
+          appHearts: counts.get(Number(item.mal_id))?.appHearts || 0,
+          hearted: counts.get(Number(item.mal_id))?.hearted || false
+        })).sort((a, b) => a.appHearts - b.appHearts);
+        return json({ data, pagination: payload.pagination || {} });
+      }
+      if (characterHeartRoute) {
+        const parts = url.pathname.split('/').filter(Boolean);
+        const characterId = Number(parts[2]);
+        if (!Number.isInteger(characterId) || characterId <= 0 || characterId > 1000000000) throw fail(400, 'معرّف الشخصية غير صالح');
+        let installId = String(url.searchParams.get('installId') || '');
+        let liked = null;
+        if (request.method === 'POST') {
+          const body = await request.json().catch(() => { throw fail(400, 'JSON غير صالح'); });
+          installId = String(body.installId || '');
+          if (typeof body.liked !== 'boolean') throw fail(400, 'حالة القلب غير صالحة');
+          liked = body.liked;
+        }
+        if (!/^[A-Za-z0-9_-]{20,80}$/.test(installId)) throw fail(400, 'معرّف التطبيق غير صالح');
+        const stamp = new Date().toISOString();
+        if (request.method === 'POST') {
+          const statements = [
+            env.DB.prepare('INSERT OR IGNORE INTO character_heart_counts (character_id, heart_count, updated_at) VALUES (?, 0, ?)').bind(characterId, stamp),
+            liked
+              ? env.DB.prepare('INSERT OR IGNORE INTO character_heart_votes (character_id, install_id, created_at) VALUES (?, ?, ?)').bind(characterId, installId, stamp)
+              : env.DB.prepare('DELETE FROM character_heart_votes WHERE character_id = ? AND install_id = ?').bind(characterId, installId)
+          ];
+          await env.DB.batch(statements);
+        }
+        const row = await env.DB.prepare(
+          `SELECT COALESCE(c.heart_count, 0) AS heart_count,
+            EXISTS(SELECT 1 FROM character_heart_votes v WHERE v.character_id = ? AND v.install_id = ?) AS hearted
+           FROM character_heart_counts c WHERE c.character_id = ?`
+        ).bind(characterId, installId, characterId).first();
+        return json({ characterId, heartCount: Number(row?.heart_count) || 0, hearted: Boolean(row?.hearted) });
+      }
       if (version === 'v1' && resource === 'anime4up-servers' && raw) {
         const parts = url.pathname.split('/').filter(Boolean);
         const animeId = Number(parts[2]), episode = Number(parts[3]);
