@@ -439,3 +439,14 @@ main{min-height:calc(100dvh - 68px)}#schedule-panel,#extra-page,#catalog-panel{m
     width:calc(100% + 44px);
   }
 }
+
+
+/* Fix full-width episode and comments headers: negative side margins already
+   extend the header to the modal's screen edges; an extra calculated width
+   made it overflow instead of aligning with the physical edges. */
+.modal-card .episode-page-header,
+.modal-card .comments-page-header{
+  width:auto!important;
+  max-width:none;
+  box-sizing:border-box;
+}
