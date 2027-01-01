@@ -949,11 +949,10 @@ export default {
       const [version, resource, raw] = url.pathname.split('/').filter(Boolean);
 
       const authRoute = version === 'v1' && resource === 'auth' && ['register','login','google','me','profile','watchtime','logout'].includes(raw || '');
-      const publicAuthRoute = authRoute && ['register','login','google'].includes(raw || '') && request.method === 'POST';
       if (authRoute) {
         if (raw === 'register' && request.method === 'POST') {
           const body=await authBody(request), email=authEmail(body.email), username=authUsername(body.username), name=String(body.name||'').trim().slice(0,60), password=String(body.password||'');
-          if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) throw fail(400,'البريد الإلكتروني غير صالح');
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw fail(400,'البريد الإلكتروني غير صالح');
           if (!/^[a-z0-9_]{3,24}$/.test(username)) throw fail(400,'اسم المستخدم يجب أن يكون 3 إلى 24 حرفاً إنجليزياً أو رقماً أو _');
           if (password.length < 8 || password.length > 128) throw fail(400,'كلمة المرور يجب أن تكون 8 أحرف على الأقل');
           if (!name) throw fail(400,'أدخل اسمك');
@@ -1005,7 +1004,7 @@ export default {
         const user=await authUser(request,env);
         if (raw==='me' && request.method==='GET') return json({user:publicUser(user)});
         if (raw==='logout' && request.method==='POST') {
-          const token=String(request.headers.get('Authorization')||'').replace(/^Bearer\\s+/i,'').trim();
+          const token=String(request.headers.get('Authorization')||'').replace(/^Bearer\s+/i,'').trim();
           await env.DB.prepare('DELETE FROM user_sessions WHERE token_hash=?').bind(await sha256(token)).run();
           return json({ok:true});
         }
@@ -1015,7 +1014,7 @@ export default {
           const avatar=body.avatar===undefined?(user.avatar_url||''):String(body.avatar||'').trim();
           if(!/^[a-z0-9_]{3,24}$/.test(username)) throw fail(400,'اسم المستخدم غير صالح');
           if(!name) throw fail(400,'الاسم لا يمكن أن يكون فارغاً');
-          if(avatar && (!/^https:\\/\\//i.test(avatar)||avatar.length>1000)) throw fail(400,'رابط الصورة يجب أن يبدأ بـ https');
+          if(avatar && (!/^https:\/\//i.test(avatar)||avatar.length>1000)) throw fail(400,'رابط الصورة يجب أن يبدأ بـ https');
           try {
             const row=await env.DB.prepare('UPDATE users SET username=?,display_name=?,avatar_url=?,updated_at=? WHERE id=? RETURNING user_id,email,username,display_name,avatar_url,total_watch_seconds')
               .bind(username,name,avatar,new Date().toISOString(),user.id).first();
