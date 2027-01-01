@@ -1481,9 +1481,25 @@ function playEpisode(a, number) {
         if (notes.length) reportAnime4upStatus([summary, ...notes].filter(Boolean).join(' ').slice(0, 2500));
         else if (!added) reportAnime4upStatus(cached?.items?.length ? 'وجدنا السيرفرات لكن لم نستطع استخراج روابط تشغيل مباشرة.' : 'لا توجد سيرفرات متاحة لهذه الحلقة في Anime4up.');
         else reportAnime4upStatus(summary);
-      })().catch(error => {
+      })().catch(async error => {
         if (!alive() || controller.signal.aborted) return;
-        reportAnime4upStatus(error.message || 'تعذر جلب سيرفرات Anime4up من Worker.');
+        // Worker failure (including a stale/missing route returning HTTP 404) must not
+        // disable Anime4up for every anime. Fall back to the provider's proven local flow.
+        try {
+          const episodeUrl = await anime4upSource.findEpisodeUrl(anime4upTitles, Number(number));
+          if (!episodeUrl) throw error;
+          const local = await anime4upSource.links(episodeUrl, { onLink: link => addAnime4upLink(link, false) });
+          if (!alive() || controller.signal.aborted) return;
+          for (const link of local.links || []) addAnime4upLink(link, false);
+          renderSourceOptions();
+          const notes = local.notes || [];
+          if (notes.length) reportAnime4upStatus('تعذر استخدام كاش Worker؛ تم الرجوع إلى البحث المباشر. ' + notes.join(' ').slice(0, 2200));
+          else if (!(local.links || []).some(link => link.kind !== 'embed')) reportAnime4upStatus('تم البحث مباشرة في Anime4up، لكن لم نجد روابط تشغيل مباشرة.');
+          else reportAnime4upStatus('تم جلب سيرفرات Anime4up مباشرة بعد تعذر Worker.');
+        } catch (fallbackError) {
+          if (!alive() || controller.signal.aborted) return;
+          reportAnime4upStatus((fallbackError?.message || error?.message || 'تعذر جلب سيرفرات Anime4up.') + ' (فشل Worker والبحث المباشر.)');
+        }
       });
 
       // الكاش ثم المكتبة المركزية. أي فشل هنا لا يمنع المزودات ثم SubDL ثم Gemini.
