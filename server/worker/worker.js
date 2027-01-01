@@ -997,31 +997,56 @@ export default {
           console.error(JSON.stringify({ tag: 'characters-news', step: 'rss_parse_empty', contentType: feedResponse.headers.get('content-type') || '', bytes: xml.length }));
           throw fail(502, 'لم نتمكن من قراءة موجز أخبار Crunchyroll');
         }
-        // Translate headlines to Arabic while keeping the original article URL unchanged.
+        // Translate headlines to Arabic. Try Google first, then MyMemory;
+        // never cache a failed English result as an Arabic translation.
+        const hasArabic = value => /[\\u0600-\\u06ff]/.test(String(value || ''));
         const translateHeadline = async title => {
-          try {
-            const endpoint = new URL('https://translate.googleapis.com/translate_a/single');
-            endpoint.searchParams.set('client', 'gtx');
-            endpoint.searchParams.set('sl', 'en');
-            endpoint.searchParams.set('tl', 'ar');
-            endpoint.searchParams.set('dt', 't');
-            endpoint.searchParams.set('q', title.slice(0, 500));
-            const translated = await fetch(endpoint.href, {
-              headers: { Accept: 'application/json' },
-              signal: AbortSignal.timeout(8000)
-            });
-            if (!translated.ok) return title;
-            const payload = await translated.json();
-            const result = Array.isArray(payload?.[0])
-              ? payload[0].map(part => Array.isArray(part) ? part[0] || '' : '').join('').trim()
-              : '';
-            return result || title;
-          } catch (error) {
-            console.error(JSON.stringify({ tag: 'crunchyroll-news', step: 'translation_failed', message: String(error?.message || error).slice(0, 120) }));
-            return title;
+          const source = String(title || '').trim();
+          if (!source || hasArabic(source)) return source;
+          const providers = [
+            async () => {
+              const endpoint = new URL('https://translate.googleapis.com/translate_a/single');
+              endpoint.searchParams.set('client', 'gtx');
+              endpoint.searchParams.set('sl', 'auto');
+              endpoint.searchParams.set('tl', 'ar');
+              endpoint.searchParams.set('dt', 't');
+              endpoint.searchParams.set('q', source.slice(0, 500));
+              const response = await fetch(endpoint.href, {
+                headers: { Accept: 'application/json' },
+                signal: AbortSignal.timeout(9000)
+              });
+              if (!response.ok) throw new Error('Google Translate HTTP ' + response.status);
+              const payload = await response.json();
+              return Array.isArray(payload?.[0])
+                ? payload[0].map(part => Array.isArray(part) ? part[0] || '' : '').join('').trim()
+                : '';
+            },
+            async () => {
+              const endpoint = new URL('https://api.mymemory.translated.net/get');
+              endpoint.searchParams.set('q', source.slice(0, 450));
+              endpoint.searchParams.set('langpair', 'en|ar');
+              const response = await fetch(endpoint.href, {
+                headers: { Accept: 'application/json' },
+                signal: AbortSignal.timeout(9000)
+              });
+              if (!response.ok) throw new Error('MyMemory HTTP ' + response.status);
+              const payload = await response.json();
+              const translated = String(payload?.responseData?.translatedText || '').trim();
+              if (/MYMEMORY WARNING|QUERY LENGTH LIMIT/i.test(translated)) return '';
+              return translated;
+            }
+          ];
+          for (const provider of providers) {
+            try {
+              const translated = await provider();
+              if (translated && hasArabic(translated)) return translated;
+            } catch (error) {
+              console.error(JSON.stringify({ tag: 'crunchyroll-news', step: 'translation_provider_failed', message: String(error?.message || error).slice(0, 120) }));
+            }
           }
+          console.error(JSON.stringify({ tag: 'crunchyroll-news', step: 'translation_unavailable' }));
+          return '';
         };
-        // Translate headlines concurrently to avoid serial batches extending the Worker request.
         const translatedHeadlines = await Promise.all(unique.map(item => translateHeadline(item.title)));
         unique.forEach((item, index) => { item.titleAr = translatedHeadlines[index]; });
         const response = json({ source: 'Crunchyroll News', items: unique, fetchedAt: new Date().toISOString() });
