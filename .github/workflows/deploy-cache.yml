@@ -3,7 +3,7 @@ name: Deploy subtitle cache
 on:
   workflow_dispatch:
   push:
-    branches: [fix/subdl-auto-arabic, integrate/pd-mf-mf2-sources]
+    branches: [fix/subdl-auto-arabic, integrate/pd-mf-mf2-sources, feature/google-sign-in]
     paths:
       - "server/worker/**"
       - ".github/workflows/deploy-cache.yml"
@@ -21,6 +21,7 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       CACHE_API_KEY: ${{ secrets.CACHE_API_KEY }}
+      GOOGLE_WEB_CLIENT_ID: ${{ vars.GOOGLE_WEB_CLIENT_ID }}
       STORAGE: ${{ vars.CACHE_STORAGE || 'r2' }}
       WRANGLER: npx --yes wrangler@4
     defaults:
@@ -59,3 +60,8 @@ jobs:
           $WRANGLER d1 execute animehub-cache --remote --yes --file=schema.sql
           $WRANGLER deploy
           printf '%s' "$CACHE_API_KEY" | $WRANGLER secret put CACHE_API_KEY
+          if [ -n "$GOOGLE_WEB_CLIENT_ID" ]; then
+            printf '%s' "$GOOGLE_WEB_CLIENT_ID" | $WRANGLER secret put GOOGLE_WEB_CLIENT_ID
+          else
+            echo "::warning::GOOGLE_WEB_CLIENT_ID repository variable is missing; Google account routes will return 503"
+          fi
