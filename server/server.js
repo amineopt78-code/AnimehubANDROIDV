@@ -98,6 +98,24 @@ export function createApp({ store, queue, adminToken = '', subdlApiKey = '', epi
     const [root, resource, a, b] = path;
     if (root !== 'api') throw fail(404, 'غير موجود');
 
+    if (resource === 'anime4up-servers' && a && b !== undefined) {
+      const animeId = positive(a), episode = episodeNumber(b);
+      if (req.method === 'GET') {
+        const cached = await store.cloud?.getAnime4upEpisodeServers?.(animeId, episode)
+          .catch(error => { monitor.log('cloud', error.message); return null; });
+        return cached || { items: [], checkedAt: '' };
+      }
+      if (req.method === 'POST') {
+        const body = await readBody(req);
+        const sourceEpisodeUrl = String(body.sourceEpisodeUrl || '');
+        const items = Array.isArray(body.items) ? body.items.slice(0, 30) : [];
+        if (!sourceEpisodeUrl) throw fail(400, 'رابط حلقة Anime4up مطلوب');
+        const result = await store.cloud?.putAnime4upEpisodeServers?.(animeId, episode, { sourceEpisodeUrl, items });
+        if (!result) throw fail(503, 'كاش D1 غير متصل');
+        return result;
+      }
+      throw fail(405, 'طريقة غير مدعومة');
+    }
     if (resource === 'episode-servers' && a === 'resolve' && req.method === 'POST') {
       const body = await readBody(req);
       const animeId = positive(body.animeId), episode = episodeNumber(body.episode);
