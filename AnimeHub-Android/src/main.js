@@ -1779,6 +1779,31 @@ function openDrawer() {
 $('#menu-toggle').addEventListener('click', () => $('#side-drawer').classList.contains('open') ? closeDrawer() : openDrawer());
 $('#drawer-backdrop').addEventListener('click', closeDrawer);
 function formatWatchTime(seconds=0) { const total=Math.max(0,Math.floor(Number(seconds)||0)),h=Math.floor(total/3600),m=Math.floor((total%3600)/60);return h?h+' ساعة '+m+' دقيقة':m+' دقيقة'; }
+async function compressAvatarImage(file) {
+ if (!file || !/^image\\/(jpeg|png|webp)$/.test(file.type)) throw new Error('اختر صورة JPG أو PNG أو WebP');
+ if (file.size > 12 * 1024 * 1024) throw new Error('حجم الصورة الأصلية كبير؛ الحد 12MB');
+ if (typeof createImageBitmap !== 'function') throw new Error('هذا الجهاز لا يدعم ضغط الصور؛ حدّث التطبيق');
+ const bitmap = await createImageBitmap(file);
+ try {
+  const scale = Math.min(1, 512 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('تعذر تجهيز الصورة للضغط');
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const toWebp = quality => new Promise((resolve, reject) => canvas.toBlob(blob => {
+   if (!blob || blob.type !== 'image/webp') reject(new Error('تعذر تحويل الصورة إلى WebP'));
+   else resolve(blob);
+  }, 'image/webp', quality));
+  let blob = await toWebp(0.80);
+  if (blob.size > 1_800_000) blob = await toWebp(0.65);
+  if (blob.size > 1_900_000) throw new Error('تعذر ضغط الصورة إلى الحجم المسموح');
+  return new File([blob], 'avatar.webp', { type: 'image/webp', lastModified: Date.now() });
+ } finally {
+  bitmap.close?.();
+ }
+}
 function renderAccountPage() {
  const user=getCurrentUser(),host=$('#extra-content');
  if(!user){
@@ -1789,9 +1814,9 @@ function renderAccountPage() {
   form.addEventListener('submit',async e=>{e.preventDefault();const button=form.querySelector('button[type=submit]');button.disabled=true;status.textContent='جارٍ الاتصال...';try{const d=Object.fromEntries(new FormData(form));if(mode==='register')await registerAccount(d);else await loginAccount(d.email,d.password);await syncAccountSocial();toast('تم تسجيل الدخول بنجاح');renderAccountPage();}catch(error){status.textContent=error.message||'تعذر تسجيل الدخول';}finally{button.disabled=false;}});return;
  }
  const avatar=user.avatar?'<img src="'+escapeHtml(user.avatar)+'" alt="">':'<span>'+escapeHtml((user.name||user.username||'A').slice(0,1).toUpperCase())+'</span>';
- host.innerHTML='<section class="account-panel" dir="rtl"><div class="profile-hero"><div class="profile-avatar">'+avatar+'</div><div><h3>'+escapeHtml(user.name)+'</h3><p>@'+escapeHtml(user.username)+'</p><small>'+escapeHtml(user.id)+'</small></div></div><div class="profile-stat-grid"><div class="watchtime-card"><span>مدة المشاهدة</span><strong>'+escapeHtml(formatWatchTime(user.watchSeconds))+'</strong></div><div class="watchtime-card"><span>حلقات مكتملة</span><strong id="completed-count">—</strong></div></div><form id="profile-form" class="account-form"><label>الاسم<input name="name" maxlength="60" required value="'+escapeHtml(user.name)+'"></label><label>Username<input name="username" maxlength="24" required dir="ltr" value="'+escapeHtml(user.username)+'"></label><button class="primary-btn" type="submit">حفظ التعديلات</button><p id="profile-status" role="status"></p></form><div class="avatar-upload"><label for="avatar-file">صورة الحساب (JPG / PNG / WebP، حتى 2MB)</label><input id="avatar-file" type="file" accept="image/jpeg,image/png,image/webp"><p id="avatar-status" role="status"></p></div><section class="profile-collection"><h3>♥ المفضلة</h3><div id="profile-favorites" class="profile-anime-list"><div class="loading">جارٍ التحميل...</div></div></section><section class="profile-collection"><h3>مكتبتي</h3><div id="profile-library" class="profile-anime-list"><div class="loading">جارٍ التحميل...</div></div></section><button id="account-logout" class="secondary-btn account-logout">تسجيل الخروج</button></section>';
+ host.innerHTML='<section class="account-panel" dir="rtl"><div class="profile-hero"><div class="profile-avatar">'+avatar+'</div><div><h3>'+escapeHtml(user.name)+'</h3><p>@'+escapeHtml(user.username)+'</p><small>'+escapeHtml(user.id)+'</small></div></div><div class="profile-stat-grid"><div class="watchtime-card"><span>مدة المشاهدة</span><strong>'+escapeHtml(formatWatchTime(user.watchSeconds))+'</strong></div><div class="watchtime-card"><span>حلقات مكتملة</span><strong id="completed-count">—</strong></div></div><form id="profile-form" class="account-form"><label>الاسم<input name="name" maxlength="60" required value="'+escapeHtml(user.name)+'"></label><label>Username<input name="username" maxlength="24" required dir="ltr" value="'+escapeHtml(user.username)+'"></label><button class="primary-btn" type="submit">حفظ التعديلات</button><p id="profile-status" role="status"></p></form><div class="avatar-upload"><label for="avatar-file">صورة الحساب (JPG / PNG / WebP؛ تُضغط تلقائيًا إلى WebP)</label><input id="avatar-file" type="file" accept="image/jpeg,image/png,image/webp"><p id="avatar-status" role="status"></p></div><section class="profile-collection"><h3>♥ المفضلة</h3><div id="profile-favorites" class="profile-anime-list"><div class="loading">جارٍ التحميل...</div></div></section><section class="profile-collection"><h3>مكتبتي</h3><div id="profile-library" class="profile-anime-list"><div class="loading">جارٍ التحميل...</div></div></section><button id="account-logout" class="secondary-btn account-logout">تسجيل الخروج</button></section>';
  $('#profile-form').addEventListener('submit',async e=>{e.preventDefault();const f=e.currentTarget,b=f.querySelector('button');b.disabled=true;$('#profile-status').textContent='جارٍ الحفظ...';try{await updateAccountProfile(Object.fromEntries(new FormData(f)));toast('تم تحديث الملف الشخصي');renderAccountPage();}catch(error){$('#profile-status').textContent=error.message;}finally{b.disabled=false;}});
- $('#avatar-file').addEventListener('change',async e=>{const file=e.target.files?.[0];if(!file)return;const status=$('#avatar-status');status.textContent='جارٍ رفع الصورة...';e.target.disabled=true;try{const result=await uploadAccountAvatar(file);await updateAccountProfile({avatar:result.avatar});toast('تم تحديث صورة الحساب');renderAccountPage();}catch(error){status.textContent=error.message;}finally{e.target.disabled=false;}});
+ $('#avatar-file').addEventListener('change',async e=>{const file=e.target.files?.[0];if(!file)return;const status=$('#avatar-status');status.textContent='جارٍ رفع الصورة...';e.target.disabled=true;try{const compressed=await compressAvatarImage(file);status.textContent='تم ضغط الصورة؛ جارٍ رفعها...';const result=await uploadAccountAvatar(compressed);await updateAccountProfile({avatar:result.avatar});toast('تم تحديث صورة الحساب');renderAccountPage();}catch(error){status.textContent=error.message;}finally{e.target.disabled=false;}});
  $('#account-logout').addEventListener('click',async()=>{await logoutAccount();state.favorites.clear();toast('تم تسجيل الخروج');renderAccountPage();});
  getSocialProfile(user.id).then(data=>{
    if(!$('#completed-count'))return;
