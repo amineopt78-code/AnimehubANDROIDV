@@ -903,12 +903,133 @@ async function streamEpisodeServer(request, env, url) {
   return new Response(request.method === 'HEAD' ? null : response.body, { status: response.status, headers: out });
 }
 
+
+const AUTH_SESSION_DAYS = 30;
+const authRandom = n => crypto.getRandomValues(new Uint8Array(n));
+const authHex = bytes => Array.from(bytes, b => b.toString(16).padStart(2,'0')).join('');
+const authToken = () => authHex(authRandom(32));
+const authId = () => 'AZ-' + authHex(authRandom(8)).toUpperCase();
+const authEmail = value => String(value || '').trim().toLowerCase().slice(0,254);
+const authUsername = value => String(value || '').trim().toLowerCase();
+async function passwordHash(password, saltHex) {
+  const salt = saltHex ? Uint8Array.from(saltHex.match(/.{2}/g).map(x=>parseInt(x,16))) : authRandom(16);
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name:'PBKDF2', hash:'SHA-256', salt, iterations:210000 }, key, 256);
+  return { salt:authHex(salt), hash:authHex(new Uint8Array(bits)) };
+}
+async function authUser(request, env) {
+  const token = String(request.headers.get('Authorization') || '').replace(/^Bearer\s+/i,'').trim();
+  if (!/^[a-f0-9]{64}$/i.test(token)) throw fail(401,'يلزم تسجيل الدخول');
+  const row = await env.DB.prepare(`SELECT u.user_id,u.email,u.username,u.display_name,u.avatar_url,u.total_watch_seconds
+    FROM user_sessions s JOIN users u ON u.id=s.user_id
+    WHERE s.token_hash=? AND s.expires_at > ?`).bind(await sha256(token),new Date().toISOString()).first();
+  if (!row) throw fail(401,'انتهت الجلسة؛ سجل الدخول مجدداً');
+  return row;
+}
+function publicUser(row) {
+  return { id:row.user_id,email:row.email,username:row.username,name:row.display_name,avatar:row.avatar_url || '',watchSeconds:Number(row.total_watch_seconds)||0 };
+}
+async function issueSession(env, userId) {
+  const token = authToken(), now = Date.now(), expires = new Date(now + AUTH_SESSION_DAYS*86400000).toISOString();
+  await env.DB.prepare('INSERT INTO user_sessions(token_hash,user_id,expires_at,created_at) VALUES(?,?,?,?)')
+    .bind(await sha256(token),userId,expires,new Date(now).toISOString()).run();
+  return { token, expiresAt:expires };
+}
+async function authBody(request) {
+  const body=await request.json().catch(()=>null);
+  if (!body || typeof body!=='object' || Array.isArray(body)) throw fail(400,'بيانات الطلب غير صالحة');
+  return body;
+}
+
 export default {
   async fetch(request, env) {
     try {
       if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,HEAD,POST,PUT,DELETE,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type,Authorization,Range' } });
       const url = new URL(request.url);
       const [version, resource, raw] = url.pathname.split('/').filter(Boolean);
+
+      const authRoute = version === 'v1' && resource === 'auth' && ['register','login','google','me','profile','watchtime','logout'].includes(raw || '');
+      const publicAuthRoute = authRoute && ['register','login','google'].includes(raw || '') && request.method === 'POST';
+      if (authRoute) {
+        if (raw === 'register' && request.method === 'POST') {
+          const body=await authBody(request), email=authEmail(body.email), username=authUsername(body.username), name=String(body.name||'').trim().slice(0,60), password=String(body.password||'');
+          if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) throw fail(400,'البريد الإلكتروني غير صالح');
+          if (!/^[a-z0-9_]{3,24}$/.test(username)) throw fail(400,'اسم المستخدم يجب أن يكون 3 إلى 24 حرفاً إنجليزياً أو رقماً أو _');
+          if (password.length < 8 || password.length > 128) throw fail(400,'كلمة المرور يجب أن تكون 8 أحرف على الأقل');
+          if (!name) throw fail(400,'أدخل اسمك');
+          const exists=await env.DB.prepare('SELECT 1 FROM users WHERE email=? OR username=?').bind(email,username).first();
+          if (exists) throw fail(409,'البريد الإلكتروني أو اسم المستخدم مستخدم بالفعل');
+          const {salt,hash}=await passwordHash(password), id=authId(), stamp=new Date().toISOString();
+          let created;
+          try {
+            created=await env.DB.prepare(`INSERT INTO users(user_id,email,username,display_name,password_salt,password_hash,created_at,updated_at)
+              VALUES(?,?,?,?,?,?,?,?) RETURNING id,user_id,email,username,display_name,avatar_url,total_watch_seconds`)
+              .bind(id,email,username,name,salt,hash,stamp,stamp).first();
+          } catch { throw fail(409,'البريد الإلكتروني أو اسم المستخدم مستخدم بالفعل'); }
+          const session=await issueSession(env,created.id);
+          return json({user:publicUser(created),...session},201);
+        }
+        if (raw === 'login' && request.method === 'POST') {
+          const body=await authBody(request), email=authEmail(body.email), password=String(body.password||'');
+          const row=await env.DB.prepare('SELECT * FROM users WHERE email=? AND auth_provider=?').bind(email,'password').first();
+          if (!row || !password || password.length>128) throw fail(401,'البريد الإلكتروني أو كلمة المرور غير صحيحة');
+          const checked=await passwordHash(password,row.password_salt);
+          if (checked.hash!==row.password_hash) throw fail(401,'البريد الإلكتروني أو كلمة المرور غير صحيحة');
+          const session=await issueSession(env,row.id);
+          return json({user:publicUser(row),...session});
+        }
+        if (raw === 'google' && request.method === 'POST') {
+          if (!env.GOOGLE_CLIENT_ID) throw fail(503,'تسجيل Google يحتاج إعداد Client ID في Cloudflare أولاً');
+          const body=await authBody(request), credential=String(body.credential||'');
+          if (!credential || credential.length>10000) throw fail(400,'بيانات Google غير صالحة');
+          const verify=await fetch('https://oauth2.googleapis.com/tokeninfo?id_token='+encodeURIComponent(credential),{signal:AbortSignal.timeout(10000)});
+          const claims=await verify.json().catch(()=>null);
+          if (!verify.ok || claims?.aud!==env.GOOGLE_CLIENT_ID || claims?.email_verified!=='true' || !claims?.sub || !claims?.email) throw fail(401,'تعذر التحقق من حساب Google');
+          const email=authEmail(claims.email), googleId=String(claims.sub), stamp=new Date().toISOString();
+          let row=await env.DB.prepare('SELECT * FROM users WHERE google_sub=? OR email=?').bind(googleId,email).first();
+          if (row && row.google_sub && row.google_sub!==googleId) throw fail(409,'البريد مرتبط بحساب آخر');
+          if (!row) {
+            let username='user_'+googleId.replace(/[^a-z0-9]/gi,'').slice(-12).toLowerCase();
+            const collision=await env.DB.prepare('SELECT 1 FROM users WHERE username=?').bind(username).first();
+            if(collision) username=username+'_'+authHex(authRandom(2));
+            row=await env.DB.prepare(`INSERT INTO users(user_id,email,username,display_name,avatar_url,google_sub,auth_provider,created_at,updated_at)
+              VALUES(?,?,?,?,?,?,'google',?,?) RETURNING *`)
+              .bind(authId(),email,username,String(claims.name||username).slice(0,60),String(claims.picture||'').startsWith('https://')?String(claims.picture).slice(0,1000):'',googleId,stamp,stamp).first();
+          } else if (!row.google_sub) {
+            await env.DB.prepare("UPDATE users SET google_sub=?,auth_provider='google',updated_at=? WHERE id=?").bind(googleId,stamp,row.id).run();
+            row=await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(row.id).first();
+          }
+          const session=await issueSession(env,row.id);
+          return json({user:publicUser(row),...session});
+        }
+        const user=await authUser(request,env);
+        if (raw==='me' && request.method==='GET') return json({user:publicUser(user)});
+        if (raw==='logout' && request.method==='POST') {
+          const token=String(request.headers.get('Authorization')||'').replace(/^Bearer\\s+/i,'').trim();
+          await env.DB.prepare('DELETE FROM user_sessions WHERE token_hash=?').bind(await sha256(token)).run();
+          return json({ok:true});
+        }
+        if (raw==='profile' && request.method==='PUT') {
+          const body=await authBody(request), username=body.username===undefined?user.username:authUsername(body.username);
+          const name=body.name===undefined?user.display_name:String(body.name).trim().slice(0,60);
+          const avatar=body.avatar===undefined?(user.avatar_url||''):String(body.avatar||'').trim();
+          if(!/^[a-z0-9_]{3,24}$/.test(username)) throw fail(400,'اسم المستخدم غير صالح');
+          if(!name) throw fail(400,'الاسم لا يمكن أن يكون فارغاً');
+          if(avatar && (!/^https:\\/\\//i.test(avatar)||avatar.length>1000)) throw fail(400,'رابط الصورة يجب أن يبدأ بـ https');
+          try {
+            const row=await env.DB.prepare('UPDATE users SET username=?,display_name=?,avatar_url=?,updated_at=? WHERE id=? RETURNING user_id,email,username,display_name,avatar_url,total_watch_seconds')
+              .bind(username,name,avatar,new Date().toISOString(),user.id).first();
+            return json({user:publicUser(row)});
+          } catch { throw fail(409,'اسم المستخدم مستخدم بالفعل'); }
+        }
+        if (raw==='watchtime' && request.method==='POST') {
+          const body=await authBody(request), seconds=Math.floor(Number(body.seconds));
+          if(!Number.isInteger(seconds)||seconds<1||seconds>60) throw fail(400,'مدة المشاهدة غير صالحة');
+          const row=await env.DB.prepare('UPDATE users SET total_watch_seconds=total_watch_seconds+?,updated_at=? WHERE user_id=? RETURNING total_watch_seconds')
+            .bind(seconds,new Date().toISOString(),user.user_id).first();
+          return json({watchSeconds:Number(row.total_watch_seconds)||0});
+        }
+      }
       const publicEpisodeRead = request.method === 'GET' && version === 'v1' && resource === 'episode-servers' && /^\d+$/.test(raw || '') && /^\d+(?:\.\d+)?$/.test(url.pathname.split('/').filter(Boolean)[3] || '');
       const publicEpisodeResolve = request.method === 'POST' && version === 'v1' && resource === 'episode-servers' && raw === 'resolve';
       const publicEpisodeStream = version === 'v1' && resource === 'episode-servers' && raw === 'stream' && ['GET','HEAD'].includes(request.method);
@@ -918,7 +1039,7 @@ export default {
       const anime4upRoute = /^\/v1\/anime4up-servers\/\d+\/\d+(?:\.\d+)?$/.test(url.pathname);
       const publicAnime4upRead = request.method === 'GET' && anime4upRoute;
       if (anime4upRoute && request.method !== 'GET') throw fail(403, 'الكتابة إلى كاش MegaMax معطلة');
-      if (!publicEpisodeRead && !publicEpisodeResolve && !publicEpisodeStream && !publicAnime4upRead && !characterListRoute && !characterHeartRoute && !newsRoute && !await authorized(request, env)) throw fail(401, 'غير مصرح');
+      if (!authRoute && !publicEpisodeRead && !publicEpisodeResolve && !publicEpisodeStream && !publicAnime4upRead && !characterListRoute && !characterHeartRoute && !newsRoute && !await authorized(request, env)) throw fail(401, 'غير مصرح');
       // لا تهيّئ مخزن الترجمات في طلبات السيرفرات؛ GoFile وحل روابط الحلقات
       // يعتمدان على D1 فقط، وأي فشل في R2/إعداد التخزين يجب ألا يعطّل تشغيلها.
       let storage = null;
