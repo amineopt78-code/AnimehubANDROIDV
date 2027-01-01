@@ -463,3 +463,37 @@ main{min-height:calc(100dvh - 68px)}#schedule-panel,#extra-page,#catalog-panel{m
   position:relative;
   top:-2px;
 }
+
+
+/* Keep episode navigation clear of the raised sticky header. */
+.modal-card .episode-page .episode-nav-top{
+  margin-top:68px!important;
+  position:relative;
+  z-index:1;
+}
+
+/* Refined close control: centered glyph, balanced circle and subtle accent ring. */
+.modal-card > .close-btn,
+.close-btn{
+  display:grid;
+  place-items:center;
+  box-sizing:border-box;
+  width:40px;
+  height:40px;
+  padding:0;
+  line-height:1;
+  font-family:Arial,sans-serif;
+  font-size:25px;
+  font-weight:400;
+  color:#f5eaff;
+  background:linear-gradient(145deg,#342743,#211a2e);
+  border:1px solid #c084fc55;
+  border-radius:50%;
+  box-shadow:0 4px 16px #0006,inset 0 1px 0 #ffffff18;
+  -webkit-tap-highlight-color:transparent;
+}
+.close-btn:active{
+  background:linear-gradient(145deg,#49315f,#2b203c);
+  border-color:#d8b4fe;
+  transform:scale(.94);
+}
