@@ -1751,24 +1751,33 @@ const MAL_TOP_CATEGORIES = {
   ona: { label: 'أفضل الأونا', type: 'ona' }
 };
 const malTopCache = new Map();
+let malTopRequest = null;
 async function loadMalTop(category = 'all') {
   const host = $('#mal-top-list');
   if (!host) return;
+  malTopRequest?.abort();
+  malTopRequest = new AbortController();
+  const request = malTopRequest;
   const config = MAL_TOP_CATEGORIES[category] || MAL_TOP_CATEGORIES.all;
   document.querySelectorAll('.mal-top-tab').forEach(button => button.classList.toggle('active', button.dataset.malCategory === category));
   host.innerHTML = '<div class="loading">جارٍ تحميل الترتيب العالمي من MyAnimeList...</div>';
   try {
     let items = malTopCache.get(category);
     if (!items) {
-      const cacheKey = 'animehub:mal-top:v1:' + category;
+      const cacheKey = 'animehub:mal-top:v2:' + category;
       try {
         const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
         if (cached?.at && Date.now() - cached.at < 30 * 60 * 1000 && Array.isArray(cached.items)) items = cached.items;
       } catch {}
       if (!items) {
-        const params = new URLSearchParams({ type: config.type, limit: '25' });
+        const params = new URLSearchParams({ limit: '25', page: '1', 'sfw-strict': '' });
+        if (config.type) params.set('type', config.type);
         if (config.filter) params.set('filter', config.filter);
-        const response = await fetch('https://api.jikan.moe/v4/top/anime?' + params.toString(), { headers: { Accept: 'application/json' } });
+        const response = await fetch('https://api.tenrai.org/v1/top/anime?' + params.toString(), {
+          headers: { Accept: 'application/json' },
+          signal: request.signal,
+          cache: 'no-store'
+        });
         if (!response.ok) throw new Error('HTTP ' + response.status);
         const data = await response.json();
         items = Array.isArray(data.data) ? data.data : [];
@@ -1776,21 +1785,25 @@ async function loadMalTop(category = 'all') {
       }
       malTopCache.set(category, items);
     }
+    if (request.signal.aborted || $('#mal-top-list') !== host || !host.isConnected) return;
     if (!items.length) throw new Error('لا توجد نتائج متاحة حالياً');
     host.innerHTML = items.map((anime, index) => {
       const title = anime.title_english || anime.title || anime.title_japanese || 'بدون عنوان';
       const poster = anime.images?.webp?.large_image_url || anime.images?.jpg?.large_image_url || '';
       const score = Number(anime.score) ? Number(anime.score).toFixed(2) : '—';
-      const kind = anime.type || config.type.toUpperCase();
+      const kind = anime.type || config.type?.toUpperCase() || 'ANIME';
       const year = anime.year || anime.aired?.prop?.from?.year || '—';
+      const rank = Number(anime.rank) || index + 1;
       return `<a class="mal-top-card" href="${escapeHtml(anime.url || ('https://myanimelist.net/anime/' + anime.mal_id))}" target="_blank" rel="noopener noreferrer">
-        <span class="mal-top-rank">#${index + 1}</span>
+        <span class="mal-top-rank">#${rank}</span>
         ${poster ? `<img src="${escapeHtml(poster)}" alt="" loading="lazy">` : '<div class="mal-top-placeholder">MAL</div>'}
         <span class="mal-top-copy"><b dir="auto">${escapeHtml(title)}</b><small>${escapeHtml(kind)} · ${escapeHtml(String(year))}</small><strong>★ ${score}</strong><small>${Number(anime.members || 0).toLocaleString('en-US')} عضو</small></span>
       </a>`;
     }).join('');
   } catch (error) {
-    host.innerHTML = `<div class="page-empty">تعذّر تحميل ترتيب MyAnimeList حالياً.<br><small>${escapeHtml(error.message || '')}</small><br><button class="secondary-btn" id="mal-top-retry">إعادة المحاولة</button></div>`;
+    if (error.name === 'AbortError' || request.signal.aborted) return;
+    if ($('#mal-top-list') !== host || !host.isConnected) return;
+    host.innerHTML = `<div class="page-empty">تعذّر تحميل ترتيب MyAnimeList حالياً.<br><small>${escapeHtml(error.message || 'تحقق من الاتصال ثم أعد المحاولة')}</small><br><button class="secondary-btn" id="mal-top-retry">إعادة المحاولة</button></div>`;
     $('#mal-top-retry')?.addEventListener('click', () => loadMalTop(category));
   }
 }
