@@ -38,3 +38,20 @@ CREATE TABLE IF NOT EXISTS episode_server_fetches (
  anime_id INTEGER NOT NULL, episode_number REAL NOT NULL, anime_path TEXT NOT NULL,
  source_episode_id TEXT NOT NULL, checked_at TEXT NOT NULL, PRIMARY KEY(anime_id,episode_number)
 );
+
+-- روابط MegaMax المستخرجة من Anime4up، مستقلة عن كاش AnimeWitcher حتى لا يمسحها تحديثه.
+CREATE TABLE IF NOT EXISTS anime4up_episode_servers (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ anime_id INTEGER NOT NULL,
+ episode_number REAL NOT NULL,
+ quality TEXT NOT NULL DEFAULT '',
+ original_url TEXT NOT NULL,
+ resolved_url TEXT NOT NULL,
+ referer TEXT NOT NULL DEFAULT '',
+ source_episode_url TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ updated_at TEXT NOT NULL,
+ UNIQUE(anime_id, episode_number, quality, original_url)
+);
+CREATE INDEX IF NOT EXISTS anime4up_episode_servers_lookup
+ ON anime4up_episode_servers(anime_id, episode_number, updated_at);
