@@ -337,7 +337,7 @@ export function createAnime4up({ request, baseUrl = BASE }) {
     if (!safe) return { links: [], notes: [label + ': رابط السيرفر غير صالح أو غير مشفّر.'] };
     let host = '';
     try { host = new URL(safe).hostname.toLowerCase(); } catch {}
-    if (/(^|\\.)mega\\.(nz|co\\.nz)$/.test(host)) {
+    if (/(^|\.)mega\.(nz|co\.nz)$/.test(host)) {
       return { links: [{ label, url: safe, kind: 'embed', quality: null, headers: referer ? { Referer: referer } : {}, serverCode: 'MEGA' }], notes: [] };
     }
     return players.resolve(safe, { label, referer });
