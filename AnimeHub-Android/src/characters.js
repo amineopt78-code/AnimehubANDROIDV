@@ -1,31 +1,20 @@
 import './characters.css';
-import { fetchCharacters, sortCharactersByFavorites } from './characters-api.js';
+import { fetchCharacters, setCharacterHeart, sortCharactersByHearts } from './characters-api.js';
 
 const $ = selector => document.querySelector(selector);
-const FAVORITES_KEY = 'animezenkora:favorite-characters:v1';
-const CACHE_TTL = 30 * 60 * 1000;
+const CACHE_TTL = 5 * 60 * 1000;
 const state = {
   items: [],
   page: 1,
   hasNext: false,
   query: '',
   favoritesOnly: false,
-  favorites: readFavorites(),
   request: null,
   debounce: 0,
-  cache: new Map()
+  cache: new Map(),
+  heartRequests: new Set()
 };
 
-function readFavorites() {
-  try {
-    const value = JSON.parse(localStorage.getItem(FAVORITES_KEY) || '[]');
-    return new Set(Array.isArray(value) ? value.map(String) : []);
-  } catch { return new Set(); }
-}
-function saveFavorites() {
-  try { localStorage.setItem(FAVORITES_KEY, JSON.stringify([...state.favorites])); }
-  catch { showMessage('تعذر حفظ المفضلة على هذا الجهاز.'); }
-}
 function escapeHtml(value = '') {
   return String(value).replace(/[&<>"']/g, char => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -35,8 +24,8 @@ function characterId(character) { return String(character?.mal_id || ''); }
 function characterImage(character) {
   return character?.images?.webp?.image_url || character?.images?.jpg?.image_url || '';
 }
-function favoritesCount(character) {
-  return Math.max(0, Number(character?.favorites) || 0);
+function heartsCount(character) {
+  return Math.max(0, Number(character?.appHearts) || 0);
 }
 function showMessage(message, kind = 'info') {
   const box = $('#characters-message');
@@ -50,10 +39,8 @@ function hideMessage() {
   if (box) box.classList.add('hidden');
 }
 function visibleItems() {
-  const sorted = sortCharactersByFavorites(state.items);
-  return state.favoritesOnly
-    ? sorted.filter(character => state.favorites.has(characterId(character)))
-    : sorted;
+  const sorted = sortCharactersByHearts(state.items);
+  return state.favoritesOnly ? sorted.filter(character => character.hearted) : sorted;
 }
 function render() {
   const list = visibleItems();
@@ -68,7 +55,8 @@ function render() {
       const id = characterId(character);
       const image = characterImage(character);
       const anime = (character?.anime || []).slice(0, 2).map(item => item?.anime?.title).filter(Boolean);
-      const favorite = state.favorites.has(id);
+      const favorite = Boolean(character.hearted);
+      const busy = state.heartRequests.has(id);
       return `<article class="character-card">
         <div class="character-picture">
           ${image ? `<img src="${escapeHtml(image)}" alt="" loading="lazy">` : '<div class="character-placeholder">AZ</div>'}
@@ -77,31 +65,44 @@ function render() {
           <h3 dir="auto">${escapeHtml(character?.name || 'شخصية بدون اسم')}</h3>
           ${character?.name_kanji ? `<p class="character-kanji" dir="auto">${escapeHtml(character.name_kanji)}</p>` : ''}
           ${anime.length ? `<p class="character-anime" dir="auto">${escapeHtml(anime.join(' · '))}</p>` : ''}
-          <span class="character-mal-count">♥ ${favoritesCount(character).toLocaleString('en-US')} <small>مفضلة على MyAnimeList</small></span>
+          <span class="character-mal-count">♥ ${heartsCount(character).toLocaleString('en-US')} <small>قلوب مستخدمي AnimeZenKora</small></span>
         </div>
         <button class="character-heart${favorite ? ' active' : ''}" type="button"
-          data-favorite-id="${escapeHtml(id)}" aria-label="${favorite ? 'إزالة من المفضلة' : 'إضافة إلى المفضلة'}"
-          aria-pressed="${favorite ? 'true' : 'false'}">${favorite ? '♥' : '♡'}</button>
+          data-favorite-id="${escapeHtml(id)}" aria-label="${favorite ? 'إزالة القلب' : 'إضافة قلب'}"
+          aria-pressed="${favorite ? 'true' : 'false'}" ${busy ? 'disabled' : ''}>${busy ? '…' : favorite ? '♥' : '♡'}</button>
         ${character?.url ? `<a class="character-mal-link" href="${escapeHtml(character.url)}" target="_blank" rel="noopener noreferrer">MyAnimeList ↗</a>` : ''}
       </article>`;
     }).join('');
   }
   const count = $('#characters-count');
   if (count) count.textContent = state.favoritesOnly
-    ? state.favorites.size.toLocaleString('en-US') + ' مفضلة'
+    ? list.length.toLocaleString('en-US') + ' مفضلة'
     : (state.items.length ? state.items.length.toLocaleString('en-US') + ' شخصية' : '');
   const more = $('#characters-more');
   if (more) more.classList.toggle('hidden', state.favoritesOnly || !state.hasNext || !state.items.length);
-  document.querySelectorAll('[data-favorite-id]').forEach(button => {
+  grid.querySelectorAll('[data-favorite-id]').forEach(button => {
     button.addEventListener('click', () => toggleFavorite(button.dataset.favoriteId));
   });
 }
-function toggleFavorite(id) {
-  if (!id) return;
-  if (state.favorites.has(id)) state.favorites.delete(id);
-  else state.favorites.add(id);
-  saveFavorites();
+async function toggleFavorite(id) {
+  const character = state.items.find(item => characterId(item) === String(id));
+  if (!character || state.heartRequests.has(String(id))) return;
+  const liked = !character.hearted;
+  state.heartRequests.add(String(id));
   render();
+  try {
+    const result = await setCharacterHeart(id, liked);
+    character.hearted = Boolean(result.hearted);
+    character.appHearts = Math.max(0, Number(result.heartCount) || 0);
+    state.items = sortCharactersByHearts(state.items);
+    hideMessage();
+  } catch (error) {
+    const detail = (() => { try { return JSON.parse(error.body || '{}').error; } catch { return ''; } })();
+    showMessage(detail || 'تعذر تسجيل القلب. تحقق من الاتصال وحاول مجدداً.', 'error');
+  } finally {
+    state.heartRequests.delete(String(id));
+    render();
+  }
 }
 function setMode(favoritesOnly) {
   state.favoritesOnly = favoritesOnly;
@@ -124,31 +125,34 @@ async function loadCharacters({ reset = true } = {}) {
   const key = cacheKey(state.query, page);
   const cached = state.cache.get(key);
   if (cached && Date.now() - cached.at < CACHE_TTL) {
-    state.items = reset ? cached.items : [...state.items, ...cached.items];
+    state.items = reset ? cached.items.map(item => ({ ...item })) : [
+      ...state.items, ...cached.items.filter(item => !state.items.some(old => characterId(old) === characterId(item))).map(item => ({ ...item }))
+    ];
     state.page = page;
     state.hasNext = Boolean(cached.hasNext);
     hideMessage();
     render();
     return;
   }
-  showMessage(reset ? 'جارٍ تحميل الشخصيات من MyAnimeList...' : 'جارٍ تحميل المزيد...', 'loading');
+  showMessage(reset ? 'جارٍ تحميل الشخصيات...' : 'جارٍ تحميل المزيد...', 'loading');
   try {
     const result = await fetchCharacters(state.query, { page, signal: controller.signal });
     if (controller.signal.aborted || state.request !== controller) return;
     const fresh = result.items.filter(item => item && characterId(item));
-    state.items = reset ? fresh : sortCharactersByFavorites([
+    state.items = reset ? fresh : sortCharactersByHearts([
       ...state.items,
       ...fresh.filter(item => !state.items.some(old => characterId(old) === characterId(item)))
     ]);
     state.page = page;
     state.hasNext = Boolean(result.pagination?.has_next_page);
-    state.cache.set(key, { at: Date.now(), items: fresh, hasNext: state.hasNext });
+    state.cache.set(key, { at: Date.now(), items: fresh.map(item => ({ ...item })), hasNext: state.hasNext });
     hideMessage();
     render();
     if (!fresh.length && reset) showMessage('لم نجد نتائج. جرّب اسماً آخر.', 'empty');
   } catch (error) {
     if (controller.signal.aborted || state.request !== controller) return;
-    showMessage('تعذر تحميل الشخصيات من MyAnimeList. تحقق من الاتصال ثم أعد المحاولة.', 'error');
+    const detail = (() => { try { return JSON.parse(error.body || '{}').error; } catch { return ''; } })();
+    showMessage(detail || (error.status ? 'تعذر تحميل الشخصيات (HTTP ' + error.status + ').' : 'تعذر الاتصال بخدمة الشخصيات. تحقق من الاتصال ثم أعد المحاولة.'), 'error');
     const retry = document.createElement('button');
     retry.type = 'button';
     retry.className = 'characters-retry';
@@ -165,7 +169,7 @@ function renderCharactersPage() {
       <div class="characters-intro">
         <span>MYANIMELIST CHARACTERS</span>
         <h3>اكتشف شخصيات الأنمي</h3>
-        <p>ابحث عن شخصيتك المفضلة، واحفظها بقلب لتجدها لاحقاً.</p>
+        <p>كل قلب تضيفه يزيد رصيد الشخصية ويؤثر في ترتيبها بين مستخدمي التطبيق.</p>
       </div>
       <label class="characters-search-wrap">
         <span aria-hidden="true">⌕</span>
@@ -173,7 +177,7 @@ function renderCharactersPage() {
       </label>
       <div class="characters-toolbar">
         <div class="characters-tabs">
-          <button id="characters-all" class="characters-tab active" type="button">الأكثر شعبية</button>
+          <button id="characters-all" class="characters-tab active" type="button">ترتيب القلوب</button>
           <button id="characters-favorites" class="characters-tab" type="button">♥ مفضلتي</button>
         </div>
         <span id="characters-count"></span>
@@ -181,7 +185,7 @@ function renderCharactersPage() {
       <div id="characters-message" class="characters-message hidden" role="status"></div>
       <div id="characters-grid" class="characters-grid"></div>
       <button id="characters-more" class="characters-more hidden" type="button">تحميل المزيد</button>
-      <p class="characters-attribution">البيانات والصور من MyAnimeList عبر Jikan API.</p>
+      <p class="characters-attribution">معلومات الشخصيات وصورها من MyAnimeList. قلوب الترتيب من مستخدمي AnimeZenKora.</p>
     </section>`;
   $('#characters-search').value = state.query;
   $('#characters-search').addEventListener('input', event => {
@@ -217,7 +221,6 @@ function openCharactersPage() {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-// Capture this destination before the app's generic drawer handler displays its placeholder.
 document.addEventListener('click', event => {
   const item = event.target.closest?.('.drawer-item[data-page="characters"]');
   if (!item) return;
