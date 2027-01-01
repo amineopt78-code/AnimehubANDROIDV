@@ -165,3 +165,16 @@ CREATE TABLE IF NOT EXISTS user_avatars (
   mime TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS episode_comment_replies (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  comment_id INTEGER NOT NULL REFERENCES episode_comments(id) ON DELETE CASCADE,
+  anime_id TEXT NOT NULL,
+  episode_number TEXT NOT NULL,
+  author_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL CHECK(length(body) BETWEEN 1 AND 1000),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS episode_comment_replies_lookup
+  ON episode_comment_replies(anime_id,episode_number,comment_id,id);
+CREATE INDEX IF NOT EXISTS episode_comment_replies_author
+  ON episode_comment_replies(author_id,created_at);
