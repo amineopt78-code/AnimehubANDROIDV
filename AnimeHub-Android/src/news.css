@@ -1,0 +1,20 @@
+.crunchy-news-page{max-width:1050px;margin:0 auto;padding:8px 0 32px;color:var(--text,#f5f5fa)}
+.crunchy-news-header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 16px;margin-bottom:14px;border:1px solid rgba(255,255,255,.09);border-radius:18px;background:linear-gradient(135deg,rgba(245,70,95,.12),rgba(255,255,255,.025))}
+.crunchy-news-header span,.crunchy-news-source{font-size:10px;letter-spacing:1.4px;color:#ff7890;font-weight:800}
+.crunchy-news-header h2{font-size:22px;margin:7px 0}
+.crunchy-news-header p{font-size:13px;color:var(--muted,#a5a5b4);margin:0}
+.crunchy-news-header button,.news-error button{border:0;border-radius:12px;padding:10px 14px;background:#ed4969;color:white;font-weight:700;white-space:nowrap}
+.crunchy-news-toolbar{display:flex;justify-content:space-between;gap:10px;padding:8px 4px 14px;color:var(--muted,#aaa);font-size:12px}
+.crunchy-news-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:14px}
+.crunchy-news-card{min-width:0;overflow:hidden;border:1px solid rgba(255,255,255,.09);border-radius:16px;background:rgba(255,255,255,.035)}
+.crunchy-news-image{display:flex;align-items:center;justify-content:center;aspect-ratio:16/9;background:rgba(255,255,255,.06);color:#ff7890;text-decoration:none;font-size:12px;font-weight:800}
+.crunchy-news-image img{width:100%;height:100%;object-fit:cover}
+.crunchy-news-copy{padding:13px}
+.crunchy-news-copy h3{font-size:15px;line-height:1.65;margin:7px 0 10px}
+.crunchy-news-copy h3 a{color:inherit;text-decoration:none}
+.crunchy-news-copy time{display:block;color:var(--muted,#aaa);font-size:11px}
+.crunchy-news-read,.crunchy-news-official{display:inline-block;margin-top:13px;color:#ff8298;text-decoration:none;font-size:12px;font-weight:700}
+.crunchy-news-official{margin-top:22px}
+.news-loading,.news-error{grid-column:1/-1;padding:28px;text-align:center;border-radius:14px;background:rgba(255,255,255,.04);color:var(--muted,#aaa)}
+.news-error button{display:block;margin:14px auto 0}
+@media(max-width:520px){.crunchy-news-header{align-items:flex-start}.crunchy-news-header h2{font-size:19px}.crunchy-news-list{grid-template-columns:1fr}.crunchy-news-image{aspect-ratio:16/9}}
