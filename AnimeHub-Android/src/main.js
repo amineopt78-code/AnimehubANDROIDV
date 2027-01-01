@@ -23,6 +23,7 @@ import { resolveStored, centralTrack, isEmbeddedArabic } from './central-subtitl
 import { fetchLibrary } from './library.js';
 import { rotate, watchFullscreen } from './screen.js';
 import { saveProgress, episodeState, readHistory, recentlyWatched } from './watch.js';
+import { getCurrentUser, restoreSession, registerAccount, loginAccount, updateAccountProfile, addWatchSeconds, logoutAccount } from './auth.js';
 
 // روابط المكتبة من شبكة AniZone، وخوادمها قد تشترط هذا الـReferer.
 const DEFAULT_REFERER = 'https://anizone.to/';
@@ -66,7 +67,7 @@ const anime4upSource = createAnime4up({
 
 const LIBRARY_URL = 'https://raw.githubusercontent.com/amineopt78-code/Amine./main/library.json';
 const readSaved = () => { try { const value = JSON.parse(localStorage.getItem('animehub:saved') || '[]'); return new Set(Array.isArray(value) ? value : []); } catch { return new Set(); } };
-const state = { anime: [], discover: [], filtered: [], saved: readSaved(), query: '', activeAnime: null, hls: null, subtitleSession: null, discovery: null, listing: null, searchAbort: null, searchTimer: null, external: new Map(Object.values(allRecords()).map(r => [r.anime.id, r.anime])) };
+const state = { anime: [], discover: [], filtered: [], saved: readSaved(), query: '', activeAnime: null, hls: null, subtitleSession: null, discovery: null, listing: null, searchAbort: null, searchTimer: null, watchTimer: null, external: new Map(Object.values(allRecords()).map(r => [r.anime.id, r.anime])) };
 
 const $ = (s) => document.querySelector(s);
 const escapeHtml = (v='') => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1738,6 +1739,21 @@ function openDrawer() {
 }
 $('#menu-toggle').addEventListener('click', () => $('#side-drawer').classList.contains('open') ? closeDrawer() : openDrawer());
 $('#drawer-backdrop').addEventListener('click', closeDrawer);
+function formatWatchTime(seconds=0) { const total=Math.max(0,Math.floor(Number(seconds)||0)),h=Math.floor(total/3600),m=Math.floor((total%3600)/60);return h?h+' ساعة '+m+' دقيقة':m+' دقيقة'; }
+function renderAccountPage() {
+ const user=getCurrentUser(),host=$('#extra-content');
+ if(!user){
+  host.innerHTML='<section class="account-panel" dir="rtl"><div class="account-heading"><span>ANIMEZENKORA ACCOUNT</span><h3>حسابك في AnimeZenKora</h3><p>سجّل الدخول لمزامنة ملفك الشخصي ومدة مشاهدتك.</p></div><div class="account-tabs"><button class="active" data-auth-tab="login">تسجيل الدخول</button><button data-auth-tab="register">إنشاء حساب</button></div><form id="account-form" class="account-form"><label class="auth-name hidden">الاسم<input name="name" maxlength="60" autocomplete="name" placeholder="اسمك"></label><label class="auth-username hidden">Username<input name="username" maxlength="24" autocomplete="username" placeholder="username" dir="ltr"></label><label>البريد الإلكتروني<input name="email" type="email" autocomplete="email" required placeholder="name@example.com" dir="ltr"></label><label>كلمة المرور<input name="password" type="password" minlength="8" maxlength="128" autocomplete="current-password" required placeholder="8 أحرف على الأقل"></label><button class="primary-btn" type="submit">تسجيل الدخول</button><p id="account-status" role="status"></p></form><div class="google-auth-note">تسجيل Google يحتاج إعداد معرّف OAuth الخاص بالتطبيق.</div></section>';
+  let mode='login';const form=$('#account-form'),status=$('#account-status');
+  const setMode=next=>{mode=next;host.querySelectorAll('[data-auth-tab]').forEach(b=>b.classList.toggle('active',b.dataset.authTab===mode));form.querySelector('.auth-name').classList.toggle('hidden',mode!=='register');form.querySelector('.auth-username').classList.toggle('hidden',mode!=='register');form.querySelector('button[type=submit]').textContent=mode==='register'?'إنشاء الحساب':'تسجيل الدخول';form.elements.password.autocomplete=mode==='register'?'new-password':'current-password';};
+  host.querySelectorAll('[data-auth-tab]').forEach(b=>b.addEventListener('click',()=>setMode(b.dataset.authTab)));
+  form.addEventListener('submit',async e=>{e.preventDefault();const button=form.querySelector('button[type=submit]');button.disabled=true;status.textContent='جارٍ الاتصال...';try{const d=Object.fromEntries(new FormData(form));if(mode==='register')await registerAccount(d);else await loginAccount(d.email,d.password);toast('تم تسجيل الدخول بنجاح');renderAccountPage();}catch(error){status.textContent=error.message||'تعذر تسجيل الدخول';}finally{button.disabled=false;}});return;
+ }
+ const avatar=user.avatar?'<img src="'+escapeHtml(user.avatar)+'" alt="">':'<span>'+escapeHtml((user.name||user.username||'A').slice(0,1).toUpperCase())+'</span>';
+ host.innerHTML='<section class="account-panel" dir="rtl"><div class="profile-hero"><div class="profile-avatar">'+avatar+'</div><div><h3>'+escapeHtml(user.name)+'</h3><p>@'+escapeHtml(user.username)+'</p><small>'+escapeHtml(user.id)+'</small></div></div><div class="watchtime-card"><span>إجمالي مدة المشاهدة</span><strong>'+escapeHtml(formatWatchTime(user.watchSeconds))+'</strong><small>تُحدّث تلقائياً أثناء المشاهدة وأنت مسجل الدخول.</small></div><form id="profile-form" class="account-form"><label>الاسم<input name="name" maxlength="60" required value="'+escapeHtml(user.name)+'"></label><label>Username<input name="username" maxlength="24" required dir="ltr" value="'+escapeHtml(user.username)+'"></label><label>رابط الصورة الشخصية<input name="avatar" type="url" dir="ltr" placeholder="https://..." value="'+escapeHtml(user.avatar||'')+'"></label><button class="primary-btn" type="submit">حفظ التعديلات</button><p id="profile-status" role="status"></p></form><button id="account-logout" class="secondary-btn account-logout">تسجيل الخروج</button></section>';
+ $('#profile-form').addEventListener('submit',async e=>{e.preventDefault();const f=e.currentTarget,b=f.querySelector('button');b.disabled=true;$('#profile-status').textContent='جارٍ الحفظ...';try{await updateAccountProfile(Object.fromEntries(new FormData(f)));toast('تم تحديث الملف الشخصي');renderAccountPage();}catch(error){$('#profile-status').textContent=error.message;}finally{b.disabled=false;}});
+ $('#account-logout').addEventListener('click',async()=>{await logoutAccount();toast('تم تسجيل الخروج');renderAccountPage();});
+}
 function renderRecentPage() {
   const items = recentlyWatched(50).map(item => ({...item, anime:findAnime(item.id)})).filter(item=>item.anime);
   $('#extra-content').innerHTML = items.length ? '<div class="recent-page-list">'+items.map(item=>`<button class="recent-page-card" data-id="${escapeHtml(item.id)}"><img src="${escapeHtml(posterOf(item.anime)||'')}" alt=""><span><b>${escapeHtml(item.anime.title||'')}</b><small>آخر حلقة: ${escapeHtml(item.episode||'—')}</small></span><span class="recent-arrow">‹</span></button>`).join('')+'</div>' : '<div class="page-empty">لا توجد مشاهدات سابقة على هذا الجهاز حتى الآن.</div>';
@@ -1897,7 +1913,7 @@ function showExtraPage(page) {
     news: ['الأخبار','أخبار الأنمي والتحديثات ستتوفر هنا قريباً.']
   };
   $('#extra-title').textContent = pages[page]?.[0] || '';
-  if (page === 'stats') { renderMalStatsPage(); return; }
+  if (page === 'account') { renderAccountPage(); return; }\n  if (page === 'stats') { renderMalStatsPage(); return; }
   if (page === 'upcoming') { renderUpcomingPage(); return; }
   $('#extra-content').innerHTML = '<div class="coming-soon-panel"><span class="coming-soon-icon">✦</span><h3>'+escapeHtml(pages[page]?.[0]||'')+'</h3><p>'+escapeHtml(pages[page]?.[1]||'قريباً')+'</p><span class="coming-soon-label">قريباً</span></div>';
 }
@@ -1906,7 +1922,7 @@ function showAppPage(page) {
   cancelRemoteSearch();
   if (page !== 'anime' && page !== 'discover') $('#search-panel').classList.add('hidden');
   $('#schedule-panel').classList.add('hidden');
-  $('#extra-page').classList.toggle('hidden', !['stats','upcoming','recent','characters','news'].includes(page));
+  $('#extra-page').classList.toggle('hidden', !['account','stats','upcoming','recent','characters','news'].includes(page));
   $('#continue').classList.toggle('hidden', page !== 'home');
   $('#home-rows').classList.toggle('hidden', !['anime','popular','top','discover'].includes(page));
   $('#popular').classList.toggle('hidden', !['anime','popular'].includes(page));
@@ -1939,7 +1955,7 @@ function showAppPage(page) {
   } else if (page === 'recent') {
     $('#catalog-panel').classList.add('hidden'); $('#home-rows').classList.add('hidden'); $('#continue').classList.add('hidden');
     $('#extra-title').textContent = 'آخر المشاهدات'; renderRecentPage();
-  } else if (['stats','upcoming','characters','news'].includes(page)) {
+  } else if (['account','stats','upcoming','characters','news'].includes(page)) {
     $('#catalog-panel').classList.add('hidden'); $('#home-rows').classList.add('hidden'); $('#continue').classList.add('hidden');
     showExtraPage(page);
   }
