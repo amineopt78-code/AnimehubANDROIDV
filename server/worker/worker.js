@@ -924,7 +924,7 @@ export default {
       let storage = null;
       const getStorage = () => storage || (storage = createStorage(env));
       if (newsRoute) {
-        const cacheKey = 'https://animehub-cache.internal/v1/news?translation=v2';
+        const cacheKey = 'https://animehub-cache.internal/v1/news?translation=v3';
         const cached = await caches.default.match(cacheKey);
         if (cached) return cached;
 
@@ -999,7 +999,7 @@ export default {
         }
         // Translate headlines to Arabic. Try Google first, then MyMemory;
         // never cache a failed English result as an Arabic translation.
-        const hasArabic = value => /[\\u0600-\\u06ff]/.test(String(value || ''));
+        const hasArabic = value => /[\u0600-\u06FF]/u.test(String(value || ''));
         const translateHeadline = async title => {
           const source = String(title || '').trim();
           if (!source || hasArabic(source)) return source;
