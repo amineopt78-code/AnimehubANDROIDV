@@ -24,7 +24,7 @@ import { resolveStored, centralTrack, isEmbeddedArabic } from './central-subtitl
 import { fetchLibrary } from './library.js';
 import { rotate, watchFullscreen } from './screen.js';
 import { saveProgress, episodeState, readHistory, recentlyWatched } from './watch.js';
-import { getCurrentUser, restoreSession, registerAccount, loginAccount, updateAccountProfile, addWatchSeconds, logoutAccount, getSocialProfile, getEpisodeComments, postEpisodeComment, saveSocialAnime, removeSocialAnime, uploadAccountAvatar, markEpisodeCompleted } from './auth.js';
+import { getCurrentUser, restoreSession, registerAccount, loginAccount, updateAccountProfile, addWatchSeconds, getWatchtimeCredentials, logoutAccount, getSocialProfile, getEpisodeComments, postEpisodeComment, saveSocialAnime, removeSocialAnime, uploadAccountAvatar, markEpisodeCompleted } from './auth.js';
 
 // روابط المكتبة من شبكة AniZone، وخوادمها قد تشترط هذا الـReferer.
 const DEFAULT_REFERER = 'https://anizone.to/';
@@ -556,7 +556,8 @@ function playEpisode(a, number) {
           subtitleFormat,
           subtitleLanguage: 'ar',
           position: resumeAt,
-          progressKey: String(a.id) + ':' + String(number)
+          progressKey: String(a.id) + ':' + String(number),
+          watchtime: getWatchtimeCredentials()
         });
         return 'closed';
       }
@@ -2101,6 +2102,10 @@ document.addEventListener('touchend', event => {
 }, {passive:true});
 watchFullscreen();
 restoreSession().then(async user => { if(user){await syncAccountSocial();if(state.page==='account')renderAccountPage();} }).catch(() => {});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  restoreSession().then(user => { if (user && state.page === 'account') renderAccountPage(); }).catch(() => {});
+});
 state.page = 'home';
 showAppPage('home');
 loadLibrary();
