@@ -451,11 +451,11 @@ main{min-height:calc(100dvh - 68px)}#schedule-panel,#extra-page,#catalog-panel{m
   box-sizing:border-box;
 }
 
-/* Raise episode/comments headers by another 30px and reclaim the moved layout space. */
+/* Final fine adjustment: raise episode/comments headers another 8px. */
 .modal-card .episode-page-header,
 .modal-card .comments-page-header{
-  transform:translateY(-60px);
-  margin-bottom:-60px;
+  transform:translateY(-68px);
+  margin-bottom:-68px;
 }
 /* Keep the header actions aligned with the raised bars. */
 .modal-card .episode-page-header > button,
