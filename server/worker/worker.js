@@ -217,7 +217,8 @@ async function fetchAnime4upEpisode(titles,episode) {
   const attrs=a4Attrs(match[1]), raw=String(attrs['data-watch']||'').trim();
   const label=a4Text(match[2].match(/class=["'][^"']*watch-server-name[^"']*["'][^>]*>([\s\S]*?)<\//i)?.[1])||'Anime4up';
   if(!raw)return null;
-  let target=a4Safe(raw,finalUrl);
+  let target='';
+  if(/^https:\/\//i.test(raw)||raw.startsWith('//')) target=a4Safe(raw,finalUrl);
   if(!target) {
    if(!episodeId)return null;
    const body=new URLSearchParams({ep:episodeId,kind:'watch',id:raw});
