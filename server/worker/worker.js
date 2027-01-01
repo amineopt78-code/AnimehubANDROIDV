@@ -1045,6 +1045,93 @@ export default {
           return json({watchSeconds:Number(row.total_watch_seconds)||0});
         }
       }
+      // ---------- حسابات AnimeHub الاجتماعية: الصور، المفضلة، المكتبة، الإنجاز والتعليقات ----------
+      if (version === 'v1' && resource === 'social') {
+        const parts = url.pathname.split('/').filter(Boolean);
+        const action = parts[2] || '';
+        const stamp = new Date().toISOString();
+        const requireUser = async () => authUser(request, env);
+        if (action === 'profile' && parts[3] && request.method === 'GET') {
+          const target = await env.DB.prepare('SELECT user_id,username,display_name,avatar_url,total_watch_seconds,created_at FROM users WHERE user_id=?').bind(parts[3]).first();
+          if (!target) throw fail(404, 'الحساب غير موجود');
+          const [completed, favorites, library] = await Promise.all([
+            env.DB.prepare('SELECT COUNT(*) AS n FROM user_completed_episodes WHERE user_id=?').bind(target.user_id).first(),
+            env.DB.prepare("SELECT anime_json FROM user_anime_lists WHERE user_id=? AND kind='favorite' ORDER BY created_at DESC").bind(target.user_id).all(),
+            env.DB.prepare("SELECT anime_json FROM user_anime_lists WHERE user_id=? AND kind='library' ORDER BY created_at DESC").bind(target.user_id).all()
+          ]);
+          const decodeList = rows => (rows.results || []).map(row => { try { return JSON.parse(row.anime_json); } catch { return null; } }).filter(Boolean);
+          return json({ profile:{id:target.user_id,username:target.username,name:target.display_name,avatar:target.avatar_url||'',watchSeconds:Number(target.total_watch_seconds)||0,createdAt:target.created_at}, completedEpisodes:Number(completed?.n)||0, favorites:decodeList(favorites), library:decodeList(library) });
+        }
+        if (action === 'comments' && parts[3] && parts[4]) {
+          const animeId=String(parts[3]).slice(0,80), episode=String(parts[4]).slice(0,24);
+          if (request.method === 'GET') {
+            const rows=await env.DB.prepare(`SELECT c.id,c.body,c.created_at,u.user_id,u.username,u.display_name,u.avatar_url
+              FROM episode_comments c JOIN users u ON u.id=c.author_id
+              WHERE c.anime_id=? AND c.episode_number=? ORDER BY c.id DESC LIMIT 100`).bind(animeId,episode).all();
+            return json({items:rows.results.reverse().map(row=>({id:row.id,text:row.body,createdAt:row.created_at,user:{id:row.user_id,username:row.username,name:row.display_name,avatar:row.avatar_url||''}}))});
+          }
+          if (request.method === 'POST') {
+            const user=await requireUser(), body=await authBody(request), text=String(body.text||'').trim();
+            if (!text || text.length>1000) throw fail(400,'اكتب تعليقاً من 1 إلى 1000 حرف');
+            const recent=await env.DB.prepare("SELECT COUNT(*) AS n FROM episode_comments WHERE author_id=? AND created_at>?").bind(user.id,new Date(Date.now()-60000).toISOString()).first();
+            if (Number(recent?.n||0)>=5) throw fail(429,'انتظر قليلاً قبل إضافة تعليق آخر');
+            const row=await env.DB.prepare('INSERT INTO episode_comments(anime_id,episode_number,author_id,body,created_at) VALUES(?,?,?,?,?) RETURNING id,body,created_at')
+              .bind(animeId,episode,user.id,text,stamp).first();
+            return json({item:{id:row.id,text:row.body,createdAt:row.created_at,user:{id:user.user_id,username:user.username,name:user.display_name,avatar:user.avatar_url||''}}},201);
+          }
+        }
+        if (action === 'favorites' || action === 'library') {
+          const user=await requireUser(), kind=action==='favorites'?'favorite':'library';
+          if (request.method === 'GET') {
+            const rows=await env.DB.prepare('SELECT anime_json FROM user_anime_lists WHERE user_id=? AND kind=? ORDER BY created_at DESC').bind(user.user_id,kind).all();
+            return json({items:rows.results.map(row=>{try{return JSON.parse(row.anime_json)}catch{return null}}).filter(Boolean)});
+          }
+          if (request.method === 'POST' || request.method === 'DELETE') {
+            const body=await authBody(request), animeId=String(body.animeId||'').slice(0,80);
+            if (!animeId) throw fail(400,'معرّف الأنمي غير صالح');
+            if (request.method==='DELETE') await env.DB.prepare('DELETE FROM user_anime_lists WHERE user_id=? AND kind=? AND anime_id=?').bind(user.user_id,kind,animeId).run();
+            else {
+              const anime=body.anime && typeof body.anime==='object' ? body.anime : {id:animeId,title:String(body.title||'')};
+              await env.DB.prepare('INSERT INTO user_anime_lists(user_id,kind,anime_id,anime_json,created_at) VALUES(?,?,?,?,?) ON CONFLICT(user_id,kind,anime_id) DO UPDATE SET anime_json=excluded.anime_json,created_at=excluded.created_at')
+                .bind(user.user_id,kind,animeId,JSON.stringify(anime).slice(0,20000),stamp).run();
+            }
+            return json({ok:true});
+          }
+        }
+        if (action === 'progress' && request.method === 'POST') {
+          const user=await requireUser(), body=await authBody(request), animeId=String(body.animeId||'').slice(0,80), episode=String(body.episode||'').slice(0,24);
+          if (!animeId || !episode) throw fail(400,'بيانات الحلقة غير صالحة');
+          await env.DB.prepare('INSERT OR IGNORE INTO user_completed_episodes(user_id,anime_id,episode_number,completed_at) VALUES(?,?,?,?)').bind(user.user_id,animeId,episode,stamp).run();
+          const count=await env.DB.prepare('SELECT COUNT(*) AS n FROM user_completed_episodes WHERE user_id=?').bind(user.user_id).first();
+          return json({ok:true,completedEpisodes:Number(count?.n)||0});
+        }
+        if (action === 'avatar' && parts[3] && request.method === 'GET') {
+          const row=await env.DB.prepare('SELECT path,mime FROM user_avatars WHERE user_id=?').bind(parts[3]).first();
+          if (!row) throw fail(404,'الصورة غير موجودة');
+          const bytes=await createStorage(env).get(row.path);
+          if (!bytes) throw fail(404,'الصورة غير موجودة');
+          return new Response(bytes,{headers:{'Content-Type':row.mime,'Cache-Control':'public, max-age=3600','Access-Control-Allow-Origin':'*','X-Content-Type-Options':'nosniff'}});
+        }
+        if (action === 'avatar' && request.method === 'POST') {
+          const user=await requireUser(), form=await request.formData(), file=form.get('image');
+          if (!file || typeof file.arrayBuffer!=='function') throw fail(400,'اختر صورة أولاً');
+          if (file.size<1 || file.size>2*1024*1024) throw fail(413,'حجم الصورة يجب ألا يتجاوز 2 ميغابايت');
+          const mime=String(file.type||'').toLowerCase(), allowed={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'};
+          if (!allowed[mime]) throw fail(415,'الصيغ المدعومة: JPG وPNG وWebP');
+          const bytes=new Uint8Array(await file.arrayBuffer());
+          const valid=mime==='image/jpeg' ? bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff
+            : mime==='image/png' ? bytes.slice(0,8).join(',')==='137,80,78,71,13,10,26,10'
+            : bytes.length>12&&String.fromCharCode(...bytes.slice(0,4))==='RIFF'&&String.fromCharCode(...bytes.slice(8,12))==='WEBP';
+          if (!valid) throw fail(415,'محتوى الصورة غير صالح');
+          const path='avatars/'+user.user_id+'.'+allowed[mime], storage=createStorage(env), encoded=await storage.encode(bytes);
+          await storage.put(path,encoded);
+          await env.DB.prepare('INSERT INTO user_avatars(user_id,path,mime,updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET path=excluded.path,mime=excluded.mime,updated_at=excluded.updated_at').bind(user.user_id,path,mime,stamp).run();
+          const avatar=new URL('/v1/social/avatar/'+encodeURIComponent(user.user_id)+'?v='+Date.now(),url.origin).href;
+          await env.DB.prepare('UPDATE users SET avatar_url=?,updated_at=? WHERE user_id=?').bind(avatar,stamp,user.user_id).run();
+          return json({avatar});
+        }
+        throw fail(404,'مسار اجتماعي غير معروف');
+      }
       const publicEpisodeRead = request.method === 'GET' && version === 'v1' && resource === 'episode-servers' && /^\d+$/.test(raw || '') && /^\d+(?:\.\d+)?$/.test(url.pathname.split('/').filter(Boolean)[3] || '');
       const publicEpisodeResolve = request.method === 'POST' && version === 'v1' && resource === 'episode-servers' && raw === 'resolve';
       const publicEpisodeStream = version === 'v1' && resource === 'episode-servers' && raw === 'stream' && ['GET','HEAD'].includes(request.method);
