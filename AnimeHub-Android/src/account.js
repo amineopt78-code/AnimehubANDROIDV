@@ -9,7 +9,8 @@ const USER_KEY = 'animehub:account-user';
 const KEYS = {
   saved: 'animehub:saved',
   history: 'animehub:history',
-  discovered: 'animehub:discovered'
+  discovered: 'animehub:discovered',
+  savedState: 'animehub:saved-state'
 };
 
 let initializePromise;
@@ -47,6 +48,7 @@ async function initializeGoogle() {
 function localData() {
   return {
     saved: parse(KEYS.saved, []).filter(value => typeof value === 'string' || typeof value === 'number').map(String),
+    savedState: parse(KEYS.savedState, {}),
     history: parse(KEYS.history, {}),
     discovered: parse(KEYS.discovered, {})
   };
@@ -79,9 +81,24 @@ function mergeDiscovered(left = {}, right = {}) {
   return Object.fromEntries(Object.entries(merged).sort((a, b) => Number(b[1]?.openedAt || 0) - Number(a[1]?.openedAt || 0)).slice(0, 150));
 }
 
+function mergeSaved(a = {}, b = {}) {
+  const states = {};
+  const left = { ...(a.savedState || {}) };
+  const right = { ...(b.savedState || {}) };
+  for (const id of Array.isArray(a.saved) ? a.saved : []) if (!left[String(id)]) left[String(id)] = { saved: true, at: 0 };
+  for (const id of Array.isArray(b.saved) ? b.saved : []) if (!right[String(id)]) right[String(id)] = { saved: true, at: 0 };
+  for (const id of new Set([...Object.keys(left), ...Object.keys(right)])) {
+    const x = left[id], y = right[id];
+    states[id] = Number(y?.at || 0) >= Number(x?.at || 0) ? (y || x) : x;
+  }
+  return { states, saved: Object.keys(states).filter(id => states[id]?.saved) };
+}
+
 function mergeData(a = {}, b = {}) {
+  const saved = mergeSaved(a, b);
   return {
-    saved: [...new Set([...(Array.isArray(a.saved) ? a.saved : []), ...(Array.isArray(b.saved) ? b.saved : [])].map(String))],
+    saved: saved.saved,
+    savedState: saved.states,
     history: mergeHistory(a.history, b.history),
     discovered: mergeDiscovered(a.discovered, b.discovered)
   };
@@ -89,6 +106,7 @@ function mergeData(a = {}, b = {}) {
 
 function applyData(data) {
   write(KEYS.saved, JSON.stringify(Array.isArray(data?.saved) ? data.saved : []));
+  write(KEYS.savedState, JSON.stringify(data?.savedState && typeof data.savedState === 'object' ? data.savedState : {}));
   write(KEYS.history, JSON.stringify(data?.history && typeof data.history === 'object' ? data.history : {}));
   write(KEYS.discovered, JSON.stringify(data?.discovered && typeof data.discovered === 'object' ? data.discovered : {}));
 }
@@ -107,6 +125,12 @@ function clearSession() {
 }
 
 export const getAccountUser = () => parse(USER_KEY, null);
+
+export function recordSavedChange(id, saved) {
+  const state = parse(KEYS.savedState, {});
+  state[String(id)] = { saved: Boolean(saved), at: Date.now() };
+  write(KEYS.savedState, JSON.stringify(state));
+}
 
 export async function signInWithGoogle() {
   await initializeGoogle();
