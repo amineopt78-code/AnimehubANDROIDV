@@ -1068,16 +1068,32 @@ export default {
             const rows=await env.DB.prepare(`SELECT c.id,c.body,c.created_at,u.user_id,u.username,u.display_name,u.avatar_url
               FROM episode_comments c JOIN users u ON u.id=c.author_id
               WHERE c.anime_id=? AND c.episode_number=? ORDER BY c.id DESC LIMIT 100`).bind(animeId,episode).all();
-            return json({items:rows.results.reverse().map(row=>({id:row.id,text:row.body,createdAt:row.created_at,user:{id:row.user_id,username:row.username,name:row.display_name,avatar:row.avatar_url||''}}))});
+            const replyRows=await env.DB.prepare(`SELECT r.id,r.comment_id,r.body,r.created_at,u.user_id,u.username,u.display_name,u.avatar_url
+              FROM episode_comment_replies r JOIN users u ON u.id=r.author_id
+              WHERE r.anime_id=? AND r.episode_number=? ORDER BY r.id ASC LIMIT 300`).bind(animeId,episode).all();
+            const replies=new Map();
+            for(const row of replyRows.results){const list=replies.get(row.comment_id)||[];list.push({id:row.id,text:row.body,createdAt:row.created_at,user:{id:row.user_id,username:row.username,name:row.display_name,avatar:row.avatar_url||''}});replies.set(row.comment_id,list);}
+            return json({items:rows.results.reverse().map(row=>({id:row.id,text:row.body,createdAt:row.created_at,user:{id:row.user_id,username:row.username,name:row.display_name,avatar:row.avatar_url||''},replies:replies.get(row.id)||[]}))});
           }
           if (request.method === 'POST') {
             const user=await requireUser(), body=await authBody(request), text=String(body.text||'').trim();
-            if (!text || text.length>1000) throw fail(400,'اكتب تعليقاً من 1 إلى 1000 حرف');
+            if (!text || text.length>1000) throw fail(400,'اكتب نصاً من 1 إلى 1000 حرف');
+            const parentCommentId=body.parentCommentId==null?null:Number(body.parentCommentId);
+            if(parentCommentId!==null){
+              if(!Number.isSafeInteger(parentCommentId)||parentCommentId<=0)throw fail(400,'التعليق المراد الرد عليه غير صالح');
+              const parent=await env.DB.prepare('SELECT id FROM episode_comments WHERE id=? AND anime_id=? AND episode_number=?').bind(parentCommentId,animeId,episode).first();
+              if(!parent)throw fail(404,'التعليق الأصلي غير موجود');
+              const recent=await env.DB.prepare("SELECT COUNT(*) AS n FROM episode_comment_replies WHERE author_id=? AND created_at>?").bind(user.id,new Date(Date.now()-60000).toISOString()).first();
+              if(Number(recent?.n||0)>=10)throw fail(429,'انتظر قليلاً قبل إضافة رد آخر');
+              const row=await env.DB.prepare('INSERT INTO episode_comment_replies(comment_id,anime_id,episode_number,author_id,body,created_at) VALUES(?,?,?,?,?,?) RETURNING id,body,created_at')
+                .bind(parentCommentId,animeId,episode,user.id,text,stamp).first();
+              return json({item:{id:row.id,text:row.body,createdAt:row.created_at,user:{id:user.user_id,username:user.username,name:user.display_name,avatar:user.avatar_url||''}}},201);
+            }
             const recent=await env.DB.prepare("SELECT COUNT(*) AS n FROM episode_comments WHERE author_id=? AND created_at>?").bind(user.id,new Date(Date.now()-60000).toISOString()).first();
             if (Number(recent?.n||0)>=5) throw fail(429,'انتظر قليلاً قبل إضافة تعليق آخر');
             const row=await env.DB.prepare('INSERT INTO episode_comments(anime_id,episode_number,author_id,body,created_at) VALUES(?,?,?,?,?) RETURNING id,body,created_at')
               .bind(animeId,episode,user.id,text,stamp).first();
-            return json({item:{id:row.id,text:row.body,createdAt:row.created_at,user:{id:user.user_id,username:user.username,name:user.display_name,avatar:user.avatar_url||''}}},201);
+            return json({item:{id:row.id,text:row.body,createdAt:row.created_at,user:{id:user.user_id,username:user.username,name:user.display_name,avatar:user.avatar_url||''},replies:[]}},201);
           }
         }
         if (action === 'favorites' || action === 'library') {
