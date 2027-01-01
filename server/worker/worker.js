@@ -932,18 +932,18 @@ export default {
         });
         if (!source.ok) throw fail(502, 'تعذر جلب أخبار Crunchyroll (HTTP ' + source.status + ')');
         const html = await source.text();
-        const decode = value => String(value || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#(\\d+);/g, (_, n) => String.fromCharCode(Number(n)));
-        const strip = value => decode(String(value || '').replace(/<script\\b[\\s\\S]*?<\\/script>/gi, ' ').replace(/<style\\b[\\s\\S]*?<\\/style>/gi, ' ').replace(/<[^>]+>/g, ' ')).replace(/\\s+/g, ' ').trim();
+        const decode = value => String(value || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)));
+        const strip = value => decode(String(value || '').replace(/<script\b[\s\S]*?<\/script>/gi, ' ').replace(/<style\b[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
         const found = new Map();
-        for (const match of html.matchAll(/<a\\b([^>]*href=["']([^"']*\\/news\\/[^"']+)["'][^>]*)>([\\s\\S]*?)<\\/a>/gi)) {
+        for (const match of html.matchAll(/<a\b([^>]*href=["']([^"']*\/news\/[^"']+)["'][^>]*)>([\s\S]*?)<\/a>/gi)) {
           const href = match[2].startsWith('http') ? match[2] : 'https://www.crunchyroll.com' + (match[2].startsWith('/') ? '' : '/') + match[2];
           let parsed;
           try { parsed = new URL(href); } catch { continue; }
-          if (parsed.hostname !== 'www.crunchyroll.com' || !/^\\/news\\//.test(parsed.pathname) || parsed.pathname === '/news/' || parsed.pathname === '/news/latest/') continue;
+          if (parsed.hostname !== 'www.crunchyroll.com' || !/^\/news\//.test(parsed.pathname) || parsed.pathname === '/news/' || parsed.pathname === '/news/latest/') continue;
           const title = strip(match[3]);
           if (!title || title.length < 12 || /^(latest news|read more|more)$/i.test(title)) continue;
           const pos = match.index || 0, context = html.slice(Math.max(0, pos - 1800), Math.min(html.length, pos + 2200));
-          const date = context.match(/<time[^>]*datetime=["']([^"']+)["']/i)?.[1] || context.match(/(?:datePublished|publishedTime)["']?\\s*[:=]\\s*["']([^"']+)["']/i)?.[1] || '';
+          const date = context.match(/<time[^>]*datetime=["']([^"']+)["']/i)?.[1] || context.match(/(?:datePublished|publishedTime)["']?\s*[:=]\s*["']([^"']+)["']/i)?.[1] || '';
           const imageRaw = context.match(/<img[^>]+(?:src|data-src)=["']([^"']+)["']/i)?.[1] || '';
           const image = imageRaw.startsWith('//') ? 'https:' + imageRaw : imageRaw.startsWith('/') ? 'https://www.crunchyroll.com' + imageRaw : imageRaw;
           const key = parsed.href.split('?')[0];
