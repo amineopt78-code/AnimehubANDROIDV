@@ -407,3 +407,14 @@ main{min-height:calc(100dvh - 68px)}#schedule-panel,#extra-page,#catalog-panel{m
 .comment-compose-cancel{width:100%;padding:10px}
 .spoiler-reveal{padding:8px 11px;border:1px solid #d99b3d66;border-radius:9px;background:#392b1d;color:#ffd79a;font-size:12px}
 .spoiler-text{padding:10px;border-radius:10px;background:#292033}
+ 
+/* Raise the requested navigation bars slightly without changing page layout. */
+.topbar{
+  transform:translateY(-8px);
+  margin-bottom:-8px;
+}
+.episode-page-header,
+.comments-page-header{
+  transform:translateY(-8px);
+  margin-bottom:-6px;
+}
