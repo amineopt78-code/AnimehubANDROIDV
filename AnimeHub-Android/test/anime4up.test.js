@@ -277,3 +277,21 @@ test('links(): HTTP 429 من endpoint يوقف بقية الطلبات برسا�
   assert.deepEqual(links, []);
   assert.match(notes.join(' '), /429/);
 });
+test('مستخرجات Anime4up الإضافية: استخراج مصادر HTML5 المباشرة فقط مع Referer، دون إرجاع صفحة المشغّل', async () => {
+  const hosts = ['krakenfiles.com', 'www.mp4upload.com', 'lulustream.com', 'streamhg.com', 'streamwish.to', 'mixdrop.ag', 'earnvids.com', 'morencius.com'];
+  for (const [index, host] of hosts.entries()) {
+    const media = `https://cdn.test/${index}.m3u8?token=ok`;
+    const r = resolverFor([[new RegExp(host.replace(/[.*+?^${}()|[\]\\\\]/g, '\\\\$&')), ok(`<html><video controls><source src="${media}" type="application/x-mpegURL"></video></html>`)]]);
+    const out = await r.players.resolve(`https://${host}/embed/${index}`, { label: host, referer: `${H}/episode/e/` });
+    assert.deepEqual(out.links.map(link => [link.url, link.kind]), [[media, 'hls']], host);
+    assert.equal(out.links[0].headers.Referer, `https://${host}/`, host);
+    assert.ok(!out.links[0].url.includes('/embed/'), host);
+  }
+});
+
+test('مستخرج HTML5 يرفض HTTP وروابط صفحات المشغّل وiframe', async () => {
+  const r = resolverFor([[/krakenfiles\.com/, ok('<iframe src="https://other.test/player"></iframe><video src="http://cdn.test/file.mp4"></video>')]]);
+  const out = await r.players.resolve('https://krakenfiles.com/embed/blocked', { label: 'KrakenFiles', referer: H });
+  assert.deepEqual(out.links, []);
+  assert.match(out.notes.join(' '), /لم يظهر رابط وسائط مباشر/);
+});
