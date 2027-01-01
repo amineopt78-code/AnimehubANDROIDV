@@ -220,7 +220,7 @@ test('Anime4up is fetched by Worker, persisted in D1, and served from its 24h ca
     if (url.hostname === 'animee4up.com' && url.pathname === '/episode/sample-1/' && init.method !== 'POST') {
       return new Response('<div id="ep-comments" data-ep="777"></div><li data-watch="token"><span class="watch-server-name">MegaMax</span></li>', { status: 200 });
     }
-    if (url.hostname === 'animee4up.com' && url.searchParams.has('a4sl_media=1') && init.method === 'POST') {
+    if (url.hostname === 'animee4up.com' && url.searchParams.get('a4sl_media') === '1' && init.method === 'POST') {
       return Response.json({ play });
     }
     return new Response('', { status: 404 });
