@@ -924,7 +924,7 @@ export default {
       let storage = null;
       const getStorage = () => storage || (storage = createStorage(env));
       if (newsRoute) {
-        const cacheKey = 'https://animehub-cache.internal/v1/news';
+        const cacheKey = 'https://animehub-cache.internal/v1/news?translation=v2';
         const cached = await caches.default.match(cacheKey);
         if (cached) return cached;
 
