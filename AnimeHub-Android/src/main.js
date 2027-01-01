@@ -1780,7 +1780,7 @@ $('#menu-toggle').addEventListener('click', () => $('#side-drawer').classList.co
 $('#drawer-backdrop').addEventListener('click', closeDrawer);
 function formatWatchTime(seconds=0) { const total=Math.max(0,Math.floor(Number(seconds)||0)),h=Math.floor(total/3600),m=Math.floor((total%3600)/60);return h?h+' ساعة '+m+' دقيقة':m+' دقيقة'; }
 async function compressAvatarImage(file) {
- if (!file || !/^image\\/(jpeg|png|webp)$/.test(file.type)) throw new Error('اختر صورة JPG أو PNG أو WebP');
+ if (!file || !/^image\/(jpeg|png|webp)$/.test(file.type)) throw new Error('اختر صورة JPG أو PNG أو WebP');
  if (file.size > 12 * 1024 * 1024) throw new Error('حجم الصورة الأصلية كبير؛ الحد 12MB');
  if (typeof createImageBitmap !== 'function') throw new Error('هذا الجهاز لا يدعم ضغط الصور؛ حدّث التطبيق');
  const bitmap = await createImageBitmap(file);
