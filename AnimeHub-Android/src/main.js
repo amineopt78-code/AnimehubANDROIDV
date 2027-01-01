@@ -7,7 +7,7 @@ import { createWitanime } from './sources/witanime.js';
 import { createAnime4up } from './sources/anime4up.js';
 import { discoverSources, isArabicTrack, listEpisodes, seedEpisodeLists } from './anivexa.js';
 import { allRecords, saveRecord, isFresh, serverRecord, publishRecord } from './records.js';
-import { resolveAniListId, searchAniList, preferLocal, browseAniList, browseAiringSchedule, fetchAnime } from './anilist.js';
+import { resolveAniListId, searchAniList, preferLocal, browseAniList, browseAiringSchedule, browseUpcomingAnime, fetchAnime } from './anilist.js';
 import { resolveMediaFireUrl } from './mediafire-resolver.js';
 import { loadEpisodeList, providerEpisodeNumbers } from './episodes.js';
 import { rankSources, findUsable } from './source-subtitle.js';
@@ -1828,6 +1828,67 @@ function renderMalStatsPage() {
   document.querySelectorAll('.mal-top-tab').forEach(button => button.addEventListener('click', () => loadMalTop(button.dataset.malCategory)));
   loadMalTop('all');
 }
+
+let upcomingRequest = 0;
+let upcomingItems = [];
+let upcomingFilter = 'ALL';
+function upcomingDate(item) {
+  const d = item.startDate || {};
+  if (!d.year) return 'موعد الإصدار غير محدد';
+  const date = new Date(d.year, Math.max(0,(d.month || 1)-1), d.day || 1);
+  return new Intl.DateTimeFormat('ar', { year:'numeric', month:'long', ...(d.day ? {day:'numeric'} : {}) }).format(date);
+}
+function renderUpcomingList() {
+  const host = $('#upcoming-list');
+  if (!host) return;
+  const formats = {TV:'مسلسل',TV_SHORT:'مسلسل قصير',MOVIE:'فيلم',OVA:'OVA',ONA:'ONA',SPECIAL:'خاص',MUSIC:'موسيقى'};
+  const list = upcomingItems.filter(item => upcomingFilter === 'ALL' || item.format === upcomingFilter);
+  host.innerHTML = list.length ? list.map(item => `
+    <article class="upcoming-card">
+      ${item.poster ? '<img loading="lazy" src="'+escapeHtml(item.poster)+'" alt="">' : '<div class="upcoming-no-poster">✦</div>'}
+      <div class="upcoming-copy">
+        <b>${escapeHtml(item.title)}</b>
+        ${item.titleNative && item.titleNative !== item.title ? '<small>'+escapeHtml(item.titleNative)+'</small>' : ''}
+        <span class="upcoming-type">${escapeHtml(formats[item.format] || item.format)}</span>
+        <strong>موعد الإصدار: ${escapeHtml(upcomingDate(item))}</strong>
+        <small>${item.episodes ? escapeHtml(item.episodes+' حلقة')+' · ' : ''}${item.score ? '★ '+escapeHtml(item.score+'%') : 'لم يحدد التقييم'}</small>
+      </div>
+    </article>`).join('') : '<div class="page-empty">لا توجد أعمال ضمن هذا التصنيف حالياً.</div>';
+}
+async function renderUpcomingPage() {
+  const host = $('#extra-content');
+  const request = ++upcomingRequest;
+  upcomingFilter = 'ALL';
+  host.innerHTML = `
+    <section class="upcoming-page" dir="rtl">
+      <div class="upcoming-intro"><span>UPCOMING ANIME</span><p>تابع الأنميات والأفلام القادمة ومواعيد عرضها.</p></div>
+      <div class="upcoming-tabs">
+        <button class="active" data-format="ALL">الكل</button>
+        <button data-format="TV">مسلسلات</button>
+        <button data-format="MOVIE">أفلام</button>
+        <button data-format="OVA">OVA</button>
+        <button data-format="ONA">ONA</button>
+        <button data-format="SPECIAL">خاصة</button>
+      </div>
+      <div id="upcoming-list"><div class="page-empty">جارٍ تحميل الأعمال المنتظرة...</div></div>
+      <p class="upcoming-source">المصدر: AniList · يتم تحديث البيانات تلقائياً.</p>
+    </section>`;
+  host.querySelectorAll('[data-format]').forEach(button => button.addEventListener('click', () => {
+    upcomingFilter = button.dataset.format;
+    host.querySelectorAll('[data-format]').forEach(tab => tab.classList.toggle('active', tab === button));
+    renderUpcomingList();
+  }));
+  try {
+    upcomingItems = await browseUpcomingAnime();
+    if (request !== upcomingRequest || state.page !== 'upcoming') return;
+    renderUpcomingList();
+  } catch (error) {
+    if (request !== upcomingRequest) return;
+    $('#upcoming-list').innerHTML = '<div class="page-empty">تعذر تحميل الأنميات المنتظرة حالياً.<br><small>'+escapeHtml(error.message || 'تحقق من الاتصال ثم أعد المحاولة.')+'</small><br><button class="secondary-btn" id="upcoming-retry">إعادة المحاولة</button></div>';
+    $('#upcoming-retry')?.addEventListener('click', renderUpcomingPage);
+  }
+}
+
 function showExtraPage(page) {
   const pages = {
     stats: ['الإحصائيات العالمية',''],
@@ -1837,6 +1898,7 @@ function showExtraPage(page) {
   };
   $('#extra-title').textContent = pages[page]?.[0] || '';
   if (page === 'stats') { renderMalStatsPage(); return; }
+  if (page === 'upcoming') { renderUpcomingPage(); return; }
   $('#extra-content').innerHTML = '<div class="coming-soon-panel"><span class="coming-soon-icon">✦</span><h3>'+escapeHtml(pages[page]?.[0]||'')+'</h3><p>'+escapeHtml(pages[page]?.[1]||'قريباً')+'</p><span class="coming-soon-label">قريباً</span></div>';
 }
 function showAppPage(page) {
