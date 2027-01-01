@@ -1,6 +1,7 @@
 import './style.css';
 import Hls from 'hls.js';
 import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
+import { StatusBar, Style } from '@capacitor/status-bar';
 import { createNativeLoader } from './native-hls.js';
 import { deliverToPlayer, sanitizeHeaders } from './playback.js';
 import { createWitanime } from './sources/witanime.js';
@@ -28,6 +29,13 @@ import { getCurrentUser, restoreSession, registerAccount, loginAccount, updateAc
 // روابط المكتبة من شبكة AniZone، وخوادمها قد تشترط هذا الـReferer.
 const DEFAULT_REFERER = 'https://anizone.to/';
 const DEFAULT_REFERERS = { anizone: DEFAULT_REFERER };
+
+// Keep the Android notification/status bar outside the WebView content area.
+if (Capacitor.isNativePlatform()) {
+  StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
+  StatusBar.setStyle({ style: Style.Light }).catch(() => {});
+  StatusBar.setBackgroundColor({ color: '#090910' }).catch(() => {});
+}
 
 // Witanime's own server list is queried directly; Mega URLs are handed to AZ Player
 // unchanged so its native Mega resolver can use the fragment decryption key.
@@ -349,9 +357,10 @@ function playEpisode(a, number) {
   const url = a.links?.[number] || '';
   destroyPlayer();
   state.currentEpisode=String(number);
-  $('#modal-body').innerHTML = `<div class="episode-page" dir="rtl"><header class="episode-page-header"><button id="episode-back" class="secondary-btn">‹ صفحة الأنمي</button><strong>${escapeHtml(a.title||'')}</strong><button id="episode-comments-toggle" class="primary-btn">التعليقات</button></header><div id="player-area"></div><section id="episode-comments" class="episode-comments hidden"><h3>تعليقات الحلقة ${escapeHtml(number)}</h3><div id="episode-comments-list"><div class="loading">جارٍ تحميل التعليقات...</div></div><form id="episode-comment-form" class="episode-comment-form"><textarea name="text" maxlength="1000" placeholder="اكتب تعليقك..." required></textarea><button class="primary-btn" type="submit">إرسال التعليق</button><small id="comment-status"></small></form></section></div>`;
+  $('#modal-body').innerHTML = `<div id="episode-page" class="episode-page" dir="rtl"><header class="episode-page-header"><button id="episode-back" class="secondary-btn">‹ صفحة الأنمي</button><strong>${escapeHtml(a.title||'')}</strong><button id="episode-comments-toggle" class="primary-btn">التعليقات</button></header><div id="player-area"></div></div><section id="episode-comments-page" class="comments-page hidden" dir="rtl"><header class="comments-page-header"><button id="episode-comments-back" class="secondary-btn">‹ العودة للحلقة</button><strong>تعليقات الحلقة ${escapeHtml(number)}</strong><span></span></header><div id="episode-comments-list"><div class="loading">جارٍ تحميل التعليقات...</div></div><form id="episode-comment-form" class="episode-comment-form"><textarea name="text" maxlength="1000" placeholder="اكتب تعليقك..." required></textarea><button class="primary-btn" type="submit">إرسال التعليق</button><small id="comment-status"></small></form></section>`;
   $('#episode-back').onclick=()=>{destroyPlayer();openAnime(a.id);};
-  $('#episode-comments-toggle').onclick=()=>{const panel=$('#episode-comments');panel.classList.toggle('hidden');if(!panel.classList.contains('hidden')){loadEpisodeComments(a,number);panel.scrollIntoView({behavior:'smooth',block:'start'});}};
+  $('#episode-comments-toggle').onclick=()=>{ $('#episode-page').classList.add('hidden'); $('#episode-comments-page').classList.remove('hidden'); loadEpisodeComments(a,number); };
+  $('#episode-comments-back').onclick=()=>{ $('#episode-comments-page').classList.add('hidden'); $('#episode-page').classList.remove('hidden'); };
   $('#episode-comment-form').addEventListener('submit',async event=>{event.preventDefault();const form=event.currentTarget,status=$('#comment-status'),button=form.querySelector('button');if(!getCurrentUser()){status.textContent='سجّل الدخول أولاً لإضافة تعليق.';return;}button.disabled=true;status.textContent='جارٍ إرسال التعليق...';try{await postEpisodeComment(a.id,number,form.elements.text.value);form.reset();status.textContent='تم نشر التعليق.';await loadEpisodeComments(a,number);}catch(error){status.textContent=error.message;}finally{button.disabled=false;}});
   $('#player-area').innerHTML = `
     <div class="episode-nav episode-nav-top"><button id="prev-episode" class="secondary-btn">الحلقة السابقة</button><strong>الحلقة ${escapeHtml(number)}</strong><button id="next-episode" class="secondary-btn">الحلقة التالية</button></div>
