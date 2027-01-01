@@ -24,7 +24,7 @@ async function googleKeys() {
   if (!response.ok) throw fail(503, 'تعذر التحقق من Google حالياً');
   const body = await response.json();
   cachedKeys = body.keys || [];
-  const age = Number(response.headers.get('cache-control')?.match(/max-age=(\\d+)/)?.[1] || 300);
+  const age = Number(response.headers.get('cache-control')?.match(/max-age=(\d+)/)?.[1] || 300);
   keysUntil = Date.now() + Math.min(3600, Math.max(60, age)) * 1000;
   return cachedKeys;
 }
@@ -45,8 +45,8 @@ export async function verifyGoogleIdToken(token, audience) {
   const now = Math.floor(Date.now() / 1000);
   const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
   if (!valid || !['accounts.google.com', 'https://accounts.google.com'].includes(claims.iss) ||
-      !audiences.includes(audience) || !claims.sub || claims.exp <= now ||
-      (claims.iat && claims.iat > now + 60) || claims.email_verified !== true) {
+      !audiences.includes(audience) || !claims.sub || !Number.isFinite(Number(claims.exp)) || Number(claims.exp) <= now ||
+      (claims.iat && Number(claims.iat) > now + 60) || claims.email_verified !== true) {
     throw fail(401, 'تعذر التحقق من حساب Google');
   }
   return {
@@ -75,7 +75,7 @@ export async function createGoogleSession(env, idToken) {
 }
 
 export async function authenticateAccount(request, env) {
-  const token = String(request.headers.get('Authorization') || '').replace(/^Bearer\\s+/i, '');
+  const token = String(request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
   if (!/^[a-f0-9]{64}$/.test(token)) throw fail(401, 'يلزم تسجيل الدخول');
   const tokenHash = await sha256(token);
   const row = await env.DB.prepare(`SELECT u.google_sub,u.email,u.name,u.picture,s.expires_at
