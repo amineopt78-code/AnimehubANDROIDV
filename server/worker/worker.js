@@ -233,22 +233,46 @@ async function fetchAnime4upEpisode(titles,episode) {
  return {episodeUrl:finalUrl,items:unique};
 }
 async function cacheAnime4upEpisode(env,animeId,episode,found) {
+ // لا نمسح نسخة سليمة بنتيجة فارغة؛ نحدّث الكاش فقط بعد استخراج سيرفر واحد صالح على الأقل.
+ if(!Array.isArray(found.items)||!found.items.length) throw fail(404,'لم تظهر روابط صالحة للحفظ من Anime4up');
  const stamp=new Date().toISOString();
  const statements=[env.DB.prepare('DELETE FROM anime4up_episode_servers WHERE anime_id=? AND episode_number=?').bind(animeId,episode)];
- for(const item of found.items) statements.push(env.DB.prepare('INSERT INTO anime4up_episode_servers (anime_id,episode_number,quality,original_url,resolved_url,referer,source_episode_url,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)').bind(animeId,episode,item.label,item.url,item.url,item.referer,found.episodeUrl,stamp,stamp));
- // A marker row records successful lookup even when Anime4up has no usable servers.
+ for(const item of found.items) {
+  statements.push(env.DB.prepare('INSERT INTO anime4up_episode_servers (anime_id,episode_number,quality,original_url,resolved_url,referer,source_episode_url,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)').bind(animeId,episode,item.label,item.url,item.url,item.referer,found.episodeUrl,stamp,stamp));
+  // نسخة احتياطية دائمة: لا تُحذف عند انتهاء TTL ولا عند فشل تحديث Anime4up.
+  statements.push(env.DB.prepare(`INSERT INTO anime4up_episode_servers_archive (anime_id,episode_number,quality,original_url,resolved_url,referer,source_episode_url,created_at,updated_at)
+   VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(anime_id,episode_number,quality) DO UPDATE SET
+   original_url=excluded.original_url,resolved_url=excluded.resolved_url,referer=excluded.referer,
+   source_episode_url=excluded.source_episode_url,updated_at=excluded.updated_at`).bind(animeId,episode,item.label,item.url,item.url,item.referer,found.episodeUrl,stamp,stamp));
+ }
  statements.push(env.DB.prepare('INSERT INTO anime4up_episode_servers (anime_id,episode_number,quality,original_url,resolved_url,referer,source_episode_url,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)').bind(animeId,episode,'__CHECKED__','', '', '',found.episodeUrl,stamp,stamp));
  await env.DB.batch(statements);
  return stamp;
 }
+const anime4upRowsToItems = rows => rows.filter(x=>x.quality!=='__CHECKED__').map(x=>({
+ label:x.quality,originalUrl:x.original_url,resolvedUrl:x.resolved_url,referer:x.referer,
+ sourceEpisodeUrl:x.source_episode_url,updatedAt:x.updated_at
+}));
 async function readOrFetchAnime4up(env,animeId,episode,titles) {
- const rows=await env.DB.prepare('SELECT quality,original_url,resolved_url,referer,source_episode_url,updated_at FROM anime4up_episode_servers WHERE anime_id=? AND episode_number=? ORDER BY updated_at DESC').bind(animeId,episode).all();
- const marker=rows.results.find(x=>x.quality==='__CHECKED__');
+ const rows=(await env.DB.prepare('SELECT quality,original_url,resolved_url,referer,source_episode_url,updated_at FROM anime4up_episode_servers WHERE anime_id=? AND episode_number=? ORDER BY updated_at DESC').bind(animeId,episode).all()).results;
+ const archive=(await env.DB.prepare('SELECT quality,original_url,resolved_url,referer,source_episode_url,updated_at FROM anime4up_episode_servers_archive WHERE anime_id=? AND episode_number=? ORDER BY updated_at DESC').bind(animeId,episode).all()).results;
+ const marker=rows.find(x=>x.quality==='__CHECKED__');
  const age=marker?Date.now()-Date.parse(marker.updated_at):Infinity;
- if(marker&&age>=0&&age<24*60*60*1000) return {items:rows.results.filter(x=>x.quality!=='__CHECKED__').map(x=>({label:x.quality,originalUrl:x.original_url,resolvedUrl:x.resolved_url,referer:x.referer,sourceEpisodeUrl:x.source_episode_url,updatedAt:x.updated_at})),checkedAt:marker.updated_at,cached:true};
- const found=await fetchAnime4upEpisode(titles,episode);
- const checkedAt=await cacheAnime4upEpisode(env,animeId,episode,found);
- return {items:found.items.map(x=>({label:x.label,originalUrl:x.url,resolvedUrl:x.url,referer:x.referer,sourceEpisodeUrl:x.sourceEpisodeUrl,updatedAt:checkedAt})),checkedAt,cached:false};
+ const freshItems=anime4upRowsToItems(rows);
+ if(marker&&age>=0&&age<24*60*60*1000&&freshItems.length) return {items:freshItems,checkedAt:marker.updated_at,cached:true};
+ try {
+  const found=await fetchAnime4upEpisode(titles,episode);
+  if(!found.items.length) throw fail(404,'لم تظهر روابط صالحة للحلقة في Anime4up');
+  let checkedAt=new Date().toISOString(),storageError='';
+  try { checkedAt=await cacheAnime4upEpisode(env,animeId,episode,found); }
+  catch(error) { storageError='D1_FAILED'; console.error('anime4up D1_FAILED',error.message); }
+  return {items:found.items.map(x=>({label:x.label,originalUrl:x.url,resolvedUrl:x.url,referer:x.referer,sourceEpisodeUrl:x.sourceEpisodeUrl,updatedAt:checkedAt})),checkedAt,cached:false,...(storageError?{code:storageError}:{})};
+ } catch(error) {
+  // عند تعطل الموقع أو فشل التحديث، نُرجع آخر نسخة سليمة من D1 ثم من الأرشيف الدائم.
+  const staleItems=freshItems.length?freshItems:anime4upRowsToItems(archive);
+  if(staleItems.length) return {items:staleItems,checkedAt:marker?.updated_at||staleItems[0].updatedAt||'',cached:true,stale:true,sourceUnavailable:true,error:error.message||'تعذر تحديث Anime4up'};
+  throw error;
+ }
 }
 
 const WITCHER_PROJECT = 'animewitcher-1c66d';
