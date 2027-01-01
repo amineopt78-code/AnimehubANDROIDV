@@ -99,15 +99,15 @@ export function createAnime4up({ request, baseUrl = BASE }) {
         const parsed = new URL(href);
         const path = parsed.pathname.toLowerCase();
         if (/\/(?:episode|watch)\//.test(path) || path === '/' || /\.(?:jpg|jpeg|png|webp|svg)$/i.test(path)) continue;
-        // Match the original provider's anime-card-themex / anime-card-title result cards.
-        const context = html.slice(Math.max(0, a.index - 1800), Math.min(html.length, a.index + 700));
-        if (!/anime-card-themex|anime-card-title/i.test(context)) continue;
-        const candidateTitle = a.title || parsed.pathname.split('/').filter(Boolean).pop().replace(/[-_]+/g, ' ');
-        const score = titleScore(query, candidateTitle, parsed.pathname);
-        if (score < 43) continue;
+        // Anime4up changes its card markup between theme versions. Treat card
+        // classes as a ranking hint, never as a hard requirement.
+        const context = html.slice(Math.max(0, a.index - 2200), Math.min(html.length, a.index + 900));
+        const cardTitle = context.match(/class=["'][^"']*anime-card-title[^"']*["'][^>]*>[\\s\\S]{0,900}?<h3[^>]*>\\s*<a[^>]*>([\\s\\S]*?)<\\/a>/i)?.[1];
+        const candidateTitle = text(cardTitle) || a.title || parsed.pathname.split('/').filter(Boolean).pop().replace(/[-_]+/g, ' ');
+        const score = Math.max(titleScore(query, candidateTitle, parsed.pathname), titleScore(query, a.title, parsed.pathname));
+        if (score < 35) continue;
         const previous = ranked.get(href);
-        const adjusted = score + (/anime-card-title/i.test(context) ? 8 : 0);
-        if (!previous || adjusted > previous.score) ranked.set(href, { href, score: adjusted });
+        const adjusted = score + (/anime-card-themex|anime-card-title/i.test(context) ? 8 : 0);
       }
     }
     return [...ranked.values()].sort((a, b) => b.score - a.score)[0]?.href || '';
@@ -122,10 +122,13 @@ export function createAnime4up({ request, baseUrl = BASE }) {
     const animeUrl = await searchAnime(names);
     if (!animeUrl) { cache.set(key, ''); return ''; }
     const anime = http.requireOk(await http.get(animeUrl, { headers: docHeaders(base + '/') }), 'صفحة الأنمي');
-    let episodeLinks = anchors(anime.data).filter(a => /\/episode\//i.test(a.href));
-    const first = anime.data.match(/class=["'][^"']*anime-first-ep[^"']*["'][^>]*href=["']([^"']+)["']/i)?.[1]
-      || anime.data.match(/<a\b[^>]*href=["']([^"']+)["'][^>]*class=["'][^"']*anime-first-ep/i)?.[1]
-      || anime.data.match(/id=["']episodesList["'][\s\S]{0,5000}?<a\b[^>]*href=["']([^"']+)["']/i)?.[1];
+    const animeHtml = String(anime.data || '');
+    const listStart = animeHtml.search(/id=["']episodesList["']/i);
+    const episodeRegion = listStart >= 0 ? animeHtml.slice(listStart, listStart + 50000) : animeHtml;
+    let episodeLinks = anchors(episodeRegion).filter(a => /\\/episode\\//i.test(a.href));
+    const first = animeHtml.match(/class=["'][^"']*anime-first-ep[^"']*["'][^>]*href=["']([^"']+)["']/i)?.[1]
+      || animeHtml.match(/<a\\b[^>]*href=["']([^"']+)["'][^>]*class=["'][^"']*anime-first-ep/i)?.[1]
+      || episodeLinks[0]?.href;
     const pickEpisode = list => list.map(a => ({
       ...a, url: safeUrl(a.href, animeUrl, [baseHost]), number: episodeNumber(a.title + ' ' + a.href)
     })).find(a => a.url && a.number === ep);
@@ -136,9 +139,12 @@ export function createAnime4up({ request, baseUrl = BASE }) {
       const epPage = safeUrl(first, animeUrl, [baseHost]);
       if (epPage) {
         const page = http.requireOk(await http.get(epPage, { headers: docHeaders(animeUrl) }), 'قائمة الحلقات');
-        const sidebar = page.data.match(/<ul\b[^>]*class=["'][^"']*all-episodes-list[^"']*["'][^>]*>([\s\S]*?)<\/ul>/i)?.[1];
-        const listed = anchors(sidebar || page.data).filter(a => /\/episode\//i.test(a.href));
+        const pageHtml = String(page.data || '');
+        const sidebarStart = pageHtml.search(/class=["'][^"']*all-episodes-list/i);
+        const sidebarRegion = sidebarStart >= 0 ? pageHtml.slice(sidebarStart, sidebarStart + 50000) : pageHtml;
+        const listed = anchors(sidebarRegion).filter(a => /\\/episode\\//i.test(a.href));
         match = pickEpisode(listed);
+        if (!match) match = pickEpisode(anchors(pageHtml).filter(a => /\\/episode\\//i.test(a.href)));
       }
     }
     const result = match?.url || '';
