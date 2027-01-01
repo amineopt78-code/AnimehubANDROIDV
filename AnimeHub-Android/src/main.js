@@ -748,7 +748,7 @@ function playEpisode(a, number) {
 
   // السيرفرات الخارجية المدعومة القادمة من الكاش السحابي فقط (provider = animehub). بقية مصادر Anivexa لا تمر من هنا.
   const CLOUD_SERVER_TYPES = ['PD', 'MF', 'MF2', 'GOFILE', 'STREAMWISH', 'VIDHIDE', 'MEGA', 'VOE', 'ANIME4UP', 'WITANIME_YONAPLAY', 'WITANIME_GOOGLE', 'WITANIME_HGCLOUD', 'WITANIME_4SHARED'];
-  const CLOUD_SERVER_LABELS = { PD: 'PD', MF: 'MF', MF2: 'MF2', GOFILE: 'GoFile', STREAMWISH: 'StreamWish', VIDHIDE: 'VidHide', MEGA: 'MegaMax', VOE: 'Voe.sx', ANIME4UP: 'Anime4up', WITANIME_YONAPLAY: 'YonaPlay', WITANIME_GOOGLE: 'Google', WITANIME_HGCLOUD: 'HGCloud', WITANIME_4SHARED: '4Shared' };
+  const CLOUD_SERVER_LABELS = { PD: 'PD', MF: 'MF', MF2: 'MF2', GOFILE: 'GoFile', STREAMWISH: 'StreamWish', VIDHIDE: 'VidHide', MEGA: 'MegaMax', VOE: 'Voe.sx', ANIME4UP: 'مصادر أخرى', WITANIME_YONAPLAY: 'YonaPlay', WITANIME_GOOGLE: 'Google', WITANIME_HGCLOUD: 'HGCloud', WITANIME_4SHARED: '4Shared' };
   const isCloudServer = candidate => candidate.provider === 'animehub' && CLOUD_SERVER_TYPES.includes(String(candidate.server || '').toUpperCase());
   function renderServerSections() {
     const cloudBox = $('#cloud-server-list');
