@@ -765,7 +765,10 @@ export default {
       const publicEpisodeRead = request.method === 'GET' && version === 'v1' && resource === 'episode-servers' && /^\d+$/.test(raw || '') && /^\d+(?:\.\d+)?$/.test(url.pathname.split('/').filter(Boolean)[3] || '');
       const publicEpisodeResolve = request.method === 'POST' && version === 'v1' && resource === 'episode-servers' && raw === 'resolve';
       const publicEpisodeStream = version === 'v1' && resource === 'episode-servers' && raw === 'stream' && ['GET','HEAD'].includes(request.method);
-      if (!publicEpisodeRead && !publicEpisodeResolve && !publicEpisodeStream && !await authorized(request, env)) throw fail(401, 'غير مصرح');
+      const anime4upRoute = /^\/v1\/anime4up-servers\/\d+\/\d+(?:\.\d+)?$/.test(url.pathname);
+      const publicAnime4upRead = request.method === 'GET' && anime4upRoute;
+      if (anime4upRoute && request.method !== 'GET') throw fail(403, 'الكتابة إلى كاش MegaMax معطلة');
+      if (!publicEpisodeRead && !publicEpisodeResolve && !publicEpisodeStream && !publicAnime4upRead && !await authorized(request, env)) throw fail(401, 'غير مصرح');
       // لا تهيّئ مخزن الترجمات في طلبات السيرفرات؛ GoFile وحل روابط الحلقات
       // يعتمدان على D1 فقط، وأي فشل في R2/إعداد التخزين يجب ألا يعطّل تشغيلها.
       let storage = null;
@@ -780,31 +783,7 @@ export default {
           const items = rows.results.map(row => ({ quality: row.quality, originalUrl: row.original_url, resolvedUrl: row.resolved_url, referer: row.referer, sourceEpisodeUrl: row.source_episode_url, updatedAt: row.updated_at }));
           return json({ items, checkedAt: items[0]?.updatedAt || '' });
         }
-        if (request.method === 'POST') {
-          const body = await request.json().catch(() => { throw fail(400, 'JSON غير صالح'); });
-          const sourceEpisodeUrl = String(body.sourceEpisodeUrl || '');
-          let source;
-          try { source = new URL(sourceEpisodeUrl); } catch { throw fail(400, 'رابط حلقة Anime4up غير صالح'); }
-          if (source.protocol !== 'https:' || !/(^|\.)animee?4up\./i.test(source.hostname)) throw fail(400, 'رابط الحلقة لا يتبع Anime4up');
-          const items = Array.isArray(body.items) ? body.items.slice(0, 30) : [];
-          const stamp = new Date().toISOString();
-          const statements = [env.DB.prepare('DELETE FROM anime4up_episode_servers WHERE anime_id = ? AND episode_number = ?').bind(animeId, episode)];
-          let stored = 0;
-          for (const item of items) {
-            const originalUrl = String(item.originalUrl || ''), resolvedUrl = String(item.resolvedUrl || originalUrl);
-            const quality = String(item.quality || '').slice(0, 40), referer = String(item.referer || '').slice(0, 500);
-            let media, ref;
-            try { media = new URL(originalUrl); ref = new URL(referer); } catch { continue; }
-            if (media.protocol !== 'https:' || media.username || media.password ||
-                ref.protocol !== 'https:' || !/(megamax|share4max)/i.test(ref.hostname) ||
-                resolvedUrl !== originalUrl) continue;
-            statements.push(env.DB.prepare('INSERT INTO anime4up_episode_servers (anime_id,episode_number,quality,original_url,resolved_url,referer,source_episode_url,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)')
-              .bind(animeId, episode, quality, originalUrl, resolvedUrl, referer, source.href, stamp, stamp));
-            stored += 1;
-          }
-          await env.DB.batch(statements);
-          return json({ stored, checkedAt: stamp });
-        }
+        if (request.method !== 'GET') throw fail(403, 'الكتابة إلى كاش MegaMax معطلة');
         throw fail(405, 'طريقة غير مدعومة');
       }
       if (publicEpisodeStream) return await streamEpisodeServer(request, env, url);
