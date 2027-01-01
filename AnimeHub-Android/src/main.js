@@ -13,6 +13,7 @@ import { loadEpisodeList, providerEpisodeNumbers } from './episodes.js';
 import { rankSources, findUsable } from './source-subtitle.js';
 import { nextCandidate, rankCandidates } from './failover.js';
 import { getServerUrl, setServerUrl, centralTranslation, searchSubDL, requestInfo, sendRequest } from './central.js';
+import { fetchJson } from './net.js';
 import { createSubtitleSession, fetchSubtitle } from './subtitles.js';
 import { detectFormat, toVtt, shiftVtt } from './subtitle-format.js';
 import { applySubDL, subdlQuery, waitForProviders } from './subdl-player.js';
@@ -1429,46 +1430,80 @@ function playEpisode(a, number) {
       };
       const anime4upTitles = [...new Set([a.title, a.titleJa, ...(Array.isArray(a.names) ? a.names : [])]
         .map(value => String(value || '').trim()).filter(Boolean))].slice(0, 6);
-      anime4upSource.findEpisodeUrl(anime4upTitles, number)
-        .then(async episodeUrl => {
-          if (!alive() || controller.signal.aborted) return;
-          if (!episodeUrl) {
-            reportAnime4upStatus('لم نعثر على الحلقة المطابقة لهذا الأنمي.');
+      const anime4upCacheUrl = anilistId
+        ? `${getServerUrl()}/api/anime4up-servers/${anilistId}/${encodeURIComponent(number)}` : '';
+      const addAnime4upLink = (link, fromCache = false) => {
+        if (!alive() || controller.signal.aborted || !link?.url || link.kind === 'embed') return;
+        const serverCode = String(link.serverCode || 'ANIME4UP').toUpperCase();
+        const server = serverCode === 'MEGA' ? 'MEGA' : 'ANIME4UP';
+        if (streams.some(existing => existing.provider === 'animehub' && existing.server === server && existing.originalUrl === link.url)) return;
+        streams.push({
+          url: link.url, originalUrl: link.url,
+          quality: link.quality ? String(link.quality) + 'p' : (link.label || 'سيرفر'),
+          type: 'external', server, provider: 'animehub',
+          headers: link.headers || {}, referer: link.headers?.Referer || ''
+        });
+        renderSourceOptions();
+      };
+      (async () => {
+        // روابط MegaMax المباشرة قصيرة العمر؛ نستخدم نسخة D1 الحديثة فقط.
+        if (anime4upCacheUrl) {
+          const cached = await fetchJson(anime4upCacheUrl, { signal: controller.signal, timeoutMs: 5000 }).catch(() => null);
+          const age = cached?.checkedAt ? Date.now() - Date.parse(cached.checkedAt) : Infinity;
+          if (cached?.items?.length && age >= 0 && age < 10 * 60 * 1000) {
+            for (const item of cached.items) {
+              const referer = String(item.referer || '');
+              let headers = {};
+              try { if (referer) headers = { Referer: referer, Origin: new URL(referer).origin }; } catch {}
+              addAnime4upLink({
+                url: item.resolvedUrl || item.originalUrl,
+                label: 'MegaMax' + (item.quality ? ' (' + item.quality + ')' : ''),
+                quality: Number(String(item.quality || '').match(/\\d{3,4}/)?.[0]) || null,
+                headers
+              }, true);
+            }
+            reportAnime4upStatus('تم تحميل روابط MegaMax المحفوظة في D1.');
             return;
           }
-          let added = 0;
-          const addAnime4upLink = link => {
-            if (!alive() || controller.signal.aborted || !link?.url) return;
-            // AZ Player receives only a resolved HLS/file URL, never an unresolved HTML embed page.
-            if (link.kind === 'embed') return;
-            const serverCode = String(link.serverCode || 'ANIME4UP').toUpperCase();
-            const server = serverCode === 'MEGA' ? 'MEGA' : 'ANIME4UP';
-            if (streams.some(existing => existing.provider === 'animehub' && existing.server === server && existing.originalUrl === link.url)) return;
-            streams.push({
-              url: link.url, originalUrl: link.url,
-              quality: link.quality ? String(link.quality) + 'p' : (link.label || 'سيرفر'),
-              type: 'external', server, provider: 'animehub',
-              headers: link.headers || {}, referer: link.headers?.Referer || ''
+        }
+        const episodeUrl = await anime4upSource.findEpisodeUrl(anime4upTitles, number);
+        if (!alive() || controller.signal.aborted) return;
+        if (!episodeUrl) {
+          reportAnime4upStatus('لم نعثر على الحلقة المطابقة لهذا الأنمي.');
+          return;
+        }
+        const cacheItems = new Map();
+        const addResolved = link => {
+          addAnime4upLink(link);
+          if (/megamax|share4max/i.test(String(link?.label || '')) && link?.url && link.headers?.Referer) {
+            cacheItems.set(link.url, {
+              quality: link.quality ? String(link.quality) + 'p' : String(link.label || 'MegaMax').slice(0, 40),
+              originalUrl: link.url, resolvedUrl: link.url, referer: link.headers.Referer
             });
-            added += 1;
-            renderSourceOptions();
-          };
-          const result = await anime4upSource.links(episodeUrl, { onLink: addAnime4upLink });
-          if (!alive() || controller.signal.aborted) return;
-          // The callback adds links as soon as each resolver finishes. This pass is a safe
-          // fallback for callers/adapters that do not invoke the progressive callback.
-          for (const link of result.links || []) addAnime4upLink(link);
-          renderSourceOptions();
-          const notes = (result.notes || []).slice(0, 8);
-          const summary = added ? 'تم العثور على ' + added + ' رابط تشغيل. اختر السيرفر من القائمة.' : '';
-          if (notes.length) reportAnime4upStatus([summary, ...notes].filter(Boolean).join(' ').slice(0, 2500));
-          else if (!added) reportAnime4upStatus('وجدنا صفحة الحلقة لكن لم نستخرج رابط فيديو مباشرًا متوافقًا بعد.');
-          else reportAnime4upStatus(summary);
-        })
-        .catch(error => {
-          if (!alive() || controller.signal.aborted) return;
-          reportAnime4upStatus(error.message || 'تعذر جلب سيرفرات Anime4up.');
-        });
+          }
+        };
+        const result = await anime4upSource.links(episodeUrl, { onLink: addResolved });
+        if (!alive() || controller.signal.aborted) return;
+        // Fallback for adapters that do not invoke the progressive callback.
+        for (const link of result.links || []) addResolved(link);
+        renderSourceOptions();
+        if (cacheItems.size && anime4upCacheUrl) {
+          await fetchJson(anime4upCacheUrl, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sourceEpisodeUrl: episodeUrl, items: [...cacheItems.values()] }),
+            signal: controller.signal, timeoutMs: 10000
+          }).catch(() => null);
+        }
+        const added = result.links?.filter(link => link.kind !== 'embed').length || 0;
+        const notes = (result.notes || []).slice(0, 8);
+        const summary = added ? 'تم العثور على ' + added + ' رابط تشغيل. اختر السيرفر من القائمة.' : '';
+        if (notes.length) reportAnime4upStatus([summary, ...notes].filter(Boolean).join(' ').slice(0, 2500));
+        else if (!added) reportAnime4upStatus('وجدنا صفحة الحلقة لكن لم نستخرج رابط فيديو مباشرًا متوافقًا بعد.');
+        else reportAnime4upStatus(cacheItems.size ? summary + ' وتم حفظ MegaMax في D1.' : summary);
+      })().catch(error => {
+        if (!alive() || controller.signal.aborted) return;
+        reportAnime4upStatus(error.message || 'تعذر جلب سيرفرات Anime4up.');
+      });
 
       // الكاش ثم المكتبة المركزية. أي فشل هنا لا يمنع المزودات ثم SubDL ثم Gemini.
       const stored = await resolveStored({
