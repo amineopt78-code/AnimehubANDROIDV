@@ -252,7 +252,7 @@ test('links(): كل السيرفرات تمرّ عبر endpoint الحلقة ع�
   const { links, notes } = await a4.links(EP);
   assert.deepEqual(links.map(l => [l.label, l.url, l.kind, l.serverCode]).sort(), [
     ['OK.ru [full]', 'https://vd.okcdn.test/f', 'direct', 'ANIME4UP'],
-    ['VOE', 'https://cdn.voe.test/m.m3u8', 'hls', 'ANIME4UP'],
+    ['Voe.sx', 'https://cdn.voe.test/m.m3u8', 'hls', 'ANIME4UP'],
     ['Mega', 'https://mega.nz/embed/AAA#key', 'embed', 'MEGA']
   ].sort());
   const text = notes.join(' | ');
