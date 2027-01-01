@@ -23,7 +23,7 @@ import { initializeAccount, signInWithGoogle, syncAccount, signOutAccount, getAc
 const DEFAULT_REFERER = 'https://anizone.to/';
 const DEFAULT_REFERERS = { anizone: DEFAULT_REFERER };
 const LIBRARY_URL = 'https://raw.githubusercontent.com/amineopt78-code/Amine./main/library.json';
-const readSaved = () => { try { const value = JSON.parse(localStorage.getItem('animehub:saved') || '[]'); return new Set(Array.isArray(value) ? value : []); } catch { return new Set(); } };
+const readSaved = () => { try { const value = JSON.parse(localStorage.getItem('animehub:saved') || '[]'); return new Set(Array.isArray(value) ? value.map(String) : []); } catch { return new Set(); } };
 const state = { anime: [], filtered: [], saved: readSaved(), query: '', activeAnime: null, hls: null, subtitleSession: null, discovery: null, listing: null, searchAbort: null, searchTimer: null, external: new Map(Object.values(allRecords()).map(r => [r.anime.id, r.anime])) };
 
 const $ = (s) => document.querySelector(s);
@@ -119,7 +119,7 @@ function renderGrid() {
     <button class="anime-card" data-id="${escapeHtml(a.id)}">
       <div class="poster-wrap">${a.poster ? `<img src="${escapeHtml(posterOf(a))}" loading="lazy" alt="">` : '<div class="poster-placeholder">ANIME</div>'}
         <span class="card-tag">${escapeHtml(a.year || 'Anime')}</span>
-        <span class="save-mark">${state.saved.has(a.id) ? '♥' : '♡'}</span>
+        <span class="save-mark">${state.saved.has(String(a.id)) ? '♥' : '♡'}</span>
       </div>
       <span class="card-title" dir="auto">${escapeHtml(a.title || 'بدون عنوان')}</span>
       <span class="card-meta">${escapeHtml(a.status || a.genres || '')}</span>
@@ -142,7 +142,7 @@ function openAnime(id) {
       <div class="detail-meta">${escapeHtml([a.titleJa, a.external ? a.status : '', a.info].filter(Boolean).join(' · '))}</div>
       <p>${escapeHtml(a.story || 'لا توجد قصة متاحة حالياً.')}</p>
       <div class="detail-meta">${escapeHtml(a.genres || '')}</div>
-      ${a.external ? '<div class="muted">من AniList</div>' : ''}<button id="save-toggle" class="secondary-btn">${state.saved.has(a.id) ? 'إزالة من مكتبتي' : 'أضف إلى مكتبتي'}</button></div>
+      ${a.external ? '<div class="muted">من AniList</div>' : ''}<button id="save-toggle" class="secondary-btn">${state.saved.has(String(a.id)) ? 'إزالة من مكتبتي' : 'أضف إلى مكتبتي'}</button></div>
     </div>
     <div id="player-area"></div>
     <h3 class="episode-heading">الحلقات <small id="episode-count"></small></h3>
@@ -217,12 +217,13 @@ async function loadProviderEpisodes(a) {
   }
 }
 function toggleSaved(id) {
+  id = String(id);
   state.saved.has(id) ? state.saved.delete(id) : state.saved.add(id);
   localStorage.setItem('animehub:saved', JSON.stringify([...state.saved]));
   recordSavedChange(id, state.saved.has(id));
-  if ($('.nav-item[data-tab="saved"]').classList.contains('active') && !state.saved.has(id)) state.filtered = state.filtered.filter(a => a.id !== id);
+  if ($('.nav-item[data-tab="saved"]').classList.contains('active') && !state.saved.has(id)) state.filtered = state.filtered.filter(a => String(a.id) !== id);
   renderGrid();
-  if (state.activeAnime?.id === id) $('#save-toggle').textContent = state.saved.has(id) ? 'إزالة من مكتبتي' : 'أضف إلى مكتبتي';
+  if (String(state.activeAnime?.id) === id) $('#save-toggle').textContent = state.saved.has(id) ? 'إزالة من مكتبتي' : 'أضف إلى مكتبتي';
   toast(state.saved.has(id) ? 'أضيف إلى مكتبتك' : 'أزيل من مكتبتك');
   queueAccountSync();
 }
