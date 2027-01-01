@@ -406,10 +406,11 @@ export function createPlayerResolver({ http, subtle = globalThis.crypto?.subtle 
       return;
     }
     const type = classify(parsed.hostname.toLowerCase(), label);
+    const playerLabel = type === 'voe' ? 'Voe.sx' : type === 'leech' ? 'MegaMax' : label;
     try {
-      if (type === 'vidstack') await vidstack(parsed.href, label, out);
-      else if (type === 'leech') await megamaxLeech(parsed.href, label, referer, out);
-      else if (type === 'voe') await voe(parsed.href, label, referer, out);
+      if (type === 'vidstack') await vidstack(parsed.href, playerLabel, out);
+      else if (type === 'leech') await megamaxLeech(parsed.href, playerLabel, referer, out);
+      else if (type === 'voe') await voe(parsed.href, playerLabel, referer, out);
       else if (type === 'okru') await okRu(parsed.href, label, out);
       else if (type === 'ouqload') out.notes.push(`${label}: Ouqload غير مدعوم — لا يوجد مستخرج له في المستودع المرجعي، ولم أخترع واحدًا.`);
       else if (type === 'static-host') await staticHostPlayer(parsed.href, label, referer, out);
