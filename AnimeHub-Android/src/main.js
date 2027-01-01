@@ -75,7 +75,7 @@ const anime4upSource = createAnime4up({
 
 const LIBRARY_URL = 'https://raw.githubusercontent.com/amineopt78-code/Amine./main/library.json';
 const readSaved = () => { try { const value = JSON.parse(localStorage.getItem('animehub:saved') || '[]'); return new Set(Array.isArray(value) ? value : []); } catch { return new Set(); } };
-const state = { anime: [], discover: [], filtered: [], saved: readSaved(), favorites: new Set(), query: '', activeAnime: null, currentEpisode: '', hls: null, subtitleSession: null, discovery: null, listing: null, searchAbort: null, searchTimer: null, watchTimer: null, external: new Map(Object.values(allRecords()).map(r => [r.anime.id, r.anime])) };
+const state = { anime: [], discover: [], filtered: [], saved: readSaved(), favorites: readSaved(), query: '', activeAnime: null, currentEpisode: '', hls: null, subtitleSession: null, discovery: null, listing: null, searchAbort: null, searchTimer: null, watchTimer: null, external: new Map(Object.values(allRecords()).map(r => [r.anime.id, r.anime])) };
 
 const $ = (s) => document.querySelector(s);
 const escapeHtml = (v='') => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -256,7 +256,7 @@ function openAnime(id) {
       <div class="detail-meta">${escapeHtml([a.titleJa, a.external ? a.status : '', a.info].filter(Boolean).join(' · '))}</div>
       <p id="anime-story">${escapeHtml(a.story || 'لا توجد قصة متاحة حالياً.')}</p>
       <div class="detail-meta">${escapeHtml(genresArabic(a.genres))}</div>
-      ${a.external ? '<div class="muted">من AniList</div>' : ''}<div class="anime-social-actions"><button id="favorite-toggle" class="secondary-btn">${state.favorites.has(String(a.id)) ? '♥ في المفضلة' : '♡ أضف للمفضلة'}</button></div></div>
+      ${a.external ? '<div class="muted">من AniList</div>' : ''}<div class="anime-social-actions"><button id="favorite-toggle" class="secondary-btn favorite-action${state.favorites.has(String(a.id)) ? ' is-favorite' : ''}">${state.favorites.has(String(a.id)) ? '<span aria-hidden="true">♥</span> في المفضلة' : '<span aria-hidden="true">♡</span> أضف للمفضلة'}</button></div></div>
     </div>
     <div id="player-area"></div>
     <h3 class="episode-heading">الحلقات <small id="episode-count"></small></h3>
@@ -1866,7 +1866,7 @@ async function openPublicProfile(userId) {
  try {
   const data=await getSocialProfile(userId),p=data.profile;
   const host=$('#modal-body .public-profile-page');if(!host)return;
-  host.innerHTML='<button id="public-profile-back" class="secondary-btn">العودة للحلقة</button><div class="profile-hero"><div class="profile-avatar">'+(p.avatar?'<img src="'+escapeHtml(p.avatar)+'" alt="">':escapeHtml((p.name||'A').slice(0,1)))+'</div><div><h3>'+escapeHtml(p.name)+'</h3><p>@'+escapeHtml(p.username)+'</p></div></div><div class="profile-stat-grid"><div class="watchtime-card"><span>مدة المشاهدة</span><strong>'+escapeHtml(formatWatchTime(p.watchSeconds))+'</strong></div><div class="watchtime-card"><span>حلقات مكتملة</span><strong>'+Number(data.completedEpisodes||0).toLocaleString('ar')+'</strong></div></div><section class="profile-collection"><h3>♥ المفضلة</h3><div class="profile-anime-list">'+(data.favorites||[]).map(a=>'<span>'+escapeHtml(a.title||'أنمي')+'</span>').join('')+'</div></section><section class="profile-collection"><h3>مكتبته</h3><div class="profile-anime-list">'+(data.library||[]).map(a=>'<span>'+escapeHtml(a.title||'أنمي')+'</span>').join('')+'</div></section>';
+  host.innerHTML='<button id="public-profile-back" class="secondary-btn">العودة للحلقة</button><div class="profile-hero"><div class="profile-avatar">'+(p.avatar?'<img src="'+escapeHtml(p.avatar)+'" alt="">':escapeHtml((p.name||'A').slice(0,1)))+'</div><div><h3>'+escapeHtml(p.name)+'</h3><p>@'+escapeHtml(p.username)+'</p></div></div><div class="profile-stat-grid"><div class="watchtime-card"><span>مدة المشاهدة</span><strong>'+escapeHtml(formatWatchTime(p.watchSeconds))+'</strong></div><div class="watchtime-card"><span>حلقات مكتملة</span><strong>'+Number(data.completedEpisodes||0).toLocaleString('ar')+'</strong></div></div><section class="profile-collection"><h3>♥ المفضلة</h3><div class="profile-anime-list">'+(data.favorites||[]).map(a=>'<span>'+escapeHtml(a.title||'أنمي')+'</span>').join('')+'</div></section>';
   $('#public-profile-back').onclick=()=>{if(anime)playEpisode(anime,episode);};
  } catch(error) {$('#modal-body .public-profile-page').innerHTML='<button id="public-profile-back" class="secondary-btn">العودة للحلقة</button><p class="page-empty">'+escapeHtml(error.message)+'</p>';$('#public-profile-back').onclick=()=>{if(anime)playEpisode(anime,episode);};}
 }
@@ -1996,7 +1996,6 @@ async function renderUpcomingPage() {
     <section class="upcoming-page" dir="rtl">
       <div class="upcoming-intro"><span>UPCOMING ANIME</span><p>تابع الأنميات والأفلام القادمة ومواعيد عرضها.</p></div>
       <div class="upcoming-tabs">
-        <button class="active" data-format="ALL">الكل</button>
         <button data-format="TV">مسلسلات</button>
         <button data-format="MOVIE">أفلام</button>
         <button data-format="OVA">OVA</button>
