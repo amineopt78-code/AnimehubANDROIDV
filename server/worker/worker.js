@@ -913,15 +913,49 @@ export default {
       const publicEpisodeResolve = request.method === 'POST' && version === 'v1' && resource === 'episode-servers' && raw === 'resolve';
       const publicEpisodeStream = version === 'v1' && resource === 'episode-servers' && raw === 'stream' && ['GET','HEAD'].includes(request.method);
       const characterListRoute = version === 'v1' && resource === 'characters' && !raw && request.method === 'GET';
+      const newsRoute = version === 'v1' && resource === 'news' && !raw && request.method === 'GET';
       const characterHeartRoute = version === 'v1' && resource === 'characters' && /^\d+$/.test(raw || '') && url.pathname.split('/').filter(Boolean)[3] === 'heart' && ['GET','POST'].includes(request.method);
       const anime4upRoute = /^\/v1\/anime4up-servers\/\d+\/\d+(?:\.\d+)?$/.test(url.pathname);
       const publicAnime4upRead = request.method === 'GET' && anime4upRoute;
       if (anime4upRoute && request.method !== 'GET') throw fail(403, 'الكتابة إلى كاش MegaMax معطلة');
-      if (!publicEpisodeRead && !publicEpisodeResolve && !publicEpisodeStream && !publicAnime4upRead && !characterListRoute && !characterHeartRoute && !await authorized(request, env)) throw fail(401, 'غير مصرح');
+      if (!publicEpisodeRead && !publicEpisodeResolve && !publicEpisodeStream && !publicAnime4upRead && !characterListRoute && !characterHeartRoute && !newsRoute && !await authorized(request, env)) throw fail(401, 'غير مصرح');
       // لا تهيّئ مخزن الترجمات في طلبات السيرفرات؛ GoFile وحل روابط الحلقات
       // يعتمدان على D1 فقط، وأي فشل في R2/إعداد التخزين يجب ألا يعطّل تشغيلها.
       let storage = null;
       const getStorage = () => storage || (storage = createStorage(env));
+      if (newsRoute) {
+        const cache = await caches.default.match('https://animehub-cache.internal/v1/news');
+        if (cache) return cache;
+        const source = await fetch('https://www.crunchyroll.com/news/', {
+          headers: { Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9,ar;q=0.8', 'User-Agent': 'Mozilla/5.0 (compatible; AnimeZenKoraNews/1.0)' },
+          signal: AbortSignal.timeout(15000)
+        });
+        if (!source.ok) throw fail(502, 'تعذر جلب أخبار Crunchyroll (HTTP ' + source.status + ')');
+        const html = await source.text();
+        const decode = value => String(value || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#(\\d+);/g, (_, n) => String.fromCharCode(Number(n)));
+        const strip = value => decode(String(value || '').replace(/<script\\b[\\s\\S]*?<\\/script>/gi, ' ').replace(/<style\\b[\\s\\S]*?<\\/style>/gi, ' ').replace(/<[^>]+>/g, ' ')).replace(/\\s+/g, ' ').trim();
+        const found = new Map();
+        for (const match of html.matchAll(/<a\\b([^>]*href=["']([^"']*\\/news\\/[^"']+)["'][^>]*)>([\\s\\S]*?)<\\/a>/gi)) {
+          const href = match[2].startsWith('http') ? match[2] : 'https://www.crunchyroll.com' + (match[2].startsWith('/') ? '' : '/') + match[2];
+          let parsed;
+          try { parsed = new URL(href); } catch { continue; }
+          if (parsed.hostname !== 'www.crunchyroll.com' || !/^\\/news\\//.test(parsed.pathname) || parsed.pathname === '/news/' || parsed.pathname === '/news/latest/') continue;
+          const title = strip(match[3]);
+          if (!title || title.length < 12 || /^(latest news|read more|more)$/i.test(title)) continue;
+          const pos = match.index || 0, context = html.slice(Math.max(0, pos - 1800), Math.min(html.length, pos + 2200));
+          const date = context.match(/<time[^>]*datetime=["']([^"']+)["']/i)?.[1] || context.match(/(?:datePublished|publishedTime)["']?\\s*[:=]\\s*["']([^"']+)["']/i)?.[1] || '';
+          const imageRaw = context.match(/<img[^>]+(?:src|data-src)=["']([^"']+)["']/i)?.[1] || '';
+          const image = imageRaw.startsWith('//') ? 'https:' + imageRaw : imageRaw.startsWith('/') ? 'https://www.crunchyroll.com' + imageRaw : imageRaw;
+          const key = parsed.href.split('?')[0];
+          if (!found.has(key)) found.set(key, { title, url: parsed.href, image, publishedAt: date });
+        }
+        const items = [...found.values()].sort((a,b) => (Date.parse(b.publishedAt)||0) - (Date.parse(a.publishedAt)||0)).slice(0,40);
+        if (!items.length) throw fail(502, 'لم نتمكن من قراءة قائمة أخبار Crunchyroll');
+        const response = json({ source: 'Crunchyroll News', items, fetchedAt: new Date().toISOString() });
+        response.headers.set('Cache-Control', 'public, max-age=300');
+        await caches.default.put('https://animehub-cache.internal/v1/news', response.clone());
+        return response;
+      }
       if (characterListRoute) {
         const page = Math.min(1000, Math.max(1, Number(url.searchParams.get('page')) || 1));
         const query = String(url.searchParams.get('q') || '').trim().slice(0, 100);
