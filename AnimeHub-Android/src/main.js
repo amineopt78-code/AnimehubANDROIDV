@@ -17,7 +17,7 @@ import { resolveStored, centralTrack, isEmbeddedArabic } from './central-subtitl
 import { fetchLibrary } from './library.js';
 import { rotate, watchFullscreen } from './screen.js';
 import { saveProgress, episodeState, readHistory, recentlyWatched } from './watch.js';
-import { initializeAccount, signInWithGoogle, syncAccount, signOutAccount, getAccountUser } from './account.js';
+import { initializeAccount, signInWithGoogle, syncAccount, signOutAccount, getAccountUser, recordSavedChange } from './account.js';
 
 // روابط المكتبة من شبكة AniZone، وخوادمها قد تشترط هذا الـReferer.
 const DEFAULT_REFERER = 'https://anizone.to/';
@@ -219,6 +219,7 @@ async function loadProviderEpisodes(a) {
 function toggleSaved(id) {
   state.saved.has(id) ? state.saved.delete(id) : state.saved.add(id);
   localStorage.setItem('animehub:saved', JSON.stringify([...state.saved]));
+  recordSavedChange(id, state.saved.has(id));
   if ($('.nav-item[data-tab="saved"]').classList.contains('active') && !state.saved.has(id)) state.filtered = state.filtered.filter(a => a.id !== id);
   renderGrid();
   if (state.activeAnime?.id === id) $('#save-toggle').textContent = state.saved.has(id) ? 'إزالة من مكتبتي' : 'أضف إلى مكتبتي';
