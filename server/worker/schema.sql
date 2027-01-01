@@ -30,3 +30,29 @@ CREATE TABLE IF NOT EXISTS episode_server_fetches (
  anime_id INTEGER NOT NULL, episode_number REAL NOT NULL, anime_path TEXT NOT NULL,
  source_episode_id TEXT NOT NULL, checked_at TEXT NOT NULL, PRIMARY KEY(anime_id,episode_number)
 );
+
+
+-- Private AnimeHub accounts and cloud-synced user data.
+CREATE TABLE IF NOT EXISTS account_users (
+  google_sub TEXT PRIMARY KEY,
+  email TEXT NOT NULL DEFAULT '',
+  name TEXT NOT NULL DEFAULT '',
+  picture TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS account_sessions (
+  token_hash TEXT PRIMARY KEY,
+  google_sub TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (google_sub) REFERENCES account_users(google_sub) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS account_sessions_expiry ON account_sessions(expires_at);
+CREATE TABLE IF NOT EXISTS account_data (
+  google_sub TEXT PRIMARY KEY,
+  data_json TEXT NOT NULL DEFAULT '{}',
+  revision INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (google_sub) REFERENCES account_users(google_sub) ON DELETE CASCADE
+);
