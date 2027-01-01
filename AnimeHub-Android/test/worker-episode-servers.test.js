@@ -139,11 +139,11 @@ test('legacy StreamWish and VidHide are merged even when modern servers already 
   assert.deepEqual(data.items.map(x => x.serverType), ['PD', 'MF', 'MF2', 'STREAMWISH', 'VIDHIDE']);
 }));
 
-test('stale episode cache is refreshed after 30 seconds to discover added servers', () => withSource({}, async state => {
+test('stale episode cache is refreshed after 24 hours to discover added servers', () => withSource({}, async state => {
   const env = d1();
   assert.equal((await get(env)).items.length, 3);
   env.sql.prepare('UPDATE episode_server_fetches SET checked_at = ? WHERE anime_id = 5 AND episode_number = 1')
-    .run(new Date(Date.now() - 31000).toISOString());
+    .run(new Date(Date.now() - 24 * 60 * 60 * 1000 - 1000).toISOString());
   state.servers = [...state.servers, ['SF', 'https://streamwish.fun/e/new-episode']];
   const refreshed = await get(env);
   assert.equal(refreshed.cached, false);
@@ -204,26 +204,54 @@ test('refresh=1 bypasses a fresh D1 snapshot and stores newly added providers', 
   assert.equal((await get(env)).cached, true);
 }));
 
-test('Anime4up MegaMax links are persisted independently in D1 with their playback Referer', async () => {
+test('Anime4up is fetched by Worker, persisted in D1, and served from its 24h cache without public writes', async () => {
   const env = d1();
-  env.CACHE_API_KEY = 'test-cache-key';
-  const endpoint = 'https://w/v1/anime4up-servers/5/1';
-  const items = [
-    { quality: '1080p', originalUrl: 'https://cdn.megamax.example/video/master.m3u8', resolvedUrl: 'https://cdn.megamax.example/video/master.m3u8', referer: 'https://megamax.example/e/abc' },
-    { quality: '720p', originalUrl: 'https://cdn.megamax.example/video/720.m3u8', resolvedUrl: 'https://cdn.megamax.example/video/720.m3u8', referer: 'https://megamax.example/e/abc' }
-  ];
-  const saved = await worker.fetch(new Request(endpoint, {
-    method: 'POST', headers: { Authorization: 'Bearer test-cache-key', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sourceEpisodeUrl: 'https://animee4up.com/episode/sample/', items })
-  }), env);
-  assert.equal(saved.status, 200);
-  assert.equal((await saved.json()).stored, 2);
-  const read = await worker.fetch(new Request(endpoint, { headers: { Authorization: 'Bearer test-cache-key' } }), env);
-  const data = await read.json();
-  assert.equal(read.status, 200);
-  assert.equal(data.items.length, 2);
-  assert.equal(data.items[0].referer, 'https://megamax.example/e/abc');
-  assert.equal(data.items[0].resolvedUrl, data.items[0].originalUrl);
-  const denied = await worker.fetch(new Request(endpoint), env);
-  assert.equal(denied.status, 401);
+  const realFetch = globalThis.fetch;
+  let calls = 0, play = 'https://megamax.example/e/abc';
+  globalThis.fetch = async (input, init = {}) => {
+    calls++;
+    const url = new URL(input);
+    if (url.hostname === 'animee4up.com' && url.searchParams.has('s')) {
+      return new Response('<div class="anime-card-title"><a href="https://animee4up.com/anime/sample/">Sample</a></div>', { status: 200 });
+    }
+    if (url.hostname === 'animee4up.com' && url.pathname === '/anime/sample/') {
+      return new Response('<h1>Sample</h1><div id="episodesList"><a href="https://animee4up.com/episode/sample-1/">الحلقة 1</a></div>', { status: 200 });
+    }
+    if (url.hostname === 'animee4up.com' && url.pathname === '/episode/sample-1/' && init.method !== 'POST') {
+      return new Response('<div id="ep-comments" data-ep="777"></div><li data-watch="token"><span class="watch-server-name">MegaMax</span></li>', { status: 200 });
+    }
+    if (url.hostname === 'animee4up.com' && url.searchParams.has('a4sl_media=1') && init.method === 'POST') {
+      return Response.json({ play });
+    }
+    return new Response('', { status: 404 });
+  };
+  try {
+    const endpoint = 'https://w/v1/anime4up-servers/5/1?titles=Sample';
+    const first = await worker.fetch(new Request(endpoint), env);
+    const data = await first.json();
+    assert.equal(first.status, 200);
+    assert.equal(data.cached, false);
+    assert.equal(data.items.length, 1);
+    assert.equal(data.items[0].label, 'MegaMax');
+    assert.equal(data.items[0].originalUrl, play);
+    const callsAfterFetch = calls;
+    const second = await worker.fetch(new Request(endpoint), env);
+    const cached = await second.json();
+    assert.equal(cached.cached, true);
+    assert.equal(cached.items[0].originalUrl, play);
+    assert.equal(calls, callsAfterFetch, 'fresh D1 cache must avoid all source requests');
+
+    env.sql.prepare("UPDATE anime4up_episode_servers SET updated_at = ? WHERE anime_id = 5 AND episode_number = 1 AND quality = '__CHECKED__'")
+      .run(new Date(Date.now() - 24 * 60 * 60 * 1000 - 1000).toISOString());
+    play = 'https://voe.sx/e/new-link';
+    const refreshed = await (await worker.fetch(new Request(endpoint), env)).json();
+    assert.equal(refreshed.cached, false);
+    assert.equal(refreshed.items[0].originalUrl, play);
+    assert.ok(calls > callsAfterFetch, 'expired cache must fetch Anime4up again');
+
+    const denied = await worker.fetch(new Request('https://w/v1/anime4up-servers/5/1', { method: 'POST' }), env);
+    assert.equal(denied.status, 403, 'APK/public clients cannot write to D1');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });
