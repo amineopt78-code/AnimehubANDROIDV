@@ -36,7 +36,7 @@ async function read(env, storage, key, have) {
   if (!row) throw fail(404, 'لا توجد ترجمة');
   if (have && have === row.checksum) return { unchanged: true, checksum: row.checksum, origin: describe(row).origin };
   const bytes = await storage.get(row.path);
-  const content = bytes && new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
+  const content = bytes && new TextDecoder('utf-8', { fatal: false, ignoreBOM: true }).decode(bytes);
   if (!content) {
     await env.DB.prepare('DELETE FROM subtitles WHERE key = ? AND path = ?').bind(key, row.path).run();
     await drop(env, storage, row.path);
