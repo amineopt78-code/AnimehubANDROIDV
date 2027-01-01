@@ -1021,11 +1021,9 @@ export default {
             return title;
           }
         };
-        for (let i = 0; i < unique.length; i += 4) {
-          const batch = unique.slice(i, i + 4);
-          const translated = await Promise.all(batch.map(item => translateHeadline(item.title)));
-          batch.forEach((item, index) => { item.titleAr = translated[index]; });
-        }
+        // Translate headlines concurrently to avoid serial batches extending the Worker request.
+        const translatedHeadlines = await Promise.all(unique.map(item => translateHeadline(item.title)));
+        unique.forEach((item, index) => { item.titleAr = translatedHeadlines[index]; });
         const response = json({ source: 'Crunchyroll News', items: unique, fetchedAt: new Date().toISOString() });
         response.headers.set('Cache-Control', 'public, max-age=300');
         await caches.default.put(cacheKey, response.clone());
