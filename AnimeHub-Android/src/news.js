@@ -24,7 +24,7 @@ function render(items) {
       </a>
       <div class="crunchy-news-copy">
         <span class="crunchy-news-source">CRUNCHYROLL NEWS</span>
-        <h3><a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.title)}</a></h3>
+        <h3><a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.titleAr || item.title)}</a></h3>
         <time>${escapeHtml(formatDate(item.publishedAt))}</time>
         <a class="crunchy-news-read" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">اقرأ الخبر من المصدر ↗</a>
       </div>
