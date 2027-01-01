@@ -325,13 +325,13 @@ export function createPlayerResolver({ http, subtle = globalThis.crypto?.subtle 
   // Never execute player scripts or treat an iframe/page URL as a playable stream.
   function staticMediaCandidates(html, pageUrl) {
     const raw = [], source = String(html || '');
-    const add = value => { const v = decodeEntities(String(value || '').replace(/\\\\\//g, '/').trim()); if (v) raw.push(v); };
-    for (const m of source.matchAll(/<(?:video|source)\\b[^>]*\\bsrc\\s*=\\s*(?:"([^"]+)"|'([^']+)'|([^\\s>]+))/gi)) add(m[1] || m[2] || m[3]);
-    for (const m of source.matchAll(/\\b(?:file|src|source|hls|mp4)\\s*[:=]\\s*["'](https?:\\/\\/[^"']+|\\/[^"']+)["']/gi)) add(m[1]);
+    const add = value => { const v = decodeEntities(String(value || '').replace(/\\\//g, '/').trim()); if (v) raw.push(v); };
+    for (const m of source.matchAll(/<(?:video|source)\b[^>]*\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi)) add(m[1] || m[2] || m[3]);
+    for (const m of source.matchAll(/\b(?:file|src|source|hls|mp4)\s*[:=]\s*["'](https?:\/\/[^"']+|\/[^"']+)["']/gi)) add(m[1]);
     const out = [], seen = new Set();
     for (const value of raw) {
       let u; try { u = new URL(value, pageUrl); } catch { continue; }
-      if (u.protocol !== 'https:' || u.username || u.password || !/\\.(?:m3u8|mp4|m4v|webm)(?:$|[?#])/i.test(u.href)) continue;
+      if (u.protocol !== 'https:' || u.username || u.password || !/\.(?:m3u8|mp4|m4v|webm)(?:$|[?#])/i.test(u.href)) continue;
       if (!seen.has(u.href)) { seen.add(u.href); out.push(u.href); }
     }
     return out;
@@ -341,7 +341,7 @@ export function createPlayerResolver({ http, subtle = globalThis.crypto?.subtle 
     if (response.status < 200 || response.status > 299) { out.notes.push(label + ': صفحة المشغّل أعادت HTTP ' + response.status + '.'); return; }
     const pageUrl = response.url || url, origin = originOf(pageUrl);
     const candidates = staticMediaCandidates(asText(response.data), pageUrl);
-    for (const media of candidates) push(out, label, media, /\\.m3u8(?:$|[?#])/i.test(media) ? 'hls' : 'direct', heightOf(media), streamHeaders(origin));
+    for (const media of candidates) push(out, label, media, /\.m3u8(?:$|[?#])/i.test(media) ? 'hls' : 'direct', heightOf(media), streamHeaders(origin));
     if (!candidates.length) out.notes.push(label + ': لم يظهر رابط وسائط مباشر في HTML؛ صفحة المشغّل وحدها ليست رابط فيديو.');
   }
 
