@@ -563,3 +563,16 @@ main{min-height:calc(100dvh - 68px)}#schedule-panel,#extra-page,#catalog-panel{m
 .upcoming-card{transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease}
 .upcoming-card:active{transform:scale(.99)}
 .upcoming-copy strong{color:#e8c6ff}
+
+/* Drawer navigation uses clean vector line icons instead of emoji glyphs. */
+.drawer-icon{display:grid!important;place-items:center;flex:0 0 34px;width:34px!important;height:34px;border:1px solid #ffffff18;border-radius:11px;color:#d8b4fe;font-size:0!important}
+.drawer-icon svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.drawer-item:nth-of-type(1) .drawer-icon{color:#c084fc}
+.drawer-item:nth-of-type(2) .drawer-icon{color:#38bdf8}
+.drawer-item:nth-of-type(3) .drawer-icon{color:#fbbf24}
+.drawer-item:nth-of-type(4) .drawer-icon{color:#fb7185}
+.drawer-item:nth-of-type(5) .drawer-icon{color:#4ade80}
+.drawer-item:nth-of-type(6) .drawer-icon{color:#22d3ee}
+.drawer-item:nth-of-type(7) .drawer-icon{color:#f0abfc}
+.drawer-item:nth-of-type(8) .drawer-icon{color:#fb923c}
+.drawer-item:nth-of-type(9) .drawer-icon{color:#2dd4bf}
