@@ -257,7 +257,7 @@ test('links(): كل السيرفرات تمرّ عبر endpoint الحلقة ع�
   ].sort());
   const text = notes.join(' | ');
   assert.match(text, /Ouqload غير مدعوم/);
-  assert.match(text, /VOE 2/);
+  assert.match(text, /Voe\\.sx/);
   assert.match(text, /Dead: تعذر حل السيرفر \(HTTP 404\)/);
   const post = s.calls.find(c => c.method === 'POST');
   assert.equal(post.url, `${EP}?a4sl_media=1`);
