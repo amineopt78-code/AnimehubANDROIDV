@@ -418,3 +418,24 @@ main{min-height:calc(100dvh - 68px)}#schedule-panel,#extra-page,#catalog-panel{m
   transform:translateY(-8px);
   margin-bottom:-6px;
 }
+
+/* Full-bleed navigation bars: extend to the physical screen edges. */
+#app>.topbar{
+  width:100vw;
+  max-width:none;
+  margin-left:calc(50% - 50vw);
+  margin-right:calc(50% - 50vw);
+  box-sizing:border-box;
+}
+.modal-card .episode-page-header,
+.modal-card .comments-page-header{
+  width:calc(100% + 30px);
+  max-width:none;
+  box-sizing:border-box;
+}
+@media(min-width:600px){
+  .modal-card .episode-page-header,
+  .modal-card .comments-page-header{
+    width:calc(100% + 44px);
+  }
+}
