@@ -216,7 +216,7 @@ test('Anime4up is fetched by Worker, persisted in D1, and served from its 24h ca
     calls++;
     const url = new URL(input);
     if (url.hostname === 'animee4up.com' && url.searchParams.has('s')) {
-      return new Response('<div class="anime-card-title"><a href="https://animee4up.com/anime/sample/">Sample</a></div>', { status: 200 });
+      return new Response('<div class="anime-card-title"><a href="https:\/\/animee4up.com\/anime\/sample\/">Sample</a></div>', { status: 200 });
     }
     if (url.hostname === 'animee4up.com' && url.pathname === '/anime/sample/') {
       return new Response('<h1>Sample</h1><div id="episodesList"><a href="https://animee4up.com/episode/sample-1/">الحلقة 1</a></div>', { status: 200 });
