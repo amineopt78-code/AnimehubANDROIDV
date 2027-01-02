@@ -115,6 +115,7 @@ test('Worker OPTIONS preflight advertises AZ Shield headers', async () => {
   assert.match(allowed, /X-AZ-App-Version/i);
   assert.match(allowed, /X-AZ-Release-Id/i);
   assert.match(allowed, /X-AZ-Build-Id/i);
+  assert.match(allowed, /X-AZ-Certificate-SHA256/i);
 });
 
 
