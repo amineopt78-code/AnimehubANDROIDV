@@ -69,3 +69,11 @@ test('AZ Shield admin API rejects malformed release identifiers', async () => {
   const response = await worker.fetch(request(TOKEN, { blockedReleaseIds: ['bad value'] }), envFor());
   assert.equal(response.status, 400);
 });
+
+
+test('AZ Shield admin API fails closed when owner email is not configured', async () => {
+  const env = envFor();
+  delete env.AZ_SHIELD_ADMIN_EMAIL;
+  const response = await worker.fetch(request(), env);
+  assert.equal(response.status, 503);
+});
