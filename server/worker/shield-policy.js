@@ -56,3 +56,34 @@ export function evaluateShieldPolicy(policy = {}, identityResult, integrityVerif
   if (!integrityVerified) return { allowed: false, reason: 'integrity_unverified' };
   return { allowed: true, reason: 'verified' };
 }
+
+
+/**
+ * Metadata-only policy for direct APK distribution (no Google Play attestation).
+ * This can retire old unmodified clients, but it is NOT proof that an APK is
+ * genuine: a modified client can forge these fields. Never describe this as
+ * anti-tamper verification.
+ */
+export function evaluateReleasePolicy(policy = {}, identityResult) {
+  if (!policy.enabled) return { allowed: true, reason: 'shield_disabled' };
+  if (policy.emergencyDisabled) return { allowed: false, reason: 'emergency_disabled' };
+  if (!identityResult?.ok) return { allowed: false, reason: identityResult?.reason || 'invalid_identity' };
+
+  const identity = identityResult.identity;
+  const minimum = String(policy.minimumVersion || '').trim();
+  if (minimum) {
+    try {
+      if (compareVersions(identity.version, minimum) < 0) return { allowed: false, reason: 'version_too_old' };
+    } catch {
+      return { allowed: false, reason: 'invalid_server_policy' };
+    }
+  }
+
+  const blockedReleases = new Set(Array.isArray(policy.blockedReleaseIds) ? policy.blockedReleaseIds : []);
+  const blockedBuilds = new Set(Array.isArray(policy.blockedBuildIds) ? policy.blockedBuildIds : []);
+  const blockedCertificates = new Set((Array.isArray(policy.blockedCertificateSha256) ? policy.blockedCertificateSha256 : []).map(v => String(v).replace(/:/g, '').toLowerCase()));
+  if (blockedReleases.has(identity.releaseId)) return { allowed: false, reason: 'release_blocked' };
+  if (blockedBuilds.has(identity.buildId)) return { allowed: false, reason: 'build_blocked' };
+  if (blockedCertificates.has(identity.certificateSha256)) return { allowed: false, reason: 'certificate_blocked' };
+  return { allowed: true, reason: 'metadata_policy_allowed' };
+}
