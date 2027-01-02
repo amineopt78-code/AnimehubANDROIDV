@@ -48,6 +48,9 @@ jobs:
           compatibility_date = "2026-01-01"
           workers_dev = true
 
+          [vars]
+          GOOGLE_CLIENT_ID = "327143171928-hfbe72rmjpu29u7g9blp1adp21bi503o.apps.googleusercontent.com"
+
           [observability.logs]
           enabled = true
           head_sampling_rate = 1
