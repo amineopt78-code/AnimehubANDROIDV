@@ -1249,7 +1249,17 @@ export default {
           buildId: request.headers.get('X-AZ-Build-Id') || url.searchParams.get('azBuildId'),
           certificateSha256: request.headers.get('X-AZ-Certificate-SHA256') || url.searchParams.get('azCertificateSha256')
         });
-        const policyRow = await env.DB.prepare('SELECT enabled, emergency_disabled, minimum_version, policy_json FROM az_shield_policy WHERE id = 1').first();
+        // A partially migrated D1 database must not take every playback/source
+        // endpoint offline. Treat only a missing policy table as the documented
+        // default (disabled); propagate all other database errors.
+        let policyRow = null;
+        try {
+          policyRow = await env.DB.prepare('SELECT enabled, emergency_disabled, minimum_version, policy_json FROM az_shield_policy WHERE id = 1').first();
+        } catch (error) {
+          const message = String(error?.message || error);
+          if (!/no such table:\s*az_shield_policy/i.test(message)) throw error;
+          console.warn('AZ Shield policy table is missing; enforcement remains disabled until migration is applied.');
+        }
         let configured = {};
         try { configured = policyRow?.policy_json ? JSON.parse(policyRow.policy_json) : {}; } catch {}
         const strings = value => Array.isArray(value) ? value.filter(x => typeof x === 'string').slice(0, 500) : [];
