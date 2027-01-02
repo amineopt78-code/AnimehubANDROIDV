@@ -1203,13 +1203,16 @@ export default {
         }, 200);
       }
       // Owner-only AZ Shield policy mutation. The owner is configured server-side in AZ_SHIELD_ADMIN_EMAIL.
-      const shieldAdminRoute = version === 'v1' && resource === 'shield' && raw === 'admin' && url.pathname === '/v1/shield/admin/policy';
+      const shieldAdminRoute = version === 'v1' && resource === 'shield' && raw === 'admin' && url.pathname.startsWith('/v1/shield/admin/');
       if (shieldAdminRoute) {
-        if (request.method !== 'PUT') throw fail(405, 'طريقة الطلب غير مدعومة');
         if (!env.AZ_SHIELD_ADMIN_EMAIL) throw fail(503, 'إعداد مالك AZ Shield غير مكتمل');
         const user = await authUser(request, env);
         const ownerEmail = String(env.AZ_SHIELD_ADMIN_EMAIL).trim().toLowerCase();
         if (!ownerEmail || String(user.email || '').trim().toLowerCase() !== ownerEmail) throw fail(403, 'هذه العملية متاحة لمالك AZ Shield فقط');
+        if (url.pathname === '/v1/shield/admin/access' && request.method === 'GET') {
+          return json({ ok: true, isOwner: true });
+        }
+        if (url.pathname !== '/v1/shield/admin/policy' || request.method !== 'PUT') throw fail(405, 'طريقة الطلب غير مدعومة');
         const body = await authBody(request);
         const policy = body.policy;
         if (!policy || typeof policy !== 'object' || Array.isArray(policy)) throw fail(400, 'سياسة الحماية غير صالحة');
