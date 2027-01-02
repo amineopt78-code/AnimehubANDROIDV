@@ -515,7 +515,7 @@ function playEpisode(a, number) {
           const sendResolve = async () => {
             const result = await fetch(workerUrl + '/v1/episode-servers/resolve', {
               method: 'POST',
-              headers: shieldHeaders({ 'Content-Type': 'application/json' }),
+              headers: await shieldHeaders({ 'Content-Type': 'application/json' }),
               signal: controller.signal,
               body: JSON.stringify(resolveBody)
             });
@@ -531,7 +531,7 @@ function playEpisode(a, number) {
             if (response.status === 404 && /كاش الحلقة/.test(String(payload.error || payload.message || ''))) {
               const titles = [...new Set([a.title, a.titleJa, ...(Array.isArray(a.names) ? a.names : [])]
                 .map(value => String(value || '').trim()).filter(Boolean))].slice(0, 8);
-              const refreshUrl = new URL(addShieldIdentityToUrl(workerUrl + '/v1/episode-servers/' + encodeURIComponent(anilistId) + '/' + encodeURIComponent(number)));
+              const refreshUrl = new URL(await addShieldIdentityToUrl(workerUrl + '/v1/episode-servers/' + encodeURIComponent(anilistId) + '/' + encodeURIComponent(number)));
               refreshUrl.searchParams.set('refresh', '1');
               refreshUrl.searchParams.set('titles', JSON.stringify(titles));
               const refreshedResponse = await fetch(refreshUrl.href, { signal: controller.signal });
@@ -996,7 +996,7 @@ function playEpisode(a, number) {
         }
         const workerUrl = String(import.meta.env?.VITE_CACHE_WORKER_URL || '').replace(/\/+$/, '');
         if (!workerUrl) throw new Error('عنوان Cloudflare Worker غير مضبوط في إعدادات بناء التطبيق');
-        const playback = new URL(addShieldIdentityToUrl(workerUrl + '/v1/episode-servers/stream'));
+        const playback = new URL(await addShieldIdentityToUrl(workerUrl + '/v1/episode-servers/stream'));
         playback.searchParams.set('animeId', String(anilistId));
         playback.searchParams.set('episode', String(Number(number)));
         playback.searchParams.set('serverType', serverType);
@@ -1389,7 +1389,7 @@ function playEpisode(a, number) {
         const witcherTitles = [...new Set([a.title, a.titleJa, ...(Array.isArray(a.names) ? a.names : []), ...String(a.keywords || '').split(/[،,|;]/)]
           .map(value => String(value || '').trim()).filter(Boolean))].slice(0, 8);
         const witcherQuery = '?titles=' + encodeURIComponent(JSON.stringify(witcherTitles));
-        fetch(addShieldIdentityToUrl(cacheWorkerUrl + '/v1/episode-servers/' + anilistId + '/' + encodeURIComponent(number) + witcherQuery), { signal: controller.signal })
+        Promise.resolve(addShieldIdentityToUrl(cacheWorkerUrl + '/v1/episode-servers/' + anilistId + '/' + encodeURIComponent(number) + witcherQuery)).then(url => fetch(url, { signal: controller.signal }))
           .then(async response => {
             const data = await response.json().catch(() => ({}));
             if (!response.ok) throw new Error(data.error || 'تعذر جلب سيرفرات الحلقة');
@@ -1536,8 +1536,8 @@ function playEpisode(a, number) {
       };
       (async () => {
         if (!anime4upCacheUrl) throw new Error('رابط Worker غير مضبوط؛ تعذر استخدام كاش Anime4up المركزي.');
-        const requestUrl = addShieldIdentityToUrl(anime4upCacheUrl + '?titles=' + encodeURIComponent(anime4upTitles.join('|')));
-        const cached = await fetchJson(requestUrl, { headers: shieldHeaders(), signal: controller.signal, timeoutMs: 25000 });
+        const requestUrl = await addShieldIdentityToUrl(anime4upCacheUrl + '?titles=' + encodeURIComponent(anime4upTitles.join('|')));
+        const cached = await fetchJson(requestUrl, { headers: await shieldHeaders(), signal: controller.signal, timeoutMs: 25000 });
         if (!alive() || controller.signal.aborted) return;
         const notes = [];
         const outcomes = await Promise.all((cached?.items || []).slice(0, 20).map(async item => {
