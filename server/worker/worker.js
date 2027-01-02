@@ -893,7 +893,7 @@ async function streamEpisodeServer(request, env, url) {
   const out = new Headers({
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET,HEAD,OPTIONS',
-    'Access-Control-Allow-Headers': 'Range,Content-Type,X-AZ-App-Version,X-AZ-Release-Id,X-AZ-Build-Id',
+    'Access-Control-Allow-Headers': 'Range,Content-Type,X-AZ-App-Version,X-AZ-Release-Id,X-AZ-Build-Id,X-AZ-Certificate-SHA256',
     'Access-Control-Expose-Headers': 'Accept-Ranges,Content-Length,Content-Range,Content-Type',
     'Cache-Control': 'no-store',
     'Accept-Ranges': response.headers.get('Accept-Ranges') || 'bytes',
@@ -947,7 +947,7 @@ async function authBody(request) {
 export default {
   async fetch(request, env) {
     try {
-      if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,HEAD,POST,PUT,DELETE,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type,Authorization,Range,X-AZ-App-Version,X-AZ-Release-Id,X-AZ-Build-Id' } });
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,HEAD,POST,PUT,DELETE,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type,Authorization,Range,X-AZ-App-Version,X-AZ-Release-Id,X-AZ-Build-Id,X-AZ-Certificate-SHA256' } });
       const url = new URL(request.url);
       const [version, resource, raw] = url.pathname.split('/').filter(Boolean);
       // Public dashboard shell; all policy writes still require owner authentication below.
