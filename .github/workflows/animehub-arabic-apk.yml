@@ -94,6 +94,12 @@ jobs:
         working-directory: AnimeHub-Android
         run: npx cap add android
 
+      # This copies the native Media3 player and adds media3-exoplayer-hls,
+      # which is required when a source is served as HLS (for example MegaMax).
+      - name: Install native plugins and Media3 HLS dependency
+        working-directory: AnimeHub-Android
+        run: node scripts/add-native-plugins.mjs
+
       - name: Sync Capacitor Android project
         working-directory: AnimeHub-Android
         run: npx cap sync android
