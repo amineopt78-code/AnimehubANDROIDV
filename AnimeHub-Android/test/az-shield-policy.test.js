@@ -105,3 +105,34 @@ test('direct APK policy blocks an explicitly revoked release', () => {
 test('direct APK policy emergency disable overrides valid metadata', () => {
   assert.equal(evaluateReleasePolicy({ enabled: true, emergencyDisabled: true }, identity).reason, 'emergency_disabled');
 });
+
+
+test('direct APK identity normalizes a colon-delimited signing certificate', () => {
+  const fingerprint = 'AF:31:18:CA:D9:C9:7D:CA:51:80:D0:01:2B:99:C8:95:78:C0:1B:E6:4B:05:3B:9D:84:80:41:A9:78:A9:7C:39';
+  const result = normalizeDirectReleaseIdentity({
+    version: '1.2.0', releaseId: 'AZ-2027-822', buildId: '53287528368-1',
+    certificateSha256: fingerprint
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.identity.certificateSha256, fingerprint.replace(/:/g, '').toLowerCase());
+});
+
+test('direct APK policy blocks the actual signing certificate fingerprint', () => {
+  const fingerprint = 'AF:31:18:CA:D9:C9:7D:CA:51:80:D0:01:2B:99:C8:95:78:C0:1B:E6:4B:05:3B:9D:84:80:41:A9:78:A9:7C:39';
+  const identityWithCertificate = normalizeDirectReleaseIdentity({
+    version: '1.2.0', releaseId: 'AZ-2027-822', buildId: '53287528368-1',
+    certificateSha256: fingerprint
+  });
+  assert.equal(evaluateReleasePolicy({
+    enabled: true, blockedCertificateSha256: [fingerprint]
+  }, identityWithCertificate).reason, 'certificate_blocked');
+});
+
+test('direct APK identity rejects a malformed supplied signing certificate', () => {
+  const result = normalizeDirectReleaseIdentity({
+    version: '1.2.0', releaseId: 'AZ-2027-822', buildId: '53287528368-1',
+    certificateSha256: 'not-a-fingerprint'
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'invalid_certificate_digest');
+});
