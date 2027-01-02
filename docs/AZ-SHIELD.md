@@ -52,3 +52,16 @@ The `az_shield_policy` row is created with enforcement disabled. This is intenti
 ## Important limitation
 
 A modified APK may change its displayed version and IDs. Therefore, release metadata alone cannot identify a modified app. In direct APK mode, no server-side verdict can prove that the APK is unmodified using client-reported metadata alone. Stronger attestation would require a separately designed trust mechanism; signing the release or embedding a static secret in the APK does not solve this.
+
+## Read-only policy endpoint
+
+The Worker exposes `GET /v1/shield/policy` as a public, read-only endpoint.
+It returns the current D1 policy fields (enabled state, emergency disable,
+minimum version, and blocked release/build/certificate lists). It does not
+accept policy writes and does not expose D1 credentials or administrative
+controls. The default migrated row remains disabled.
+
+This endpoint is only policy distribution. It does not establish APK
+authenticity, and no client-side response check can prevent a modified client
+from bypassing its own UI. Protected service enforcement and owner-only policy
+management are still separate follow-up work.
