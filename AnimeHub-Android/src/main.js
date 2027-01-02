@@ -558,6 +558,28 @@ function playEpisode(a, number) {
           }
           nativeUrl = payload.resolvedUrl;
           nativePlaybackHeaders = payload.headers || {};
+        } else if (server === 'MEGA' || server === 'STREAMWISH' || server === 'VIDHIDE') {
+          // These providers are page/redirect links, not necessarily playable media URLs.
+          // Resolve them with the same tested Anime4up player extractors before handing
+          // them to Media3; PD and MF already have their own dedicated paths above.
+          const resolved = await anime4upSource.resolveServer(original, {
+            label: server === 'MEGA' ? 'MegaMax' : server === 'STREAMWISH' ? 'StreamWish' : 'VidHide',
+            referer: currentCandidate?.referer || ''
+          });
+          const links = Array.isArray(resolved?.links) ? resolved.links.filter(link => /^https:\/\//i.test(String(link.url || ''))) : [];
+          if (!links.length) {
+            const detail = Array.isArray(resolved?.notes) ? resolved.notes.filter(Boolean).join(' ') : '';
+            throw new Error(detail || 'تعذر استخراج رابط تشغيل مباشر من ' + server);
+          }
+          const wantedQuality = Number.parseInt(String(currentCandidate?.quality || '').match(/\d{3,4}/)?.[0] || '', 10);
+          const ranked = links.slice().sort((a, b) => {
+            const qa = Number.parseInt(String(a.quality || '').match(/\d{3,4}/)?.[0] || '0', 10);
+            const qb = Number.parseInt(String(b.quality || '').match(/\d{3,4}/)?.[0] || '0', 10);
+            if (wantedQuality) return Math.abs(qa - wantedQuality) - Math.abs(qb - wantedQuality);
+            return qb - qa;
+          });
+          nativeUrl = ranked[0].url;
+          nativePlaybackHeaders = ranked[0].headers || {};
         }
       }
       if (!nativeUrl) throw new Error('لم يتم العثور على رابط صالح للمشغّل الجديد');
