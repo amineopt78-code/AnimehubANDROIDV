@@ -1,3 +1,4 @@
+// Shared release metadata for Worker API requests and native player stream URLs.
 const IDENTITY = Object.freeze({
   version: typeof __AZ_SHIELD_APP_VERSION__ !== 'undefined' ? __AZ_SHIELD_APP_VERSION__ : '1.0.0',
   releaseId: typeof __AZ_SHIELD_RELEASE_ID__ !== 'undefined' ? __AZ_SHIELD_RELEASE_ID__ : 'AZ-LOCAL-DEV',
