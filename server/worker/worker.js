@@ -1199,7 +1199,7 @@ export default {
       const anime4upRoute = /^\/v1\/anime4up-servers\/\d+\/\d+(?:\.\d+)?$/.test(url.pathname);
       const publicAnime4upRead = request.method === 'GET' && anime4upRoute;
       if (anime4upRoute && request.method !== 'GET') throw fail(403, 'الكتابة إلى كاش MegaMax معطلة');
-      if (!authRoute && !publicEpisodeRead && !publicEpisodeResolve && !publicEpisodeStream && !publicAnime4upRead && !characterListRoute && !characterHeartRoute && !newsRoute && !await authorized(request, env)) throw fail(401, 'غير مصرح');
+      if (!authRoute && !shieldPolicyRoute && !publicEpisodeRead && !publicEpisodeResolve && !publicEpisodeStream && !publicAnime4upRead && !characterListRoute && !characterHeartRoute && !newsRoute && !await authorized(request, env)) throw fail(401, 'غير مصرح');
       // لا تهيّئ مخزن الترجمات في طلبات السيرفرات؛ GoFile وحل روابط الحلقات
       // يعتمدان على D1 فقط، وأي فشل في R2/إعداد التخزين يجب ألا يعطّل تشغيلها.
       let storage = null;
