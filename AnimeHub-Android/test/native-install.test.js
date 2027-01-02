@@ -35,11 +35,13 @@ test('install: ينسخ ملف Java ويسجله ويعدّل المانيفست
   copyFileSync(join(root, 'assets/android-icons/ic_launcher.png'), join(dir, 'assets/android-icons/ic_launcher.png'));
   copyFileSync(join(root, 'native/HeaderProxyPlugin.java'), join(dir, 'native/HeaderProxyPlugin.java'));
   copyFileSync(join(root, 'native/WitanimeWebViewPlugin.java'), join(dir, 'native/WitanimeWebViewPlugin.java'));
+  copyFileSync(join(root, 'native/AZShieldIdentityPlugin.java'), join(dir, 'native/AZShieldIdentityPlugin.java'));
   writeFileSync(join(java, 'MainActivity.java'), TEMPLATE);
   writeFileSync(join(dir, 'android/app/src/main/AndroidManifest.xml'), '<manifest><application></application></manifest>');
   install(dir); install(dir);
   assert.ok(existsSync(join(java, 'HeaderProxyPlugin.java')));
   assert.ok(existsSync(join(java, 'WitanimeWebViewPlugin.java')));
+  assert.ok(existsSync(join(java, 'AZShieldIdentityPlugin.java')));
   assert.equal(readFileSync(join(java, 'MainActivity.java'), 'utf8').match(/registerPlugin\(WitanimeWebViewPlugin/g).length, 1);
   assert.equal(readFileSync(join(java, 'MainActivity.java'), 'utf8').match(/registerPlugin\(HeaderProxyPlugin/g).length, 1);
   assert.throws(() => install(mkdtempSync(join(tmpdir(), 'empty-'))), /cap add android/);
@@ -74,7 +76,7 @@ test('install الكامل: يُنسخ المحلّل والمستخرج معً�
   mkdirSync(join(dir, 'assets/android-icons'), { recursive: true });
   copyFileSync(join(root, 'assets/android-icons/ic_launcher.png'), join(dir, 'assets/android-icons/ic_launcher.png'));
   copyFileSync(join(root, 'native/res/layout/animehub_media3_player_view.xml'), join(dir, 'native/res/layout/animehub_media3_player_view.xml'));
-  for (const name of ['HeaderProxyPlugin.java', 'WitanimeWebViewPlugin.java', 'Media3PlayerPlugin.java', 'Media3PlayerActivity.java', 'MediaFireResolver.java', 'MediaFireExtractor.java']) {
+  for (const name of ['HeaderProxyPlugin.java', 'WitanimeWebViewPlugin.java', 'AZShieldIdentityPlugin.java', 'Media3PlayerPlugin.java', 'Media3PlayerActivity.java', 'MediaFireResolver.java', 'MediaFireExtractor.java']) {
     copyFileSync(join(root, 'native', name), join(dir, 'native', name));
   }
   writeFileSync(join(java, 'MainActivity.java'), TEMPLATE);
