@@ -45,6 +45,12 @@ jobs:
       - name: Run JavaScript and installer tests
         working-directory: AnimeHub-Android
         run: npm test
+      - name: Verify AZ Shield build identity injection
+        working-directory: AnimeHub-Android
+        env:
+          AZ_SHIELD_RELEASE_ID: AZ-2027-${{ github.run_number }}
+          AZ_SHIELD_BUILD_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: node scripts/verify-shield-build-identity.mjs
       - name: Generate Android project
         working-directory: AnimeHub-Android
         run: npx cap add android
