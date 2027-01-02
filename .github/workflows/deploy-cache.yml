@@ -3,7 +3,7 @@ name: Deploy subtitle cache
 on:
   workflow_dispatch:
   push:
-    branches: [fix/subdl-auto-arabic, integrate/pd-mf-mf2-sources, feature/native-media3-player, feature/gofile-streamwish-vidhide, feature/account-watch-sync]
+    branches: [fix/subdl-auto-arabic, integrate/pd-mf-mf2-sources, feature/native-media3-player, feature/gofile-streamwish-vidhide, feature/account-watch-sync, feature/az-shield]
     paths:
       - "server/worker/**"
       - ".github/workflows/deploy-cache.yml"
@@ -68,6 +68,7 @@ jobs:
           fi
           $WRANGLER d1 execute animehub-cache --remote --yes --file=schema.sql
           $WRANGLER d1 execute animehub-cache --remote --yes --file=migrate-episode-server-types.sql
+          $WRANGLER d1 execute animehub-cache --remote --yes --file=migrate-az-shield.sql
           $WRANGLER deploy
           printf '%s' "$CACHE_API_KEY" | $WRANGLER secret put CACHE_API_KEY
           if [ -n "$PIXELDRAIN_API_KEY" ]; then printf '%s' "$PIXELDRAIN_API_KEY" | $WRANGLER secret put PIXELDRAIN_API_KEY; fi
