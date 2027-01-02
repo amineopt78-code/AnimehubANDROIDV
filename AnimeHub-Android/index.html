@@ -20,14 +20,8 @@
         <section id="popular" class="section poster-row hidden"><h2>الأكثر شهرة</h2><div id="popular-list" class="row-list"></div></section>
         <section id="top" class="section poster-row hidden"><h2>الأعلى تقييماً</h2><div id="top-list" class="row-list"></div></section>
       </div>
-      <section id="search-panel" class="search-panel hidden">
-        <input id="search-input" type="search" placeholder="ابحث عن أنمي..." autocomplete="off" />
-      </section>
-      <section id="catalog-panel" class="section hidden">
-        <div class="section-heading"><div><h2 id="catalog-title">اكتشف الأنمي</h2></div><span id="count" class="muted"></span></div>
-        <div id="genres" class="genres"></div>
-        <div id="anime-grid" class="anime-grid"><div class="loading">جارٍ تحميل المكتبة...</div></div>
-      </section>
+      <section id="search-panel" class="search-panel hidden"><input id="search-input" type="search" placeholder="ابحث عن أنمي..." autocomplete="off" /></section>
+      <section id="catalog-panel" class="section hidden"><div class="section-heading"><div><h2 id="catalog-title">اكتشف الأنمي</h2></div><span id="count" class="muted"></span></div><div id="genres" class="genres"></div><div id="anime-grid" class="anime-grid"><div class="loading">جارٍ تحميل المكتبة...</div></div></section>
       <section id="schedule-panel" class="section hidden"><h2>مواعيد الحلقات</h2><div id="schedule-list" class="schedule-list"><div class="loading">جارٍ تحميل المواعيد...</div></div></section>
       <section id="extra-page" class="section hidden"><div class="section-heading"><h2 id="extra-title"></h2></div><div id="extra-content"></div></section>
     </main>
@@ -46,16 +40,12 @@
       <button class="drawer-item" data-page="saved"><span class="drawer-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-8-4.5-8-10a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.5-8 10-8 10z"/></svg></span><span>المفضلة</span></button>
       <button class="drawer-item" data-page="schedule"><span class="drawer-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg></span><span>مواعيد الحلقات</span></button>
     </aside>
-    <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
-      <div class="modal-card">
-        <button id="modal-close" class="close-btn" aria-label="إغلاق">×</button>
-        <div id="modal-body"></div>
-      </div>
-    </div>
+    <div id="modal" class="modal hidden" role="dialog" aria-modal="true"><div class="modal-card"><button id="modal-close" class="close-btn" aria-label="إغلاق">×</button><div id="modal-body"></div></div></div>
     <div id="toast" class="toast hidden"></div>
   </div>
   <script type="module" src="/src/main.js"></script>
   <script type="module" src="/src/characters.js"></script>
   <script type="module" src="/src/news.js"></script>
+  <script type="module" src="/src/shield-monitor.js"></script>
 </body>
 </html>
