@@ -180,3 +180,10 @@ CREATE INDEX IF NOT EXISTS episode_comment_replies_author
   ON episode_comment_replies(author_id,created_at);
 
 CREATE TABLE IF NOT EXISTS episode_comment_flags (comment_id INTEGER PRIMARY KEY REFERENCES episode_comments(id) ON DELETE CASCADE,is_spoiler INTEGER NOT NULL DEFAULT 0 CHECK(is_spoiler IN (0,1)));
+
+-- Per-account watch progress, synced between signed-in devices.
+CREATE TABLE IF NOT EXISTS user_watch_history (
+  user_id TEXT PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
+  history_json TEXT NOT NULL DEFAULT '{}',
+  updated_at TEXT NOT NULL
+);

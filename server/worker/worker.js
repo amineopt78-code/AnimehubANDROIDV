@@ -1124,6 +1124,25 @@ export default {
           const count=await env.DB.prepare('SELECT COUNT(*) AS n FROM user_completed_episodes WHERE user_id=?').bind(user.user_id).first();
           return json({ok:true,completedEpisodes:Number(count?.n)||0});
         }
+        if (action === 'history') {
+          const user = await requireUser();
+          if (request.method === 'GET') {
+            const row = await env.DB.prepare('SELECT history_json, updated_at FROM user_watch_history WHERE user_id=?').bind(user.user_id).first();
+            let history = {};
+            try { history = row?.history_json ? JSON.parse(row.history_json) : {}; } catch {}
+            return json({ history, updatedAt: row?.updated_at || '' });
+          }
+          if (request.method === 'PUT') {
+            const body = await authBody(request);
+            const history = body.history;
+            if (!history || typeof history !== 'object' || Array.isArray(history)) throw fail(400, 'سجل المشاهدة غير صالح');
+            const serialized = JSON.stringify(history);
+            if (serialized.length > 200000) throw fail(413, 'سجل المشاهدة كبير جداً');
+            await env.DB.prepare('INSERT INTO user_watch_history(user_id,history_json,updated_at) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET history_json=excluded.history_json,updated_at=excluded.updated_at')
+              .bind(user.user_id, serialized, stamp).run();
+            return json({ ok: true, updatedAt: stamp });
+          }
+        }
         if (action === 'avatar' && parts[3] && request.method === 'GET') {
           const row=await env.DB.prepare('SELECT path,mime FROM user_avatars WHERE user_id=?').bind(parts[3]).first();
           if (!row) throw fail(404,'الصورة غير موجودة');
