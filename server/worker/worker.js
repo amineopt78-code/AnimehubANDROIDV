@@ -1,3 +1,4 @@
+import AZ_SHIELD_ADMIN_HTML from './az-shield-admin.js';
 // Redeploy current production worker from the active feature branch; behavior unchanged.
 // واجهة الكاش المركزي. لا يتصل بها إلا خادم AnimeHub (سر CACHE_API_KEY). لا مفاتيح R2 أو D1: الربط داخل Cloudflare.
 import { createStorage } from './storage.js';
@@ -949,6 +950,16 @@ export default {
       if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,HEAD,POST,PUT,DELETE,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type,Authorization,Range,X-AZ-App-Version,X-AZ-Release-Id,X-AZ-Build-Id' } });
       const url = new URL(request.url);
       const [version, resource, raw] = url.pathname.split('/').filter(Boolean);
+      // Public dashboard shell; all policy writes still require owner authentication below.
+      if (url.pathname === '/admin' || url.pathname === '/admin/') {
+        return new Response(AZ_SHIELD_ADMIN_HTML, { status: 200, headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+          'Referrer-Policy': 'no-referrer',
+          'Access-Control-Allow-Origin': '*'
+        } });
+      }
 
       const authRoute = version === 'v1' && resource === 'auth' && ['register','login','google','me','profile','watchtime','logout'].includes(raw || '');
       if (authRoute) {
