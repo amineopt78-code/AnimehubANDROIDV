@@ -1204,7 +1204,7 @@ export default {
         if (!policy || typeof policy !== 'object' || Array.isArray(policy)) throw fail(400, 'سياسة الحماية غير صالحة');
         if (typeof policy.enabled !== 'boolean' || typeof policy.emergencyDisabled !== 'boolean') throw fail(400, 'حالة الحماية أو الإيقاف الطارئ غير صالحة');
         const minimumVersion = String(policy.minimumVersion || '').trim();
-        if (minimumVersion && !/^\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(minimumVersion)) throw fail(400, 'الحد الأدنى للإصدار غير صالح');
+        if (minimumVersion && !/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(minimumVersion)) throw fail(400, 'الحد الأدنى للإصدار غير صالح');
         const cleanList = (value, name, pattern) => {
           if (value === undefined) return [];
           if (!Array.isArray(value) || value.length > 500 || value.some(item => typeof item !== 'string' || !pattern.test(item))) throw fail(400, 'قائمة ' + name + ' غير صالحة');
