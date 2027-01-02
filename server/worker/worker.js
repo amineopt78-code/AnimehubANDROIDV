@@ -6,7 +6,7 @@ import { evaluateReleasePolicy, normalizeDirectReleaseIdentity } from './shield-
 
 const RANK = { archive: 3, provider: 2, machine: 1 };
 const fail = (status, message) => Object.assign(new Error(message), { status });
-const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,HEAD,POST,PUT,DELETE,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type,Authorization,Range,X-AZ-App-Version,X-AZ-Release-Id,X-AZ-Build-Id' } });
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,HEAD,POST,PUT,DELETE,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type,Authorization,Range,X-AZ-App-Version,X-AZ-Release-Id,X-AZ-Build-Id,X-AZ-Certificate-SHA256' } });
 const hex = buffer => Array.from(new Uint8Array(buffer), b => b.toString(16).padStart(2, '0')).join('');
 const sha256 = async text => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
 const limitOf = (value, fallback) => (Number(value) > 0 ? Number(value) : fallback);
@@ -1246,7 +1246,8 @@ export default {
         const identityResult = normalizeDirectReleaseIdentity({
           version: request.headers.get('X-AZ-App-Version') || url.searchParams.get('azVersion'),
           releaseId: request.headers.get('X-AZ-Release-Id') || url.searchParams.get('azReleaseId'),
-          buildId: request.headers.get('X-AZ-Build-Id') || url.searchParams.get('azBuildId')
+          buildId: request.headers.get('X-AZ-Build-Id') || url.searchParams.get('azBuildId'),
+          certificateSha256: request.headers.get('X-AZ-Certificate-SHA256') || url.searchParams.get('azCertificateSha256')
         });
         const policyRow = await env.DB.prepare('SELECT enabled, emergency_disabled, minimum_version, policy_json FROM az_shield_policy WHERE id = 1').first();
         let configured = {};
