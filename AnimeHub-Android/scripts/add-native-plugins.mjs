@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const REGISTRATIONS = [
   'registerPlugin(HeaderProxyPlugin.class);',
+  'registerPlugin(AZShieldIdentityPlugin.class);'
   'registerPlugin(WitanimeWebViewPlugin.class);',
   'registerPlugin(Media3PlayerPlugin.class);'
 ];
@@ -79,7 +80,7 @@ export function install(root) {
   const mainActivity = join(javaDir, 'MainActivity.java');
   if (!existsSync(mainActivity)) throw new Error('MainActivity.java غير موجود: شغّل npx cap add android أولاً');
   mkdirSync(javaDir, { recursive: true });
-  const required = ['HeaderProxyPlugin.java', 'WitanimeWebViewPlugin.java'];
+  const required = ['HeaderProxyPlugin.java', 'WitanimeWebViewPlugin.java', 'AZShieldIdentityPlugin.java'];
   for (const name of required) copyFileSync(join(root, 'native', name), join(javaDir, name));
   const media3Files = ['Media3PlayerPlugin.java', 'Media3PlayerActivity.java', 'MediaFireResolver.java', 'MediaFireExtractor.java'];
   const media3Available = media3Files.every(name => existsSync(join(root, 'native', name)));
