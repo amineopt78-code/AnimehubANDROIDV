@@ -1582,8 +1582,13 @@ function playEpisode(a, number) {
         else reportAnime4upStatus(summary);
       })().catch(async error => {
         if (!alive() || controller.signal.aborted) return;
-        // Worker failure (including a stale/missing route returning HTTP 404) must not
-        // disable Anime4up for every anime. Fall back to the provider's proven local flow.
+        // A Shield rejection is authoritative: never fall back to direct Anime4up
+        // requests, because that would bypass the Worker policy for revoked releases.
+        if (Number(error?.status) === 426) {
+          reportAnime4upStatus('هذا الإصدار لم يعد مسموحاً. حدّث AnimeZenKora للمتابعة.');
+          return;
+        }
+        // For network/availability failures, retain the existing provider fallback.
         try {
           const episodeUrl = await anime4upSource.findEpisodeUrl(anime4upTitles, Number(number));
           if (!episodeUrl) throw error;
