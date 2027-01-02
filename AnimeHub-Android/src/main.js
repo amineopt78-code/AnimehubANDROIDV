@@ -25,7 +25,7 @@ import { resolveStored, centralTrack, isEmbeddedArabic } from './central-subtitl
 import { fetchLibrary } from './library.js';
 import { rotate, watchFullscreen } from './screen.js';
 import { saveProgress, episodeState, readHistory, recentlyWatched } from './watch.js';
-import { getCurrentUser, restoreSession, registerAccount, loginAccount, googleLogin, updateAccountProfile, addWatchSeconds, getWatchtimeCredentials, logoutAccount, getSocialProfile, getEpisodeComments, postEpisodeComment, saveSocialAnime, removeSocialAnime, uploadAccountAvatar, markEpisodeCompleted } from './auth.js';
+import { getCurrentUser, restoreSession, registerAccount, loginAccount, googleLogin, updateAccountProfile, addWatchSeconds, getWatchtimeCredentials, logoutAccount, getSocialProfile, getEpisodeComments, postEpisodeComment, saveSocialAnime, removeSocialAnime, uploadAccountAvatar, markEpisodeCompleted, getWatchHistory, saveWatchHistory } from './auth.js';
 
 // روابط المكتبة من شبكة AniZone، وخوادمها قد تشترط هذا الـReferer.
 const DEFAULT_REFERER = 'https://anizone.to/';
@@ -363,8 +363,21 @@ async function syncAccountSocial() {
     state.favorites=new Set((data.favorites||[]).map(a=>String(a.id)));
     state.saved=new Set(state.favorites);
     try { localStorage.setItem('animehub:saved',JSON.stringify([...state.saved])); } catch {}
+    // Merge local and cloud watch progress instead of overwriting either device's history.
+    const localHistory=readHistory();
+    const cloudResult=await getWatchHistory();
+    const cloudHistory=cloudResult?.history && typeof cloudResult.history==='object' ? cloudResult.history : {};
+    const merged={...cloudHistory};
+    for (const [animeId, localEntry] of Object.entries(localHistory)) {
+      const cloudEntry=merged[animeId] && typeof merged[animeId]==='object' ? merged[animeId] : {};
+      const seen={...(cloudEntry.seen||{}),...(localEntry?.seen||{})};
+      const latest=(Number(localEntry?.at)||0) >= (Number(cloudEntry?.at)||0) ? localEntry : cloudEntry;
+      merged[animeId]={...cloudEntry,...localEntry,episode:latest?.episode || cloudEntry.episode || localEntry?.episode || '',at:Math.max(Number(localEntry?.at)||0,Number(cloudEntry?.at)||0),seen};
+    }
+    try { localStorage.setItem('animehub:history',JSON.stringify(merged)); } catch {}
+    await saveWatchHistory(merged);
     if(state.page==='account')renderAccountPage();
-  } catch {}
+  } catch(error) { console.warn('[AnimeZenKora] account sync:',error); }
 }
 function playEpisode(a, number) {
   const url = a.links?.[number] || '';
@@ -2115,6 +2128,15 @@ document.addEventListener('touchend', event => {
   if (touchStartX<35 && dx>90) openDrawer();
   else if ($('#side-drawer').classList.contains('open') && dx < -70) closeDrawer();
 }, {passive:true});
+
+// Push watch progress to the account after a short debounce; local playback remains usable offline.
+let watchSyncTimer = 0;
+window.addEventListener('animehub:progress', () => {
+  if (!getCurrentUser()) return;
+  clearTimeout(watchSyncTimer);
+  watchSyncTimer = setTimeout(() => saveWatchHistory(readHistory()).catch(error => console.warn('[AnimeZenKora] watch sync:', error)), 5000);
+});
+
 watchFullscreen();
 restoreSession().then(async user => { if(user){await syncAccountSocial();if(state.page==='account')renderAccountPage();} }).catch(() => {});
 document.addEventListener('visibilitychange', () => {
