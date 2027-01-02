@@ -87,3 +87,15 @@ export function evaluateReleasePolicy(policy = {}, identityResult) {
   if (blockedCertificates.has(identity.certificateSha256)) return { allowed: false, reason: 'certificate_blocked' };
   return { allowed: true, reason: 'metadata_policy_allowed' };
 }
+
+
+/** Direct-APK metadata identity. Certificate attestation is intentionally not required. */
+export function normalizeDirectReleaseIdentity(input = {}) {
+  const version = String(input.version || '').trim();
+  const releaseId = String(input.releaseId || '').trim();
+  const buildId = String(input.buildId || '').trim();
+  if (!VERSION.test(version)) return { ok: false, reason: 'invalid_version' };
+  if (!RELEASE_ID.test(releaseId)) return { ok: false, reason: 'invalid_release_id' };
+  if (!BUILD_ID.test(buildId)) return { ok: false, reason: 'invalid_build_id' };
+  return { ok: true, identity: { version, releaseId, buildId, certificateSha256: '' } };
+}
