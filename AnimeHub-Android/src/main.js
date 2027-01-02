@@ -1,6 +1,7 @@
 import './style.css';
 import Hls from 'hls.js';
 import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
+import { SocialLogin } from '@capgo/capacitor-social-login';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { createNativeLoader } from './native-hls.js';
 import { deliverToPlayer, sanitizeHeaders } from './playback.js';
@@ -24,11 +25,23 @@ import { resolveStored, centralTrack, isEmbeddedArabic } from './central-subtitl
 import { fetchLibrary } from './library.js';
 import { rotate, watchFullscreen } from './screen.js';
 import { saveProgress, episodeState, readHistory, recentlyWatched } from './watch.js';
-import { getCurrentUser, restoreSession, registerAccount, loginAccount, updateAccountProfile, addWatchSeconds, getWatchtimeCredentials, logoutAccount, getSocialProfile, getEpisodeComments, postEpisodeComment, saveSocialAnime, removeSocialAnime, uploadAccountAvatar, markEpisodeCompleted } from './auth.js';
+import { getCurrentUser, restoreSession, registerAccount, loginAccount, googleLogin, updateAccountProfile, addWatchSeconds, getWatchtimeCredentials, logoutAccount, getSocialProfile, getEpisodeComments, postEpisodeComment, saveSocialAnime, removeSocialAnime, uploadAccountAvatar, markEpisodeCompleted } from './auth.js';
 
 // روابط المكتبة من شبكة AniZone، وخوادمها قد تشترط هذا الـReferer.
 const DEFAULT_REFERER = 'https://anizone.to/';
 const DEFAULT_REFERERS = { anizone: DEFAULT_REFERER };
+
+// Google Web OAuth Client ID: used by Android Credential Manager and verified by Worker.
+const GOOGLE_WEB_CLIENT_ID = '327143171928-hfbe72rmjpu29u7g9blp1adp21bi503o.apps.googleusercontent.com';
+let googleAuthInitialization = null;
+async function initializeGoogleAuth() {
+  if (!googleAuthInitialization) {
+    googleAuthInitialization = SocialLogin.initialize({
+      google: { webClientId: GOOGLE_WEB_CLIENT_ID, mode: 'online', skipAuthOnlyAuthorizationAfterSignIn: true }
+    }).catch(error => { googleAuthInitialization = null; throw error; });
+  }
+  return googleAuthInitialization;
+}
 
 // Keep the Android notification/status bar outside the WebView content area.
 if (Capacitor.isNativePlatform()) {
@@ -1820,11 +1833,13 @@ async function compressAvatarImage(file) {
 function renderAccountPage() {
  const user=getCurrentUser(),host=$('#extra-content');
  if(!user){
-  host.innerHTML='<section class="account-panel" dir="rtl"><div class="account-heading"><span>ANIMEZENKORA ACCOUNT</span><h3>حسابك في AnimeZenKora</h3><p>سجّل الدخول لمزامنة ملفك الشخصي ومدة مشاهدتك.</p></div><div class="account-tabs"><button class="active" data-auth-tab="login">تسجيل الدخول</button><button data-auth-tab="register">إنشاء حساب</button></div><form id="account-form" class="account-form"><label class="auth-name hidden">الاسم<input name="name" maxlength="60" autocomplete="name" placeholder="اسمك"></label><label class="auth-username hidden">Username<input name="username" maxlength="24" autocomplete="username" placeholder="username" dir="ltr"></label><label>البريد الإلكتروني<input name="email" type="email" autocomplete="email" required placeholder="name@example.com" dir="ltr"></label><label>كلمة المرور<input name="password" type="password" minlength="8" maxlength="128" autocomplete="current-password" required placeholder="8 أحرف على الأقل"></label><button class="primary-btn" type="submit">تسجيل الدخول</button><p id="account-status" role="status"></p></form><div class="google-auth-note">تسجيل Google يحتاج إعداد معرّف OAuth الخاص بالتطبيق.</div></section>';
+  host.innerHTML='<section class="account-panel" dir="rtl"><div class="account-heading"><span>ANIMEZENKORA ACCOUNT</span><h3>حسابك في AnimeZenKora</h3><p>سجّل الدخول لمزامنة ملفك الشخصي ومدة مشاهدتك.</p></div><div class="account-tabs"><button class="active" data-auth-tab="login">تسجيل الدخول</button><button data-auth-tab="register">إنشاء حساب</button></div><form id="account-form" class="account-form"><label class="auth-name hidden">الاسم<input name="name" maxlength="60" autocomplete="name" placeholder="اسمك"></label><label class="auth-username hidden">Username<input name="username" maxlength="24" autocomplete="username" placeholder="username" dir="ltr"></label><label>البريد الإلكتروني<input name="email" type="email" autocomplete="email" required placeholder="name@example.com" dir="ltr"></label><label>كلمة المرور<input name="password" type="password" minlength="8" maxlength="128" autocomplete="current-password" required placeholder="8 أحرف على الأقل"></label><button class="primary-btn" type="submit">تسجيل الدخول</button><p id="account-status" role="status"></p></form><button id="google-signin" class="google-auth-btn" type="button"><span class="google-g">G</span><span>المتابعة باستخدام Google</span></button><div class="google-auth-note">تسجيل آمن عبر Google. حسابك ومزامنتك سيعملان على أجهزتك.</div></section>';
   let mode='login';const form=$('#account-form'),status=$('#account-status');
   const setMode=next=>{mode=next;host.querySelectorAll('[data-auth-tab]').forEach(b=>b.classList.toggle('active',b.dataset.authTab===mode));form.querySelector('.auth-name').classList.toggle('hidden',mode!=='register');form.querySelector('.auth-username').classList.toggle('hidden',mode!=='register');form.querySelector('button[type=submit]').textContent=mode==='register'?'إنشاء الحساب':'تسجيل الدخول';form.elements.password.autocomplete=mode==='register'?'new-password':'current-password';};
   host.querySelectorAll('[data-auth-tab]').forEach(b=>b.addEventListener('click',()=>setMode(b.dataset.authTab)));
-  form.addEventListener('submit',async e=>{e.preventDefault();const button=form.querySelector('button[type=submit]');button.disabled=true;status.textContent='جارٍ الاتصال...';try{const d=Object.fromEntries(new FormData(form));if(mode==='register')await registerAccount(d);else await loginAccount(d.email,d.password);await syncAccountSocial();toast('تم تسجيل الدخول بنجاح');renderAccountPage();}catch(error){status.textContent=error.message||'تعذر تسجيل الدخول';}finally{button.disabled=false;}});return;
+  form.addEventListener('submit',async e=>{e.preventDefault();const button=form.querySelector('button[type=submit]');button.disabled=true;status.textContent='جارٍ الاتصال...';try{const d=Object.fromEntries(new FormData(form));if(mode==='register')await registerAccount(d);else await loginAccount(d.email,d.password);await syncAccountSocial();toast('تم تسجيل الدخول بنجاح');renderAccountPage();}catch(error){status.textContent=error.message||'تعذر تسجيل الدخول';}finally{button.disabled=false;}});
+  $('#google-signin').addEventListener('click',async()=>{const button=$('#google-signin');button.disabled=true;status.textContent='جارٍ فتح تسجيل Google...';try{await initializeGoogleAuth();const response=await SocialLogin.login({provider:'google',options:{}});const credential=response?.result?.idToken;if(!credential)throw new Error('لم يُرجع Google رمز تحقق صالحاً.');await googleLogin(credential);await syncAccountSocial();toast('تم تسجيل الدخول باستخدام Google');renderAccountPage();}catch(error){status.textContent=error?.message||'تعذر تسجيل الدخول باستخدام Google';}finally{if(button.isConnected)button.disabled=false;}});
+  return;
  }
  const avatar=user.avatar?'<img src="'+escapeHtml(user.avatar)+'" alt="">':'<span>'+escapeHtml((user.name||user.username||'A').slice(0,1).toUpperCase())+'</span>';
  host.innerHTML='<section class="account-panel" dir="rtl"><div class="profile-hero"><div class="profile-avatar">'+avatar+'</div><div><h3>'+escapeHtml(user.name)+'</h3><p>@'+escapeHtml(user.username)+'</p><small>'+escapeHtml(user.id)+'</small></div></div><div class="profile-stat-grid"><div class="watchtime-card"><span>مدة المشاهدة</span><strong>'+escapeHtml(formatWatchTime(user.watchSeconds))+'</strong></div><div class="watchtime-card"><span>حلقات مكتملة</span><strong id="completed-count">—</strong></div></div><form id="profile-form" class="account-form"><label>الاسم<input name="name" maxlength="60" required value="'+escapeHtml(user.name)+'"></label><label>Username<input name="username" maxlength="24" required dir="ltr" value="'+escapeHtml(user.username)+'"></label><button class="primary-btn" type="submit">حفظ التعديلات</button><p id="profile-status" role="status"></p></form><div class="avatar-upload"><label for="avatar-file">صورة الحساب (JPG / PNG / WebP؛ تُضغط تلقائيًا إلى WebP)</label><input id="avatar-file" type="file" accept="image/jpeg,image/png,image/webp"><p id="avatar-status" role="status"></p></div><section class="profile-collection"><h3>♥ المفضلة</h3><div id="profile-favorites" class="profile-anime-list"><div class="loading">جارٍ التحميل...</div></div></section><button id="account-logout" class="secondary-btn account-logout">تسجيل الخروج</button></section>';
