@@ -1,4 +1,5 @@
 import './style.css';
+import { shieldHeaders, addShieldIdentityToUrl } from './shield-identity.js';
 import Hls from 'hls.js';
 import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
 import { SocialLogin } from '@capgo/capacitor-social-login';
@@ -514,7 +515,7 @@ function playEpisode(a, number) {
           const sendResolve = async () => {
             const result = await fetch(workerUrl + '/v1/episode-servers/resolve', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: shieldHeaders({ 'Content-Type': 'application/json' }),
               signal: controller.signal,
               body: JSON.stringify(resolveBody)
             });
@@ -530,10 +531,10 @@ function playEpisode(a, number) {
             if (response.status === 404 && /كاش الحلقة/.test(String(payload.error || payload.message || ''))) {
               const titles = [...new Set([a.title, a.titleJa, ...(Array.isArray(a.names) ? a.names : [])]
                 .map(value => String(value || '').trim()).filter(Boolean))].slice(0, 8);
-              const refreshUrl = new URL(workerUrl + '/v1/episode-servers/' + encodeURIComponent(anilistId) + '/' + encodeURIComponent(number));
+              const refreshUrl = new URL(addShieldIdentityToUrl(workerUrl + '/v1/episode-servers/' + encodeURIComponent(anilistId) + '/' + encodeURIComponent(number)));
               refreshUrl.searchParams.set('refresh', '1');
               refreshUrl.searchParams.set('titles', JSON.stringify(titles));
-              const refreshedResponse = await fetch(refreshUrl.href, { signal: controller.signal });
+              const refreshedResponse = await fetch(refreshUrl.href, { headers: shieldHeaders(), signal: controller.signal });
               const refreshed = await refreshedResponse.json().catch(() => ({}));
               if (!refreshedResponse.ok || refreshed.sourceUnavailable || refreshed.code === 'D1_FAILED') {
                 throw new Error(refreshed.error || 'فشل تحديث كاش الحلقة في الخادم (D1)');
@@ -995,7 +996,7 @@ function playEpisode(a, number) {
         }
         const workerUrl = String(import.meta.env?.VITE_CACHE_WORKER_URL || '').replace(/\/+$/, '');
         if (!workerUrl) throw new Error('عنوان Cloudflare Worker غير مضبوط في إعدادات بناء التطبيق');
-        const playback = new URL(workerUrl + '/v1/episode-servers/stream');
+        const playback = new URL(addShieldIdentityToUrl(workerUrl + '/v1/episode-servers/stream'));
         playback.searchParams.set('animeId', String(anilistId));
         playback.searchParams.set('episode', String(Number(number)));
         playback.searchParams.set('serverType', serverType);
@@ -1388,7 +1389,7 @@ function playEpisode(a, number) {
         const witcherTitles = [...new Set([a.title, a.titleJa, ...(Array.isArray(a.names) ? a.names : []), ...String(a.keywords || '').split(/[،,|;]/)]
           .map(value => String(value || '').trim()).filter(Boolean))].slice(0, 8);
         const witcherQuery = '?titles=' + encodeURIComponent(JSON.stringify(witcherTitles));
-        fetch(cacheWorkerUrl + '/v1/episode-servers/' + anilistId + '/' + encodeURIComponent(number) + witcherQuery, { signal: controller.signal })
+        fetch(addShieldIdentityToUrl(cacheWorkerUrl + '/v1/episode-servers/' + anilistId + '/' + encodeURIComponent(number) + witcherQuery), { headers: shieldHeaders(), signal: controller.signal })
           .then(async response => {
             const data = await response.json().catch(() => ({}));
             if (!response.ok) throw new Error(data.error || 'تعذر جلب سيرفرات الحلقة');
