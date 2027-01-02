@@ -12,7 +12,7 @@ if (!Number.isInteger(versionCode) || versionCode < 2) {
 if (!/versionCode\s+\d+/.test(gradle) || !/versionName\s+['"][^'"]+['"]/.test(gradle)) {
   throw new Error('Could not find Android versionCode/versionName in generated build.gradle');
 }
-gradle = gradle.replace(/versionCode\s+\d+/, \`versionCode \${versionCode}\`);
-gradle = gradle.replace(/versionName\s+['"][^'"]+['"]/, \`versionName '\${version}'\`);
+gradle = gradle.replace(/versionCode\s+\d+/, 'versionCode ' + versionCode);
+gradle = gradle.replace(/versionName\s+['"][^'"]+['"]/, "versionName '" + version + "'");
 writeFileSync(gradlePath, gradle);
-console.log(\`Configured Android versionName=\${version}, versionCode=\${versionCode}\`);
+console.log('Configured Android versionName=' + version + ', versionCode=' + versionCode);
