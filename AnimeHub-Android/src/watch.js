@@ -12,6 +12,7 @@ export function saveProgress(animeId, episode, time = 0, duration = 0) {
   entry.seen[key] = { time: done ? 0 : Math.floor(time), ratio: duration > 0 ? Math.min(1, time / duration) : 0, done: done || Boolean(entry.seen[key]?.done) };
   all[animeId] = entry;
   try { localStorage.setItem(KEY, JSON.stringify(all)); } catch {}
+  try { window.dispatchEvent(new CustomEvent('animehub:progress', { detail: { animeId: String(animeId), at: entry.at } })); } catch {}
 }
 
 export const episodeState = (animeId, episode) => readHistory()[animeId]?.seen?.[String(episode)] || null;
