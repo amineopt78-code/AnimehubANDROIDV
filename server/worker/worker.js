@@ -1191,6 +1191,33 @@ export default {
           updatedAt: row?.updated_at || ''
         }, 200);
       }
+      // Owner-only AZ Shield policy mutation. The owner is configured server-side in AZ_SHIELD_ADMIN_EMAIL.
+      const shieldAdminRoute = version === 'v1' && resource === 'shield' && raw === 'admin' && url.pathname === '/v1/shield/admin/policy';
+      if (shieldAdminRoute) {
+        if (request.method !== 'PUT') throw fail(405, 'طريقة الطلب غير مدعومة');
+        if (!env.AZ_SHIELD_ADMIN_EMAIL) throw fail(503, 'إعداد مالك AZ Shield غير مكتمل');
+        const user = await authUser(request, env);
+        const ownerEmail = String(env.AZ_SHIELD_ADMIN_EMAIL).trim().toLowerCase();
+        if (!ownerEmail || String(user.email || '').trim().toLowerCase() !== ownerEmail) throw fail(403, 'هذه العملية متاحة لمالك AZ Shield فقط');
+        const body = await authBody(request);
+        const policy = body.policy;
+        if (!policy || typeof policy !== 'object' || Array.isArray(policy)) throw fail(400, 'سياسة الحماية غير صالحة');
+        if (typeof policy.enabled !== 'boolean' || typeof policy.emergencyDisabled !== 'boolean') throw fail(400, 'حالة الحماية أو الإيقاف الطارئ غير صالحة');
+        const minimumVersion = String(policy.minimumVersion || '').trim();
+        if (minimumVersion && !/^\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(minimumVersion)) throw fail(400, 'الحد الأدنى للإصدار غير صالح');
+        const cleanList = (value, name, pattern) => {
+          if (value === undefined) return [];
+          if (!Array.isArray(value) || value.length > 500 || value.some(item => typeof item !== 'string' || !pattern.test(item))) throw fail(400, 'قائمة ' + name + ' غير صالحة');
+          return [...new Set(value.map(item => item.trim()))];
+        };
+        const blockedReleaseIds = cleanList(policy.blockedReleaseIds, 'Release ID', /^[A-Za-z0-9._:-]{1,128}$/);
+        const blockedBuildIds = cleanList(policy.blockedBuildIds, 'Build ID', /^[A-Za-z0-9._:-]{1,128}$/);
+        const blockedCertificateSha256 = cleanList(policy.blockedCertificateSha256, 'بصمات التوقيع', /^(?:[A-Fa-f0-9]{2}:){31}[A-Fa-f0-9]{2}$/);
+        const updatedAt = new Date().toISOString();
+        await env.DB.prepare('UPDATE az_shield_policy SET enabled = ?, emergency_disabled = ?, minimum_version = ?, policy_json = ?, updated_at = ? WHERE id = 1')
+          .bind(policy.enabled ? 1 : 0, policy.emergencyDisabled ? 1 : 0, minimumVersion, JSON.stringify({ blockedReleaseIds, blockedBuildIds, blockedCertificateSha256 }), updatedAt).run();
+        return json({ ok: true, updatedAt, policy: { enabled: policy.enabled, emergencyDisabled: policy.emergencyDisabled, minimumVersion, blockedReleaseIds, blockedBuildIds, blockedCertificateSha256 } });
+      }
       // AZ Shield metadata enforcement is limited to public playback/source endpoints.
       // Client metadata is forgeable; this retires old unmodified releases, not modified APKs.
       const shieldProtectedRoute = (
@@ -1230,7 +1257,7 @@ export default {
       const anime4upRoute = /^\/v1\/anime4up-servers\/\d+\/\d+(?:\.\d+)?$/.test(url.pathname);
       const publicAnime4upRead = request.method === 'GET' && anime4upRoute;
       if (anime4upRoute && request.method !== 'GET') throw fail(403, 'الكتابة إلى كاش MegaMax معطلة');
-      if (!authRoute && !shieldPolicyRoute && !publicEpisodeRead && !publicEpisodeResolve && !publicEpisodeStream && !publicAnime4upRead && !characterListRoute && !characterHeartRoute && !newsRoute && !await authorized(request, env)) throw fail(401, 'غير مصرح');
+      if (!authRoute && !shieldPolicyRoute && !shieldAdminRoute && !publicEpisodeRead && !publicEpisodeResolve && !publicEpisodeStream && !publicAnime4upRead && !characterListRoute && !characterHeartRoute && !newsRoute && !await authorized(request, env)) throw fail(401, 'غير مصرح');
       // لا تهيّئ مخزن الترجمات في طلبات السيرفرات؛ GoFile وحل روابط الحلقات
       // يعتمدان على D1 فقط، وأي فشل في R2/إعداد التخزين يجب ألا يعطّل تشغيلها.
       let storage = null;
