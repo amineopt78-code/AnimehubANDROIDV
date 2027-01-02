@@ -95,7 +95,11 @@ test('direct APK policy blocks missing identity when enabled', () => {
 });
 
 test('direct APK policy blocks an explicitly revoked release', () => {
-  assert.equal(evaluateReleasePolicy({ enabled: true, blockedReleaseIds: ['AZ-2027-795'] }, identity).reason, 'release_blocked');
+  const directIdentity = normalizeDirectReleaseIdentity({
+    version: '1.6.0', releaseId: 'AZ-2027-795', buildId: '53273097462-1'
+  });
+  assert.equal(directIdentity.ok, true);
+  assert.equal(evaluateReleasePolicy({ enabled: true, blockedReleaseIds: ['AZ-2027-795'] }, directIdentity).reason, 'release_blocked');
 });
 
 test('direct APK policy emergency disable overrides valid metadata', () => {
