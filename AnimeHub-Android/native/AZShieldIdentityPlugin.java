@@ -25,9 +25,7 @@ public class AZShieldIdentityPlugin extends Plugin {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 info = manager.getPackageInfo(getContext().getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);
                 if (info.signingInfo == null) throw new IllegalStateException("Signing information unavailable");
-                signatures = info.signingInfo.hasMultipleSigners()
-                        ? info.signingInfo.getApkContentsSigners()
-                        : info.signingInfo.getSigningCertificateHistory();
+                signatures = info.signingInfo.getApkContentsSigners();
             } else {
                 info = manager.getPackageInfo(getContext().getPackageName(), PackageManager.GET_SIGNATURES);
                 signatures = info.signatures;
