@@ -233,7 +233,7 @@ test('Anime4up is fetched by Worker, persisted in D1, and served from its 24h ca
     const endpoint = 'https://w/v1/anime4up-servers/5/1?titles=Sample';
     const first = await worker.fetch(new Request(endpoint), env);
     const data = await first.json();
-    assert.equal(first.status, 200);
+    assert.equal(first.status, 200, JSON.stringify(data));
     assert.equal(data.cached, false);
     assert.equal(data.items.length, 1);
     assert.equal(data.items[0].label, 'MegaMax');
