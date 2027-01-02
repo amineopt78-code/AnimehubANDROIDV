@@ -64,3 +64,40 @@ test('direct APK policy explicitly allows a valid metadata identity', () => {
     { allowed: true, reason: 'metadata_policy_allowed' }
   );
 });
+
+import { normalizeDirectReleaseIdentity } from '../../server/worker/shield-policy.js';
+
+test('direct APK identity does not require a signing certificate', () => {
+  const result = normalizeDirectReleaseIdentity({
+    version: '1.0.0', releaseId: 'AZ-2027-795', buildId: '53273097462-1'
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.identity.certificateSha256, '');
+});
+
+test('direct APK identity rejects missing or malformed metadata', () => {
+  assert.equal(normalizeDirectReleaseIdentity({ version: '1.0.0' }).reason, 'invalid_release_id');
+  assert.equal(normalizeDirectReleaseIdentity({
+    version: '1.0.0', releaseId: 'AZ-2027-795', buildId: 'short'
+  }).reason, 'invalid_build_id');
+});
+
+test('direct APK policy allows missing identity while disabled', () => {
+  assert.deepEqual(evaluateReleasePolicy({ enabled: false }, { ok: false, reason: 'invalid_version' }), {
+    allowed: true, reason: 'shield_disabled'
+  });
+});
+
+test('direct APK policy blocks missing identity when enabled', () => {
+  assert.deepEqual(evaluateReleasePolicy({ enabled: true }, { ok: false, reason: 'invalid_version' }), {
+    allowed: false, reason: 'invalid_version'
+  });
+});
+
+test('direct APK policy blocks an explicitly revoked release', () => {
+  assert.equal(evaluateReleasePolicy({ enabled: true, blockedReleaseIds: ['AZ-2027-795'] }, identity).reason, 'release_blocked');
+});
+
+test('direct APK policy emergency disable overrides valid metadata', () => {
+  assert.equal(evaluateReleasePolicy({ enabled: true, emergencyDisabled: true }, identity).reason, 'emergency_disabled');
+});
