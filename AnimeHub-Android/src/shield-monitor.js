@@ -44,10 +44,10 @@ export async function startShieldMonitor({ workerUrl, fetchImpl, identity = null
       identity, enabled: policy.enabled, emergencyDisabled: policy.emergencyDisabled,
       minimumVersion: policy.minimumVersion, updatedAt: policy.updatedAt
     });
-    return { status: 'available', mode: 'monitor-only', policy, identity };
+    return { status: 'available', mode: 'monitor-only', policy, ...(identity ? { identity } : {}) };
   } catch (error) {
     logger?.warn?.('[AZ Shield] policy unavailable; app remains unrestricted', error?.message || error);
-    return { status: 'unavailable', mode: 'monitor-only', policy: null, identity };
+    return { status: 'unavailable', mode: 'monitor-only', policy: null, ...(identity ? { identity } : {}) };
   }
 }
 
