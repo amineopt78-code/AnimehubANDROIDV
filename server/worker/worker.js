@@ -137,7 +137,7 @@ const A4_UA = 'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML
 const a4Decode = s => String(s || '').replace(/&amp;/gi,'&').replace(/&quot;/gi,'"').replace(/&#39;|&apos;/gi,"'").replace(/&#x([0-9a-f]+);/gi,(_,n)=>String.fromCodePoint(parseInt(n,16))).replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Number(n)));
 const a4Text = s => a4Decode(String(s||'').replace(/<script\b[\s\S]*?<\/script>/gi,' ').replace(/<style\b[\s\S]*?<\/style>/gi,' ').replace(/<[^>]+>/g,' ')).replace(/\s+/g,' ').trim();
 const a4Attrs = s => { const o={}; for(const m of String(s||'').matchAll(/([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)) o[m[1].toLowerCase()]=a4Decode(m[2]??m[3]??m[4]??''); return o; };
-const a4Safe = (v,base) => { try { const u=new URL(a4Decode(v).replace(/\\//g,'/'),base); return u.protocol==='https:'&&!u.username&&!u.password?u.href:''; } catch { return ''; } };
+const a4Safe = (v,base) => { try { const u=new URL(a4Decode(v).replaceAll('\\/', '/'),base); return u.protocol==='https:'&&!u.username&&!u.password?u.href:''; } catch { return ''; } };
 const a4Norm = s => a4Text(s).normalize('NFKC').toLowerCase().replace(/[\u064B-\u065F\u0670]/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 function a4EpisodeNumber(title,href) {
  const t=a4Text(title), slug=(()=>{try{return decodeURIComponent(new URL(href).pathname.split('/').filter(Boolean).pop()||'')}catch{return ''}})();
