@@ -183,7 +183,11 @@ test('each failure reports its own stage', async () => {
 });
 
 test('a D1 failure still returns the fetched servers', () => withSource({}, async () => {
-  const env = { DB: { prepare: () => { throw new Error('D1 down'); } } };
+  // AZ Shield policy is independently readable and disabled; only the episode cache fails.
+  const env = { DB: { prepare: query => {
+    if (query.includes('az_shield_policy')) return { first: async () => ({ enabled: 0, emergency_disabled: 0, minimum_version: '', policy_json: '{}' }) };
+    throw new Error('D1 down');
+  } } };
   const data = await get(env);
   assert.equal(data.code, 'D1_FAILED');
   assert.equal(data.items.length, 3);
