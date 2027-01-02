@@ -1,5 +1,7 @@
 name: Build AnimeZenKora Android APK
 
+# AZ Shield owner-policy API and dashboard regression tests run in the standard test step.
+
 on:
   workflow_dispatch:
   pull_request:
