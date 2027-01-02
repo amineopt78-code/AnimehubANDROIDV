@@ -56,6 +56,11 @@ jobs:
       - name: Generate Android project
         working-directory: AnimeHub-Android
         run: npx cap add android
+      - name: Set Android version from package metadata
+        working-directory: AnimeHub-Android
+        env:
+          ANDROID_VERSION_CODE: "2"
+        run: node scripts/set-android-version.mjs
       - name: Install native header proxy and Media3 player
         working-directory: AnimeHub-Android
         run: node scripts/add-native-plugins.mjs
