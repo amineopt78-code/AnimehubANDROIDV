@@ -1,7 +1,7 @@
 const IDENTITY = Object.freeze({
-  version: __AZ_SHIELD_APP_VERSION__,
-  releaseId: __AZ_SHIELD_RELEASE_ID__,
-  buildId: __AZ_SHIELD_BUILD_ID__
+  version: typeof __AZ_SHIELD_APP_VERSION__ !== 'undefined' ? __AZ_SHIELD_APP_VERSION__ : '1.0.0',
+  releaseId: typeof __AZ_SHIELD_RELEASE_ID__ !== 'undefined' ? __AZ_SHIELD_RELEASE_ID__ : 'AZ-LOCAL-DEV',
+  buildId: typeof __AZ_SHIELD_BUILD_ID__ !== 'undefined' ? __AZ_SHIELD_BUILD_ID__ : 'local-build-0001'
 });
 
 export function shieldHeaders(extra = {}) {
