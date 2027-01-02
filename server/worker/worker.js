@@ -1170,6 +1170,26 @@ export default {
         }
         throw fail(404,'مسار اجتماعي غير معروف');
       }
+      // Public read-only AZ Shield policy. No client can mutate policy through this route.
+      const shieldPolicyRoute = version === 'v1' && resource === 'shield' && raw === 'policy';
+      if (shieldPolicyRoute) {
+        if (request.method !== 'GET') throw fail(405, 'طريقة الطلب غير مدعومة');
+        const row = await env.DB.prepare('SELECT enabled, emergency_disabled, minimum_version, policy_json, updated_at FROM az_shield_policy WHERE id = 1').first();
+        let configured = {};
+        try { configured = row?.policy_json ? JSON.parse(row.policy_json) : {}; } catch {}
+        const strings = value => Array.isArray(value) ? value.filter(x => typeof x === 'string').slice(0, 500) : [];
+        return json({
+          policy: {
+            enabled: Boolean(row?.enabled),
+            emergencyDisabled: Boolean(row?.emergency_disabled),
+            minimumVersion: String(row?.minimum_version || '').slice(0, 32),
+            blockedReleaseIds: strings(configured.blockedReleaseIds),
+            blockedBuildIds: strings(configured.blockedBuildIds),
+            blockedCertificateSha256: strings(configured.blockedCertificateSha256)
+          },
+          updatedAt: row?.updated_at || ''
+        }, 200);
+      }
       const publicEpisodeRead = request.method === 'GET' && version === 'v1' && resource === 'episode-servers' && /^\d+$/.test(raw || '') && /^\d+(?:\.\d+)?$/.test(url.pathname.split('/').filter(Boolean)[3] || '');
       const publicEpisodeResolve = request.method === 'POST' && version === 'v1' && resource === 'episode-servers' && raw === 'resolve';
       const publicEpisodeStream = version === 'v1' && resource === 'episode-servers' && raw === 'stream' && ['GET','HEAD'].includes(request.method);
