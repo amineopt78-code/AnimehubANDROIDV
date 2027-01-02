@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const REGISTRATIONS = [
   'registerPlugin(HeaderProxyPlugin.class);',
-  'registerPlugin(AZShieldIdentityPlugin.class);'
+  'registerPlugin(AZShieldIdentityPlugin.class);',
   'registerPlugin(WitanimeWebViewPlugin.class);',
   'registerPlugin(Media3PlayerPlugin.class);'
 ];
