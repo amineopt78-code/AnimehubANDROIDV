@@ -1,6 +1,6 @@
 # AZ Shield — implementation plan
 
-AZ Shield is the server-enforced release and app-integrity gate for AnimeZenKora.
+AZ Shield is the server-enforced release-policy gate for AnimeZenKora. The project distributes APK files directly and does not depend on Google Play.
 
 ## Security boundary
 
@@ -17,18 +17,20 @@ Each official build will have:
 - expected Android signing-certificate SHA-256 digest;
 - server-side release status (active, blocked, superseded).
 
-## Verification flow
+## Direct APK distribution mode (selected)
 
-1. Android obtains a fresh Play Integrity token using a server-provided nonce/request hash.
-2. Android sends the token and release metadata to the Worker.
-3. Worker verifies the token with Google's server-side Play Integrity API and checks package name, app recognition, signing certificate digest, version code, request binding, freshness, and replay protections.
-4. Worker evaluates the D1 policy: emergency disable, blocked release/build, and minimum supported version.
-5. Worker issues a short-lived, request-bound authorization proof only after every required check passes.
-6. Protected episode-link read/resolve/stream endpoints validate that proof before returning any link or video bytes.
+The first supported mode does not require Google Play or Play Integrity. The app reports its version, Release ID, Build ID, and signing-certificate digest; the Worker validates their format and evaluates the D1 release policy.
+
+This mode can centrally retire old, unmodified app releases and block declared release/build identifiers once the route gate is integrated. It is a compatibility/release-control layer, NOT proof that an APK is genuine. A modified APK can patch its checks or forge the metadata. Do not claim that this mode detects every modified APK or makes revocation impossible to bypass.
+
+## Optional stronger attestation
+
+Play Integrity is not part of the selected deployment path. It may be reconsidered only if the distribution model changes and the required Google configuration is available.
 
 ## Fail-closed behavior
 
-- Invalid proof, blocked release, wrong signature, or stale/replayed proof: deny protected access.
+- Invalid metadata or blocked release: deny protected access once the release-policy route gate is enabled.
+- Metadata supplied by a client is forgeable; this mode cannot reliably detect a modified APK.
 - Verification service unavailable: do not issue new authorization proofs; return a retryable service error rather than treating the user as malicious.
 - Existing proof lifetime is short and bounded.
 - Public catalogue/news endpoints are not part of the first protected surface unless separately approved.
@@ -41,12 +43,12 @@ The `az_shield_policy` row is created with enforcement disabled. This is intenti
 
 1. Add policy storage and administrative controls.
 2. Configure and test a stable official Android release signing key. Never commit the keystore or passwords.
-3. Integrate Android Play Integrity and server-side token decoding/verification.
-4. Gate episode-server list, resolve, and stream endpoints in the Worker.
+3. Add a stable release identity to direct APK builds and expose a read-only policy response.
+4. Gate episode-server list, resolve, and stream endpoints using the metadata-only release policy, with enforcement initially disabled.
 5. Add authenticated owner-only controls for release/build blocking and emergency disable.
-6. Test official, old, modified/re-signed, replayed-token, and verifier-outage cases.
-7. Enable enforcement only after the official release passes the full test matrix.
+6. Test official, old, blocked, malformed, and modified clients; document that a modified client can forge metadata.
+7. Enable enforcement only after the official release passes the test matrix and the owner explicitly approves rollout.
 
 ## Important limitation
 
-A modified APK may change its displayed version and IDs. Therefore, release metadata alone cannot identify a modified app. The integrity verdict must come from Google's server-side verification, and even Play Integrity is a risk signal rather than an absolute guarantee against every attack.
+A modified APK may change its displayed version and IDs. Therefore, release metadata alone cannot identify a modified app. In direct APK mode, no server-side verdict can prove that the APK is unmodified using client-reported metadata alone. Stronger attestation would require a separately designed trust mechanism; signing the release or embedding a static secret in the APK does not solve this.
