@@ -534,7 +534,7 @@ function playEpisode(a, number) {
               const refreshUrl = new URL(addShieldIdentityToUrl(workerUrl + '/v1/episode-servers/' + encodeURIComponent(anilistId) + '/' + encodeURIComponent(number)));
               refreshUrl.searchParams.set('refresh', '1');
               refreshUrl.searchParams.set('titles', JSON.stringify(titles));
-              const refreshedResponse = await fetch(refreshUrl.href, { headers: shieldHeaders(), signal: controller.signal });
+              const refreshedResponse = await fetch(refreshUrl.href, { signal: controller.signal });
               const refreshed = await refreshedResponse.json().catch(() => ({}));
               if (!refreshedResponse.ok || refreshed.sourceUnavailable || refreshed.code === 'D1_FAILED') {
                 throw new Error(refreshed.error || 'فشل تحديث كاش الحلقة في الخادم (D1)');
@@ -1389,7 +1389,7 @@ function playEpisode(a, number) {
         const witcherTitles = [...new Set([a.title, a.titleJa, ...(Array.isArray(a.names) ? a.names : []), ...String(a.keywords || '').split(/[،,|;]/)]
           .map(value => String(value || '').trim()).filter(Boolean))].slice(0, 8);
         const witcherQuery = '?titles=' + encodeURIComponent(JSON.stringify(witcherTitles));
-        fetch(addShieldIdentityToUrl(cacheWorkerUrl + '/v1/episode-servers/' + anilistId + '/' + encodeURIComponent(number) + witcherQuery), { headers: shieldHeaders(), signal: controller.signal })
+        fetch(addShieldIdentityToUrl(cacheWorkerUrl + '/v1/episode-servers/' + anilistId + '/' + encodeURIComponent(number) + witcherQuery), { signal: controller.signal })
           .then(async response => {
             const data = await response.json().catch(() => ({}));
             if (!response.ok) throw new Error(data.error || 'تعذر جلب سيرفرات الحلقة');
