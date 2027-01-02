@@ -1195,11 +1195,11 @@ export default {
       // Client metadata is forgeable; this retires old unmodified releases, not modified APKs.
       const shieldProtectedRoute = (
         (version === 'v1' && resource === 'episode-servers' && (
-          (/^\\d+$/.test(raw || '') && /^\\d+(?:\\.\\d+)?$/.test(url.pathname.split('/').filter(Boolean)[3] || '') && request.method === 'GET') ||
+          (/^\d+$/.test(raw || '') && /^\d+(?:\.\d+)?$/.test(url.pathname.split('/').filter(Boolean)[3] || '') && request.method === 'GET') ||
           (raw === 'resolve' && request.method === 'POST') ||
           (raw === 'stream' && ['GET','HEAD'].includes(request.method))
         )) ||
-        (/^\\/v1\\/anime4up-servers\\/\\d+\\/\\d+(?:\\.\\d+)?$/.test(url.pathname) && request.method === 'GET')
+        (/^\/v1\/anime4up-servers\/\d+\/\d+(?:\.\d+)?$/.test(url.pathname) && request.method === 'GET')
       );
       if (shieldProtectedRoute) {
         const identityResult = normalizeDirectReleaseIdentity({
