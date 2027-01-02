@@ -1536,8 +1536,8 @@ function playEpisode(a, number) {
       };
       (async () => {
         if (!anime4upCacheUrl) throw new Error('رابط Worker غير مضبوط؛ تعذر استخدام كاش Anime4up المركزي.');
-        const requestUrl = anime4upCacheUrl + '?titles=' + encodeURIComponent(anime4upTitles.join('|'));
-        const cached = await fetchJson(requestUrl, { signal: controller.signal, timeoutMs: 25000 });
+        const requestUrl = addShieldIdentityToUrl(anime4upCacheUrl + '?titles=' + encodeURIComponent(anime4upTitles.join('|')));
+        const cached = await fetchJson(requestUrl, { headers: shieldHeaders(), signal: controller.signal, timeoutMs: 25000 });
         if (!alive() || controller.signal.aborted) return;
         const notes = [];
         const outcomes = await Promise.all((cached?.items || []).slice(0, 20).map(async item => {
