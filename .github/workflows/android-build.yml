@@ -8,7 +8,7 @@ on:
       - "AnimeHub-Android/**"
       - ".github/workflows/android-build.yml"
   push:
-    branches: [main, fix/subdl-auto-arabic, integrate/pd-mf-mf2-sources, feature/native-media3-player, feature/gofile-streamwish-vidhide, feature/account-watch-sync]
+    branches: [main, fix/subdl-auto-arabic, integrate/pd-mf-mf2-sources, feature/native-media3-player, feature/gofile-streamwish-vidhide, feature/account-watch-sync, feature/az-shield]
     paths:
       - "AnimeHub-Android/**"
       - ".github/workflows/android-build.yml"
