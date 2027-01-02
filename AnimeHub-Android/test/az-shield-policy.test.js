@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compareVersions, evaluateShieldPolicy, normalizeReleaseIdentity } from '../../server/worker/shield-policy.js';
+import { compareVersions, evaluateReleasePolicy, evaluateShieldPolicy, normalizeReleaseIdentity } from '../../server/worker/shield-policy.js';
 
 const identity = normalizeReleaseIdentity({
   version: '1.6.0',
@@ -42,4 +42,25 @@ test('allows a valid, integrity-verified release under policy', () => {
 
 test('emergency disable overrides an otherwise valid build', () => {
   assert.equal(evaluateShieldPolicy({ enabled: true, emergencyDisabled: true }, identity, true).reason, 'emergency_disabled');
+});
+
+test('direct APK policy blocks old versions without claiming integrity verification', () => {
+  assert.deepEqual(
+    evaluateReleasePolicy({ enabled: true, minimumVersion: '1.7.0' }, identity),
+    { allowed: false, reason: 'version_too_old' }
+  );
+});
+
+test('direct APK policy can revoke a build identifier', () => {
+  assert.deepEqual(
+    evaluateReleasePolicy({ enabled: true, blockedBuildIds: ['build_20270102_001'] }, identity),
+    { allowed: false, reason: 'build_blocked' }
+  );
+});
+
+test('direct APK policy explicitly allows a valid metadata identity', () => {
+  assert.deepEqual(
+    evaluateReleasePolicy({ enabled: true, minimumVersion: '1.6.0' }, identity),
+    { allowed: true, reason: 'metadata_policy_allowed' }
+  );
 });
