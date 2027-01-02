@@ -37,3 +37,6 @@ export const saveSocialAnime = (kind, anime) => socialRequest(kind==='favorite'?
 export const removeSocialAnime = (kind, animeId) => socialRequest(kind==='favorite'?'favorites':'library',{method:'DELETE',body:{animeId}});
 export async function uploadAccountAvatar(file) { const form=new FormData();form.append('image',file);return socialRequest('avatar',{method:'POST',formData:form}); }
 export const markEpisodeCompleted = (animeId, episode) => socialRequest('progress',{method:'POST',body:{animeId,episode}});
+
+export const getWatchHistory = () => socialRequest('history');
+export const saveWatchHistory = history => socialRequest('history', { method: 'PUT', body: { history } });
