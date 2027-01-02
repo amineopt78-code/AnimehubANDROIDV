@@ -36,21 +36,26 @@ export async function fetchShieldPolicy({ workerUrl = DEFAULT_WORKER_URL, fetchI
   } finally { clearTimeout(timer); }
 }
 
-// Observational only: no policy decision can block app use or playback in this stage.
-export async function startShieldMonitor({ workerUrl, fetchImpl, logger = console } = {}) {
+// Observational only: policy data is read, never enforced against app use or playback.
+export async function startShieldMonitor({ workerUrl, fetchImpl, identity = null, logger = console } = {}) {
   try {
     const policy = await fetchShieldPolicy({ workerUrl, fetchImpl });
     logger?.info?.('[AZ Shield] policy loaded; monitor-only mode', {
-      enabled: policy.enabled, emergencyDisabled: policy.emergencyDisabled,
+      identity, enabled: policy.enabled, emergencyDisabled: policy.emergencyDisabled,
       minimumVersion: policy.minimumVersion, updatedAt: policy.updatedAt
     });
-    return { status: 'available', mode: 'monitor-only', policy };
+    return { status: 'available', mode: 'monitor-only', policy, identity };
   } catch (error) {
     logger?.warn?.('[AZ Shield] policy unavailable; app remains unrestricted', error?.message || error);
-    return { status: 'unavailable', mode: 'monitor-only', policy: null };
+    return { status: 'unavailable', mode: 'monitor-only', policy: null, identity };
   }
 }
 
 if (typeof window !== 'undefined') {
-  void startShieldMonitor({ workerUrl: import.meta.env?.VITE_CACHE_WORKER_URL || DEFAULT_WORKER_URL });
+  const identity = {
+    version: __AZ_SHIELD_APP_VERSION__,
+    releaseId: __AZ_SHIELD_RELEASE_ID__,
+    buildId: __AZ_SHIELD_BUILD_ID__
+  };
+  void startShieldMonitor({ workerUrl: import.meta.env?.VITE_CACHE_WORKER_URL || DEFAULT_WORKER_URL, identity });
 }
