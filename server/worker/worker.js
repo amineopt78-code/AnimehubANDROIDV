@@ -1,3 +1,4 @@
+// Redeploy current production worker from the active feature branch; behavior unchanged.
 // واجهة الكاش المركزي. لا يتصل بها إلا خادم AnimeHub (سر CACHE_API_KEY). لا مفاتيح R2 أو D1: الربط داخل Cloudflare.
 import { createStorage } from './storage.js';
 
