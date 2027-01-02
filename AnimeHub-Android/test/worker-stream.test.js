@@ -3,7 +3,7 @@
 import nodeTest from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import worker, { isAllowedFileHost } from '../../server/worker/worker.js';
+import worker, { dedupeWitcherServers, isAllowedFileHost, selectGoFileVideo } from '../../server/worker/worker.js';
 
 const sqlite = await import('node:sqlite').catch(() => null);
 const test = (name, fn) => nodeTest(name, { skip: !sqlite && 'يتطلب node:sqlite (Node 22)' }, fn);
@@ -317,4 +317,71 @@ test('مهلة الترويسات لا تقطع جسم الفيديو لاحقا
     t.mock.timers.tick(120000);
     assert.equal(signal.aborted, false);
   } finally { globalThis.fetch = real; }
+});
+
+
+test('GoFile: يختار ملف الفيديو الأعلى جودة من مجلد متداخل ويرفض الملفات غير المرئية', () => {
+  const selected = selectGoFileVideo({
+    folder: {
+      name: 'Season 1',
+      children: {
+        low: { name: 'episode-01-720p.mp4', link: 'https://store1.gofile.io/download/web/low' },
+        high: { name: 'episode-01-1080p.mp4', link: 'https://store2.gofile.io/download/web/high' },
+        archive: { name: 'episode-01-1080p.zip', link: 'https://store2.gofile.io/download/web/archive' },
+        outside: { name: 'episode-01-2160p.mp4', link: 'https://files.example.net/video' }
+      }
+    }
+  });
+  assert.deepEqual(selected, {
+    name: 'episode-01-1080p.mp4',
+    url: 'https://store2.gofile.io/download/web/high'
+  });
+});
+
+test('GoFile: امتداد اسم الملف يُقرأ كنقطة فعلية وليس كشرطة مائلة عكسية', () => {
+  assert.deepEqual(selectGoFileVideo({
+    file: { name: 'episode.mkv', link: 'https://store.gofile.io/download/web/file' }
+  }), {
+    name: 'episode.mkv',
+    url: 'https://store.gofile.io/download/web/file'
+  });
+  assert.equal(selectGoFileVideo({
+    file: { name: 'episode.mp4.zip', link: 'https://store.gofile.io/download/web/file' }
+  }), null);
+});
+
+
+test('GoFile: direct root video and extensionless MIME video are recognized', () => {
+  assert.deepEqual(selectGoFileVideo({
+    type: 'file',
+    name: 'episode-direct.mp4',
+    link: 'https://store.gofile.io/download/web/direct'
+  }), {
+    name: 'episode-direct.mp4',
+    url: 'https://store.gofile.io/download/web/direct'
+  });
+  assert.deepEqual(selectGoFileVideo({
+    type: 'file',
+    name: 'episode-final',
+    mimetype: 'video/mp4',
+    link: 'https://store.gofile.io/download/web/final'
+  }), {
+    name: 'episode-final',
+    url: 'https://store.gofile.io/download/web/final'
+  });
+});
+
+test('Firestore providers duplicated between modern and legacy collections are stored once', () => {
+  const { sql, env } = d1();
+  const stamp = new Date().toISOString();
+  const item = { serverType: 'VIDHIDE', quality: '1080p', originalUrl: 'https://vidhide.example/e/episode', resolvedUrl: '' };
+  // Mirrors the exact D1 uniqueness key used by cacheWitcherEpisode.
+  sql.prepare('INSERT INTO episode_servers (anime_id,episode_number,server_type,quality,original_url,anime_path,source_episode_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)')
+    .run(7, 3, item.serverType, item.quality, item.originalUrl, 'p', 'e', stamp, stamp);
+  assert.throws(() => sql.prepare('INSERT INTO episode_servers (anime_id,episode_number,server_type,quality,original_url,anime_path,source_episode_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)')
+    .run(7, 3, item.serverType, item.quality, item.originalUrl, 'p', 'e', stamp, stamp), /UNIQUE constraint failed/);
+  const merged = dedupeWitcherServers([item, { ...item }, { ...item, quality: '720p' }]);
+  assert.equal(merged.length, 2);
+  assert.deepEqual(merged.map(x => x.quality), ['1080p', '720p']);
+  sql.close();
 });

@@ -1,14 +1,14 @@
-name: Build AnimeHub Android APK
+name: Build AnimeZenKora Android APK
 
 on:
   workflow_dispatch:
   pull_request:
-    branches: [integrate/pd-mf-mf2-sources]
+    branches: [integrate/pd-mf-mf2-sources, feature/native-media3-player]
     paths:
       - "AnimeHub-Android/**"
       - ".github/workflows/android-build.yml"
   push:
-    branches: [main, fix/subdl-auto-arabic, integrate/pd-mf-mf2-sources, feature/native-media3-player]
+    branches: [main, fix/subdl-auto-arabic, integrate/pd-mf-mf2-sources, feature/native-media3-player, feature/gofile-streamwish-vidhide]
     paths:
       - "AnimeHub-Android/**"
       - ".github/workflows/android-build.yml"
@@ -63,7 +63,7 @@ jobs:
       - name: Build web app and sync Capacitor
         working-directory: AnimeHub-Android
         env:
-          VITE_CACHE_WORKER_URL: ${{ vars.CACHE_WORKER_URL }}
+          VITE_CACHE_WORKER_URL: ${{ vars.CACHE_WORKER_URL || 'https://animehub-cache.amineopt12.workers.dev' }}
         run: npm run android:sync
 
       - name: Build debug APK
@@ -72,10 +72,14 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon assembleDebug
 
+      - name: Print Android debug signing fingerprints
+        working-directory: AnimeHub-Android/android
+        run: ./gradlew --no-daemon :app:signingReport
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: AnimeHub-debug-apk
+          name: AnimeZenKora-debug-apk
           path: AnimeHub-Android/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14

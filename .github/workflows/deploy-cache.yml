@@ -3,7 +3,7 @@ name: Deploy subtitle cache
 on:
   workflow_dispatch:
   push:
-    branches: [fix/subdl-auto-arabic, integrate/pd-mf-mf2-sources, feature/native-media3-player]
+    branches: [fix/subdl-auto-arabic, integrate/pd-mf-mf2-sources, feature/native-media3-player, feature/gofile-streamwish-vidhide]
     paths:
       - "server/worker/**"
       - ".github/workflows/deploy-cache.yml"
@@ -48,6 +48,15 @@ jobs:
           compatibility_date = "2026-01-01"
           workers_dev = true
 
+          [vars]
+          GOOGLE_CLIENT_ID = "327143171928-hfbe72rmjpu29u7g9blp1adp21bi503o.apps.googleusercontent.com"
+
+          [observability.logs]
+          enabled = true
+          head_sampling_rate = 1
+          invocation_logs = true
+          persist = true
+
           [[d1_databases]]
           binding = "DB"
           database_name = "animehub-cache"
@@ -58,6 +67,7 @@ jobs:
             printf '\n[[r2_buckets]]\nbinding = "BUCKET"\nbucket_name = "animehub-subtitles"\n' >> wrangler.toml
           fi
           $WRANGLER d1 execute animehub-cache --remote --yes --file=schema.sql
+          $WRANGLER d1 execute animehub-cache --remote --yes --file=migrate-episode-server-types.sql
           $WRANGLER deploy
           printf '%s' "$CACHE_API_KEY" | $WRANGLER secret put CACHE_API_KEY
           if [ -n "$PIXELDRAIN_API_KEY" ]; then printf '%s' "$PIXELDRAIN_API_KEY" | $WRANGLER secret put PIXELDRAIN_API_KEY; fi

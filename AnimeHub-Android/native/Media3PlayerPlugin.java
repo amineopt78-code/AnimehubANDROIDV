@@ -98,6 +98,11 @@ public class Media3PlayerPlugin extends Plugin {
             intent.putExtra("subtitleLanguage", call.getData().optString("subtitleLanguage", "ar"));
             intent.putExtra("position", call.getData().optLong("position", 0L));
             intent.putExtra("progressKey", call.getData().optString("progressKey", url));
+            JSObject watchtime = call.getObject("watchtime");
+            if (watchtime != null) {
+                intent.putExtra("watchtimeUrl", watchtime.optString("workerUrl", ""));
+                intent.putExtra("watchtimeToken", watchtime.optString("token", ""));
+            }
             String subtitleUrl = call.getString("subtitleUrl");
             if (subtitleUrl != null && !subtitleUrl.isEmpty()) intent.putExtra("subtitleUrl", subtitleUrl);
             String subtitleMimeType = call.getString("subtitleMimeType");

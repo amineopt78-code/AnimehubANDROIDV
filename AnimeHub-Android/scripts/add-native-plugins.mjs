@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const REGISTRATIONS = [
   'registerPlugin(HeaderProxyPlugin.class);',
+  'registerPlugin(WitanimeWebViewPlugin.class);',
   'registerPlugin(Media3PlayerPlugin.class);'
 ];
 
@@ -78,8 +79,8 @@ export function install(root) {
   const mainActivity = join(javaDir, 'MainActivity.java');
   if (!existsSync(mainActivity)) throw new Error('MainActivity.java غير موجود: شغّل npx cap add android أولاً');
   mkdirSync(javaDir, { recursive: true });
-  const required = 'HeaderProxyPlugin.java';
-  copyFileSync(join(root, 'native', required), join(javaDir, required));
+  const required = ['HeaderProxyPlugin.java', 'WitanimeWebViewPlugin.java'];
+  for (const name of required) copyFileSync(join(root, 'native', name), join(javaDir, name));
   const media3Files = ['Media3PlayerPlugin.java', 'Media3PlayerActivity.java', 'MediaFireResolver.java', 'MediaFireExtractor.java'];
   const media3Available = media3Files.every(name => existsSync(join(root, 'native', name)));
   if (media3Available) {
@@ -92,7 +93,7 @@ export function install(root) {
     mkdirSync(androidLayoutDir, { recursive: true });
     copyFileSync(playerLayoutSource, join(androidLayoutDir, 'animehub_media3_player_view.xml'));
   }
-  const registrations = media3Available ? REGISTRATIONS : [REGISTRATIONS[0]];
+  const registrations = media3Available ? REGISTRATIONS : REGISTRATIONS.filter(value => !value.includes('Media3PlayerPlugin'));
   writeFileSync(mainActivity, patchMainActivity(readFileSync(mainActivity, 'utf8'), registrations));
 
   const iconSource = join(root, 'assets/android-icons/ic_launcher.png');

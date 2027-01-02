@@ -11,15 +11,51 @@ test('Pixeldrain /u links become API file URLs without rewriting other HTTPS lin
   assert.equal(normalizePixeldrain('https://pixeldrain.com/api/file/AbC_123'), 'https://pixeldrain.com/api/file/AbC_123');
 });
 
-test('only PD, MF and MF2 are retained and MF/MF2 remain distinct', () => {
+test('PD, MF and MF2 remain distinct while unsupported labels are ignored', () => {
   const items = parseSupportedServers([
     doc('PD', 'https://pixeldrain.com/u/one'),
     doc('MF', 'https://www.mediafire.com/file/a/video.mp4'),
     doc('MF2', 'https://www.mediafire.com/file/b/video.mp4'),
-    doc('ST', 'https://example.org/video.mp4'),
+    doc('OTHER', 'https://example.org/video.mp4'),
     { mapValue: { fields: { ...doc('MF','https://www.mediafire.com/file/c/x.mp4').mapValue.fields, visible: { booleanValue: false } } } }
   ]);
   assert.deepEqual(items.map(x => x.serverType), ['PD', 'MF', 'MF2']);
+});
+
+test('AnimeWitcher classifies GoFile, StreamWish and VidHide by verified host', () => {
+  const items = parseSupportedServers([
+    doc('MG', 'https://gofile.io/d/abc123'),
+    doc('SF', 'https://streamwish.fun/e/episode'),
+    doc('ST', 'https://vidhidepro.com/v/episode'),
+    doc('OTHER', 'https://unrelated.example/video')
+  ]);
+  assert.deepEqual(items.map(x => x.serverType), ['GOFILE', 'STREAMWISH', 'VIDHIDE']);
+});
+
+
+test('new providers are detected from original_link or direct_link when link is only a wrapper', () => {
+  const fields = doc('MG', 'https://redirect.example/watch').mapValue.fields;
+  fields.original_link = { stringValue: 'https://gofile.io/d/real-file' };
+  const second = doc('SF', 'https://redirect.example/stream').mapValue.fields;
+  second.direct_link = { stringValue: 'https://streamwish.to/e/real-episode' };
+  const items = parseSupportedServers([{ mapValue: { fields } }, { mapValue: { fields: second } }]);
+  assert.deepEqual(items.map(x => [x.serverType, x.originalUrl]), [
+    ['GOFILE', 'https://gofile.io/d/real-file'],
+    ['STREAMWISH', 'https://streamwish.to/e/real-episode']
+  ]);
+});
+
+test('AnimeWitcher detects StreamWish and VidHide from host even with unknown source labels', () => {
+  const items = parseSupportedServers([
+    doc('UNKNOWN', 'https://www.streamwish.fun/e/episode'),
+    doc('UNKNOWN', 'https://vidhide.net/v/episode')
+  ]);
+  assert.deepEqual(items.map(x => x.serverType), ['STREAMWISH', 'VIDHIDE']);
+});
+
+test('MG is accepted as a GoFile alias even when its URL is a redirect wrapper', () => {
+  const items = parseSupportedServers([doc('MG', 'https://redirect.example/gofile/abc123')]);
+  assert.deepEqual(items.map(x => x.serverType), ['GOFILE']);
 });
 
 test('MediaFire resolver follows an allowed redirect and rejects an external redirect', async () => {

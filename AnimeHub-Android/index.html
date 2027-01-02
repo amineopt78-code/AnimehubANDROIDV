@@ -34,16 +34,17 @@
     <div id="drawer-backdrop" class="drawer-backdrop hidden"></div>
     <aside id="side-drawer" class="side-drawer" aria-hidden="true">
       <div class="drawer-title">AnimeZenKora</div>
-      <button class="drawer-item" data-page="home"><span class="drawer-icon">⌂</span><span>الرئيسية</span></button>
-      <button class="drawer-item" data-page="stats"><span class="drawer-icon">▥</span><span>الإحصائيات العالمية</span><span class="coming-tag">قريباً</span></button>
-      <button class="drawer-item" data-page="upcoming"><span class="drawer-icon">◷</span><span>قادم قريباً</span></button>
-      <button class="drawer-item" data-page="recent"><span class="drawer-icon">↶</span><span>آخر المشاهدات</span></button>
-      <button class="drawer-item" data-page="characters"><span class="drawer-icon">♙</span><span>الشخصيات</span></button>
-      <button class="drawer-item" data-page="news"><span class="drawer-icon">▤</span><span>الأخبار</span></button>
+      <button class="drawer-item" data-page="account"><span class="drawer-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.5-4 2.8-6 7-6s6.5 2 7 6"/></svg></span><span>حسابي</span></button>
+      <button class="drawer-item" data-page="home"><span class="drawer-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg></span><span>الرئيسية</span></button>
+      <button class="drawer-item" data-page="stats"><span class="drawer-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10l2 4-7 4-7-4z"/><path d="m5 8 2 7h10l2-7"/></svg></span><span>الإحصائيات العالمية</span></button>
+      <button class="drawer-item" data-page="upcoming"><span class="drawer-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1m-8.6 8.6-2.1 2.1"/><circle cx="12" cy="12" r="5"/></svg></span><span>قادم قريباً</span></button>
+      <button class="drawer-item" data-page="recent"><span class="drawer-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span>آخر المشاهدات</span></button>
+      <button class="drawer-item" data-page="characters"><span class="drawer-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.3"/><path d="M3 20c.3-4 2.3-6 6-6s5.7 2 6 6m.5-5c2.8-.2 4.4 1.3 4.5 4"/></svg></span><span>الشخصيات</span></button>
+      <button class="drawer-item" data-page="news"><span class="drawer-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 8l8 6 8-6"/></svg></span><span>الأخبار</span></button>
       <div class="drawer-group-title">الأنمي</div>
-      <button class="drawer-item" data-page="anime"><span class="drawer-icon">▦</span><span>قائمة الأنمي</span></button>
-      <button class="drawer-item" data-page="saved"><span class="drawer-icon">♡</span><span>مكتبتي</span></button>
-      <button class="drawer-item" data-page="schedule"><span class="drawer-icon">▦</span><span>مواعيد الحلقات</span></button>
+      <button class="drawer-item" data-page="anime"><span class="drawer-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16M16 4v16M3 9h5m8 0h5M3 15h5m8 0h5"/></svg></span><span>قائمة الأنمي</span></button>
+      <button class="drawer-item" data-page="saved"><span class="drawer-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-8-4.5-8-10a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.5-8 10-8 10z"/></svg></span><span>المفضلة</span></button>
+      <button class="drawer-item" data-page="schedule"><span class="drawer-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg></span><span>مواعيد الحلقات</span></button>
     </aside>
     <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
       <div class="modal-card">
@@ -54,5 +55,7 @@
     <div id="toast" class="toast hidden"></div>
   </div>
   <script type="module" src="/src/main.js"></script>
+  <script type="module" src="/src/characters.js"></script>
+  <script type="module" src="/src/news.js"></script>
 </body>
 </html>
