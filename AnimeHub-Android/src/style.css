@@ -583,3 +583,7 @@ main{min-height:calc(100dvh - 68px)}#schedule-panel,#extra-page,#catalog-panel{m
 .comment-compose-warning{margin:0 0 2px}
 .spoiler-reveal{width:100%;text-align:right;padding:10px 12px;border:1px solid #ef444488;border-radius:10px;background:#40191f;color:#ffb4b4;font-size:13px;font-weight:700}
 .spoiler-reveal:active{background:#5a2028}
+
+
+/* Google account sign-in */
+.google-auth-btn{width:100%;min-height:48px;margin-top:14px;padding:10px 16px;display:flex;align-items:center;justify-content:center;gap:12px;border:1px solid #454253;border-radius:12px;background:#fff;color:#202124;font:700 14px inherit;cursor:pointer;transition:opacity .2s,border-color .2s}.google-auth-btn:disabled{opacity:.55;cursor:wait}.google-auth-btn:active{border-color:#8d70ff}.google-g{width:24px;height:24px;display:grid;place-items:center;border-radius:50%;background:#fff;color:#4285f4;font:800 19px Arial,sans-serif}.google-auth-note{margin-top:10px;color:#aaa5b8;font-size:12px;text-align:center;line-height:1.8}
