@@ -40,12 +40,14 @@ function witcherRequest(identity = VALID, { headers = true } = {}) {
     url.searchParams.set('azVersion', identity.version);
     url.searchParams.set('azReleaseId', identity.releaseId);
     url.searchParams.set('azBuildId', identity.buildId);
+    if (identity.certificateSha256) url.searchParams.set('azCertificateSha256', identity.certificateSha256);
   }
   const requestHeaders = new Headers();
   if (headers && identity) {
     requestHeaders.set('X-AZ-App-Version', identity.version);
     requestHeaders.set('X-AZ-Release-Id', identity.releaseId);
     requestHeaders.set('X-AZ-Build-Id', identity.buildId);
+    if (identity.certificateSha256) requestHeaders.set('X-AZ-Certificate-SHA256', identity.certificateSha256);
   }
   return new Request(url, { method: 'GET', headers: requestHeaders });
 }
@@ -113,4 +115,23 @@ test('Worker OPTIONS preflight advertises AZ Shield headers', async () => {
   assert.match(allowed, /X-AZ-App-Version/i);
   assert.match(allowed, /X-AZ-Release-Id/i);
   assert.match(allowed, /X-AZ-Build-Id/i);
+});
+
+
+test('Worker blocks a revoked APK signing certificate supplied in GET identity', async () => {
+  const fingerprint = 'AF:31:18:CA:D9:C9:7D:CA:51:80:D0:01:2B:99:C8:95:78:C0:1B:E6:4B:05:3B:9D:84:80:41:A9:78:A9:7C:39';
+  const response = await statusFor(
+    { enabled: true, blockedCertificateSha256: [fingerprint] },
+    witcherRequest({ ...VALID, certificateSha256: fingerprint }, { headers: false })
+  );
+  assert.equal(response.status, 426);
+});
+
+test('Worker blocks a revoked APK signing certificate supplied in headers', async () => {
+  const fingerprint = 'AF:31:18:CA:D9:C9:7D:CA:51:80:D0:01:2B:99:C8:95:78:C0:1B:E6:4B:05:3B:9D:84:80:41:A9:78:A9:7C:39';
+  const response = await statusFor(
+    { enabled: true, blockedCertificateSha256: [fingerprint] },
+    witcherRequest({ ...VALID, certificateSha256: fingerprint })
+  );
+  assert.equal(response.status, 426);
 });
