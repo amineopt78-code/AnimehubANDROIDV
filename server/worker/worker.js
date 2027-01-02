@@ -1,10 +1,11 @@
 // Redeploy current production worker from the active feature branch; behavior unchanged.
 // واجهة الكاش المركزي. لا يتصل بها إلا خادم AnimeHub (سر CACHE_API_KEY). لا مفاتيح R2 أو D1: الربط داخل Cloudflare.
 import { createStorage } from './storage.js';
+import { evaluateReleasePolicy, normalizeDirectReleaseIdentity } from './shield-policy.js';
 
 const RANK = { archive: 3, provider: 2, machine: 1 };
 const fail = (status, message) => Object.assign(new Error(message), { status });
-const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,HEAD,POST,PUT,DELETE,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type,Authorization,Range' } });
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,HEAD,POST,PUT,DELETE,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type,Authorization,Range,X-AZ-App-Version,X-AZ-Release-Id,X-AZ-Build-Id' } });
 const hex = buffer => Array.from(new Uint8Array(buffer), b => b.toString(16).padStart(2, '0')).join('');
 const sha256 = async text => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
 const limitOf = (value, fallback) => (Number(value) > 0 ? Number(value) : fallback);
@@ -945,7 +946,7 @@ async function authBody(request) {
 export default {
   async fetch(request, env) {
     try {
-      if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,HEAD,POST,PUT,DELETE,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type,Authorization,Range' } });
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,HEAD,POST,PUT,DELETE,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type,Authorization,Range,X-AZ-App-Version,X-AZ-Release-Id,X-AZ-Build-Id' } });
       const url = new URL(request.url);
       const [version, resource, raw] = url.pathname.split('/').filter(Boolean);
 
@@ -1189,6 +1190,36 @@ export default {
           },
           updatedAt: row?.updated_at || ''
         }, 200);
+      }
+      // AZ Shield metadata enforcement is limited to public playback/source endpoints.
+      // Client metadata is forgeable; this retires old unmodified releases, not modified APKs.
+      const shieldProtectedRoute = (
+        (version === 'v1' && resource === 'episode-servers' && (
+          (/^\\d+$/.test(raw || '') && /^\\d+(?:\\.\\d+)?$/.test(url.pathname.split('/').filter(Boolean)[3] || '') && request.method === 'GET') ||
+          (raw === 'resolve' && request.method === 'POST') ||
+          (raw === 'stream' && ['GET','HEAD'].includes(request.method))
+        )) ||
+        (/^\\/v1\\/anime4up-servers\\/\\d+\\/\\d+(?:\\.\\d+)?$/.test(url.pathname) && request.method === 'GET')
+      );
+      if (shieldProtectedRoute) {
+        const identityResult = normalizeDirectReleaseIdentity({
+          version: request.headers.get('X-AZ-App-Version') || url.searchParams.get('azVersion'),
+          releaseId: request.headers.get('X-AZ-Release-Id') || url.searchParams.get('azReleaseId'),
+          buildId: request.headers.get('X-AZ-Build-Id') || url.searchParams.get('azBuildId')
+        });
+        const policyRow = await env.DB.prepare('SELECT enabled, emergency_disabled, minimum_version, policy_json FROM az_shield_policy WHERE id = 1').first();
+        let configured = {};
+        try { configured = policyRow?.policy_json ? JSON.parse(policyRow.policy_json) : {}; } catch {}
+        const strings = value => Array.isArray(value) ? value.filter(x => typeof x === 'string').slice(0, 500) : [];
+        const decision = evaluateReleasePolicy({
+          enabled: Boolean(policyRow?.enabled),
+          emergencyDisabled: Boolean(policyRow?.emergency_disabled),
+          minimumVersion: String(policyRow?.minimum_version || '').slice(0, 32),
+          blockedReleaseIds: strings(configured.blockedReleaseIds),
+          blockedBuildIds: strings(configured.blockedBuildIds),
+          blockedCertificateSha256: strings(configured.blockedCertificateSha256)
+        }, identityResult);
+        if (!decision.allowed) throw fail(426, 'هذا الإصدار لم يعد مسموحاً. حدّث AnimeZenKora للمتابعة.');
       }
       const publicEpisodeRead = request.method === 'GET' && version === 'v1' && resource === 'episode-servers' && /^\d+$/.test(raw || '') && /^\d+(?:\.\d+)?$/.test(url.pathname.split('/').filter(Boolean)[3] || '');
       const publicEpisodeResolve = request.method === 'POST' && version === 'v1' && resource === 'episode-servers' && raw === 'resolve';
