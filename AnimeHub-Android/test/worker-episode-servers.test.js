@@ -183,7 +183,11 @@ test('each failure reports its own stage', async () => {
 });
 
 test('a D1 failure still returns the fetched servers', () => withSource({}, async () => {
-  const env = { DB: { prepare: () => { throw new Error('D1 down'); } } };
+  // AZ Shield policy is independently readable and disabled; only the episode cache fails.
+  const env = { DB: { prepare: query => {
+    if (query.includes('az_shield_policy')) return { first: async () => ({ enabled: 0, emergency_disabled: 0, minimum_version: '', policy_json: '{}' }) };
+    throw new Error('D1 down');
+  } } };
   const data = await get(env);
   assert.equal(data.code, 'D1_FAILED');
   assert.equal(data.items.length, 3);
@@ -212,7 +216,7 @@ test('Anime4up is fetched by Worker, persisted in D1, and served from its 24h ca
     calls++;
     const url = new URL(input);
     if (url.hostname === 'animee4up.com' && url.searchParams.has('s')) {
-      return new Response('<div class="anime-card-title"><a href="https://animee4up.com/anime/sample/">Sample</a></div>', { status: 200 });
+      return new Response('<div class="anime-card-title"><a href="https:\/\/animee4up.com\/anime\/sample\/">Sample</a></div>', { status: 200 });
     }
     if (url.hostname === 'animee4up.com' && url.pathname === '/anime/sample/') {
       return new Response('<h1>Sample</h1><div id="episodesList"><a href="https://animee4up.com/episode/sample-1/">الحلقة 1</a></div>', { status: 200 });
@@ -229,7 +233,7 @@ test('Anime4up is fetched by Worker, persisted in D1, and served from its 24h ca
     const endpoint = 'https://w/v1/anime4up-servers/5/1?titles=Sample';
     const first = await worker.fetch(new Request(endpoint), env);
     const data = await first.json();
-    assert.equal(first.status, 200);
+    assert.equal(first.status, 200, JSON.stringify(data));
     assert.equal(data.cached, false);
     assert.equal(data.items.length, 1);
     assert.equal(data.items[0].label, 'MegaMax');

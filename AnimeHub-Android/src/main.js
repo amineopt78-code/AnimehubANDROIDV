@@ -1,4 +1,5 @@
 import './style.css';
+import { shieldHeaders, addShieldIdentityToUrl } from './shield-identity.js';
 import Hls from 'hls.js';
 import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
 import { SocialLogin } from '@capgo/capacitor-social-login';
@@ -514,7 +515,7 @@ function playEpisode(a, number) {
           const sendResolve = async () => {
             const result = await fetch(workerUrl + '/v1/episode-servers/resolve', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: await shieldHeaders({ 'Content-Type': 'application/json' }),
               signal: controller.signal,
               body: JSON.stringify(resolveBody)
             });
@@ -530,7 +531,7 @@ function playEpisode(a, number) {
             if (response.status === 404 && /كاش الحلقة/.test(String(payload.error || payload.message || ''))) {
               const titles = [...new Set([a.title, a.titleJa, ...(Array.isArray(a.names) ? a.names : [])]
                 .map(value => String(value || '').trim()).filter(Boolean))].slice(0, 8);
-              const refreshUrl = new URL(workerUrl + '/v1/episode-servers/' + encodeURIComponent(anilistId) + '/' + encodeURIComponent(number));
+              const refreshUrl = new URL(await addShieldIdentityToUrl(workerUrl + '/v1/episode-servers/' + encodeURIComponent(anilistId) + '/' + encodeURIComponent(number)));
               refreshUrl.searchParams.set('refresh', '1');
               refreshUrl.searchParams.set('titles', JSON.stringify(titles));
               const refreshedResponse = await fetch(refreshUrl.href, { signal: controller.signal });
@@ -995,7 +996,7 @@ function playEpisode(a, number) {
         }
         const workerUrl = String(import.meta.env?.VITE_CACHE_WORKER_URL || '').replace(/\/+$/, '');
         if (!workerUrl) throw new Error('عنوان Cloudflare Worker غير مضبوط في إعدادات بناء التطبيق');
-        const playback = new URL(workerUrl + '/v1/episode-servers/stream');
+        const playback = new URL(await addShieldIdentityToUrl(workerUrl + '/v1/episode-servers/stream'));
         playback.searchParams.set('animeId', String(anilistId));
         playback.searchParams.set('episode', String(Number(number)));
         playback.searchParams.set('serverType', serverType);
@@ -1388,7 +1389,7 @@ function playEpisode(a, number) {
         const witcherTitles = [...new Set([a.title, a.titleJa, ...(Array.isArray(a.names) ? a.names : []), ...String(a.keywords || '').split(/[،,|;]/)]
           .map(value => String(value || '').trim()).filter(Boolean))].slice(0, 8);
         const witcherQuery = '?titles=' + encodeURIComponent(JSON.stringify(witcherTitles));
-        fetch(cacheWorkerUrl + '/v1/episode-servers/' + anilistId + '/' + encodeURIComponent(number) + witcherQuery, { signal: controller.signal })
+        Promise.resolve(addShieldIdentityToUrl(cacheWorkerUrl + '/v1/episode-servers/' + anilistId + '/' + encodeURIComponent(number) + witcherQuery)).then(url => fetch(url, { signal: controller.signal }))
           .then(async response => {
             const data = await response.json().catch(() => ({}));
             if (!response.ok) throw new Error(data.error || 'تعذر جلب سيرفرات الحلقة');
@@ -1535,8 +1536,8 @@ function playEpisode(a, number) {
       };
       (async () => {
         if (!anime4upCacheUrl) throw new Error('رابط Worker غير مضبوط؛ تعذر استخدام كاش Anime4up المركزي.');
-        const requestUrl = anime4upCacheUrl + '?titles=' + encodeURIComponent(anime4upTitles.join('|'));
-        const cached = await fetchJson(requestUrl, { signal: controller.signal, timeoutMs: 25000 });
+        const requestUrl = await addShieldIdentityToUrl(anime4upCacheUrl + '?titles=' + encodeURIComponent(anime4upTitles.join('|')));
+        const cached = await fetchJson(requestUrl, { headers: await shieldHeaders(), signal: controller.signal, timeoutMs: 25000 });
         if (!alive() || controller.signal.aborted) return;
         const notes = [];
         const outcomes = await Promise.all((cached?.items || []).slice(0, 20).map(async item => {
@@ -1581,8 +1582,13 @@ function playEpisode(a, number) {
         else reportAnime4upStatus(summary);
       })().catch(async error => {
         if (!alive() || controller.signal.aborted) return;
-        // Worker failure (including a stale/missing route returning HTTP 404) must not
-        // disable Anime4up for every anime. Fall back to the provider's proven local flow.
+        // A Shield rejection is authoritative: never fall back to direct Anime4up
+        // requests, because that would bypass the Worker policy for revoked releases.
+        if (Number(error?.status) === 426) {
+          reportAnime4upStatus('هذا الإصدار لم يعد مسموحاً. حدّث AnimeZenKora للمتابعة.');
+          return;
+        }
+        // For network/availability failures, retain the existing provider fallback.
         try {
           const episodeUrl = await anime4upSource.findEpisodeUrl(anime4upTitles, Number(number));
           if (!episodeUrl) throw error;

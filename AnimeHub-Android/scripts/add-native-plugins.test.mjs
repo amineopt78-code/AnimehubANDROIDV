@@ -2,12 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { patchMainActivity, patchManifest, patchGradle } from './add-native-plugins.mjs';
 
-test('registers both native plugins exactly once', () => {
+test('registers all native plugins exactly once', () => {
   const nl = String.fromCharCode(10);
   const input = 'package com.animehub.mobile;' + nl + 'public class MainActivity extends BridgeActivity {}' + nl;
   const once = patchMainActivity(input);
   const twice = patchMainActivity(once);
   assert.equal(twice.split('registerPlugin(HeaderProxyPlugin.class);').length - 1, 1);
+  assert.equal(twice.split('registerPlugin(AZShieldIdentityPlugin.class);').length - 1, 1);
   assert.equal(twice.split('registerPlugin(Media3PlayerPlugin.class);').length - 1, 1);
   assert.ok(twice.includes('super.onCreate(savedInstanceState)'));
 });

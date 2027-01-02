@@ -41,7 +41,7 @@ The `az_shield_policy` row is created with enforcement disabled. This is intenti
 
 ## Rollout and tests
 
-1. Add policy storage and administrative controls.
+1. Add policy storage and owner-only administrative API.
 2. Configure and test a stable official Android release signing key. Never commit the keystore or passwords.
 3. Add a stable release identity to direct APK builds and expose a read-only policy response.
 4. Gate episode-server list, resolve, and stream endpoints using the metadata-only release policy, with enforcement initially disabled.
@@ -63,5 +63,43 @@ controls. The default migrated row remains disabled.
 
 This endpoint is only policy distribution. It does not establish APK
 authenticity, and no client-side response check can prevent a modified client
-from bypassing its own UI. Protected service enforcement and owner-only policy
-management are still separate follow-up work.
+from bypassing its own UI. The metadata-only policy gate is now integrated on
+the protected episode-server list, resolve, and stream routes. The gate remains
+inactive while `enabled=false`.
+
+
+## Owner-only policy API and dashboard (implemented; deployment pending)
+
+The Worker accepts policy updates only at `PUT /v1/shield/admin/policy`.
+The caller must have a valid AnimeZenKora account session, and the session
+email must exactly match the server-side `AZ_SHIELD_ADMIN_EMAIL` setting
+(case-insensitive). Configure that setting in the Cloudflare Worker environment;
+never place it in the APK or a public repository. If it is missing, writes fail
+closed with HTTP 503. Signed-in non-owners receive HTTP 403.
+
+The endpoint validates booleans, semantic version text, release/build ID lists,
+and SHA-256 certificate fingerprints before updating the single D1 policy row.
+It does not change policy unless a valid owner session explicitly sends a PUT.
+The Arabic owner dashboard source is available at `docs/az-shield-admin.html`.
+It uses the password-based `/v1/auth/login` endpoint, keeps the returned token
+in page memory only, reads the public policy endpoint, and submits changes to
+the owner-only PUT endpoint. It has not been hosted yet. GitHub Pages is not
+enabled for this repository, and the dashboard must not be treated as live.
+
+The dashboard requires an account that can sign in with email and password;
+Google-only login is not implemented in this first dashboard version. The
+Worker must be configured with `AZ_SHIELD_ADMIN_EMAIL` before owner writes can
+succeed. Do not put this value in the repository or APK.
+
+## Current rollout status (2027-01-02)
+
+- Android workflow run #813 completed successfully, including the full test
+  suite, build identity injection check, and debug APK build.
+- The dashboard source exists but is not hosted.
+- `feature/az-shield-enforcement` is a separate branch and is not currently
+  included in the `deploy-cache.yml` push branch allowlist. Therefore these
+  Worker changes have not been deployed by that workflow.
+- No owner email has been configured in the live Worker, no live policy write
+  has been made, and policy enforcement remains disabled in production.
+- Do not enable enforcement until the Worker deployment, owner authentication,
+  and official APK compatibility have been tested end-to-end.

@@ -1,5 +1,7 @@
 name: Build AnimeZenKora Android APK
 
+# AZ Shield owner-policy API and dashboard regression tests run in the standard test step.
+
 on:
   workflow_dispatch:
   pull_request:
@@ -8,7 +10,7 @@ on:
       - "AnimeHub-Android/**"
       - ".github/workflows/android-build.yml"
   push:
-    branches: [main, fix/subdl-auto-arabic, integrate/pd-mf-mf2-sources, feature/native-media3-player, feature/gofile-streamwish-vidhide, feature/account-watch-sync, feature/az-shield]
+    branches: [main, fix/subdl-auto-arabic, integrate/pd-mf-mf2-sources, feature/native-media3-player, feature/gofile-streamwish-vidhide, feature/account-watch-sync, feature/az-shield, feature/az-shield-enforcement]
     paths:
       - "AnimeHub-Android/**"
       - ".github/workflows/android-build.yml"
@@ -45,9 +47,20 @@ jobs:
       - name: Run JavaScript and installer tests
         working-directory: AnimeHub-Android
         run: npm test
+      - name: Verify AZ Shield build identity injection
+        working-directory: AnimeHub-Android
+        env:
+          AZ_SHIELD_RELEASE_ID: AZ-2027-${{ github.run_number }}
+          AZ_SHIELD_BUILD_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: node scripts/verify-shield-build-identity.mjs
       - name: Generate Android project
         working-directory: AnimeHub-Android
         run: npx cap add android
+      - name: Set Android version from package metadata
+        working-directory: AnimeHub-Android
+        env:
+          ANDROID_VERSION_CODE: "2"
+        run: node scripts/set-android-version.mjs
       - name: Install native header proxy and Media3 player
         working-directory: AnimeHub-Android
         run: node scripts/add-native-plugins.mjs

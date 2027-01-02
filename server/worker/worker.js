@@ -1,10 +1,12 @@
+import AZ_SHIELD_ADMIN_HTML from './az-shield-admin.js';
 // Redeploy current production worker from the active feature branch; behavior unchanged.
 // واجهة الكاش المركزي. لا يتصل بها إلا خادم AnimeHub (سر CACHE_API_KEY). لا مفاتيح R2 أو D1: الربط داخل Cloudflare.
 import { createStorage } from './storage.js';
+import { evaluateReleasePolicy, normalizeDirectReleaseIdentity } from './shield-policy.js';
 
 const RANK = { archive: 3, provider: 2, machine: 1 };
 const fail = (status, message) => Object.assign(new Error(message), { status });
-const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,HEAD,POST,PUT,DELETE,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type,Authorization,Range' } });
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,HEAD,POST,PUT,DELETE,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type,Authorization,Range,X-AZ-App-Version,X-AZ-Release-Id,X-AZ-Build-Id,X-AZ-Certificate-SHA256' } });
 const hex = buffer => Array.from(new Uint8Array(buffer), b => b.toString(16).padStart(2, '0')).join('');
 const sha256 = async text => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
 const limitOf = (value, fallback) => (Number(value) > 0 ? Number(value) : fallback);
@@ -136,7 +138,7 @@ const A4_UA = 'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML
 const a4Decode = s => String(s || '').replace(/&amp;/gi,'&').replace(/&quot;/gi,'"').replace(/&#39;|&apos;/gi,"'").replace(/&#x([0-9a-f]+);/gi,(_,n)=>String.fromCodePoint(parseInt(n,16))).replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Number(n)));
 const a4Text = s => a4Decode(String(s||'').replace(/<script\b[\s\S]*?<\/script>/gi,' ').replace(/<style\b[\s\S]*?<\/style>/gi,' ').replace(/<[^>]+>/g,' ')).replace(/\s+/g,' ').trim();
 const a4Attrs = s => { const o={}; for(const m of String(s||'').matchAll(/([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)) o[m[1].toLowerCase()]=a4Decode(m[2]??m[3]??m[4]??''); return o; };
-const a4Safe = (v,base) => { try { const u=new URL(a4Decode(v).replace(/\\\//g,'/'),base); return u.protocol==='https:'&&!u.username&&!u.password?u.href:''; } catch { return ''; } };
+const a4Safe = (v,base) => { try { const u=new URL(a4Decode(v).replaceAll('\\/', '/'),base); return u.protocol==='https:'&&!u.username&&!u.password?u.href:''; } catch { return ''; } };
 const a4Norm = s => a4Text(s).normalize('NFKC').toLowerCase().replace(/[\u064B-\u065F\u0670]/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 function a4EpisodeNumber(title,href) {
  const t=a4Text(title), slug=(()=>{try{return decodeURIComponent(new URL(href).pathname.split('/').filter(Boolean).pop()||'')}catch{return ''}})();
@@ -891,7 +893,7 @@ async function streamEpisodeServer(request, env, url) {
   const out = new Headers({
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET,HEAD,OPTIONS',
-    'Access-Control-Allow-Headers': 'Range,Content-Type',
+    'Access-Control-Allow-Headers': 'Range,Content-Type,X-AZ-App-Version,X-AZ-Release-Id,X-AZ-Build-Id,X-AZ-Certificate-SHA256',
     'Access-Control-Expose-Headers': 'Accept-Ranges,Content-Length,Content-Range,Content-Type',
     'Cache-Control': 'no-store',
     'Accept-Ranges': response.headers.get('Accept-Ranges') || 'bytes',
@@ -945,9 +947,19 @@ async function authBody(request) {
 export default {
   async fetch(request, env) {
     try {
-      if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,HEAD,POST,PUT,DELETE,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type,Authorization,Range' } });
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,HEAD,POST,PUT,DELETE,OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type,Authorization,Range,X-AZ-App-Version,X-AZ-Release-Id,X-AZ-Build-Id,X-AZ-Certificate-SHA256' } });
       const url = new URL(request.url);
       const [version, resource, raw] = url.pathname.split('/').filter(Boolean);
+      // Public dashboard shell; all policy writes still require owner authentication below.
+      if (url.pathname === '/admin' || url.pathname === '/admin/') {
+        return new Response(AZ_SHIELD_ADMIN_HTML, { status: 200, headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+          'Referrer-Policy': 'no-referrer',
+          'Access-Control-Allow-Origin': '*'
+        } });
+      }
 
       const authRoute = version === 'v1' && resource === 'auth' && ['register','login','google','me','profile','watchtime','logout'].includes(raw || '');
       if (authRoute) {
@@ -1190,6 +1202,67 @@ export default {
           updatedAt: row?.updated_at || ''
         }, 200);
       }
+      // Owner-only AZ Shield policy mutation. The owner is configured server-side in AZ_SHIELD_ADMIN_EMAIL.
+      const shieldAdminRoute = version === 'v1' && resource === 'shield' && raw === 'admin' && url.pathname.startsWith('/v1/shield/admin/');
+      if (shieldAdminRoute) {
+        if (!env.AZ_SHIELD_ADMIN_EMAIL) throw fail(503, 'إعداد مالك AZ Shield غير مكتمل');
+        const user = await authUser(request, env);
+        const ownerEmail = String(env.AZ_SHIELD_ADMIN_EMAIL).trim().toLowerCase();
+        if (!ownerEmail || String(user.email || '').trim().toLowerCase() !== ownerEmail) throw fail(403, 'هذه العملية متاحة لمالك AZ Shield فقط');
+        if (url.pathname === '/v1/shield/admin/access' && request.method === 'GET') {
+          return json({ ok: true, isOwner: true });
+        }
+        if (url.pathname !== '/v1/shield/admin/policy' || request.method !== 'PUT') throw fail(405, 'طريقة الطلب غير مدعومة');
+        const body = await authBody(request);
+        const policy = body.policy;
+        if (!policy || typeof policy !== 'object' || Array.isArray(policy)) throw fail(400, 'سياسة الحماية غير صالحة');
+        if (typeof policy.enabled !== 'boolean' || typeof policy.emergencyDisabled !== 'boolean') throw fail(400, 'حالة الحماية أو الإيقاف الطارئ غير صالحة');
+        const minimumVersion = String(policy.minimumVersion || '').trim();
+        if (minimumVersion && !/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(minimumVersion)) throw fail(400, 'الحد الأدنى للإصدار غير صالح');
+        const cleanList = (value, name, pattern) => {
+          if (value === undefined) return [];
+          if (!Array.isArray(value) || value.length > 500 || value.some(item => typeof item !== 'string' || !pattern.test(item))) throw fail(400, 'قائمة ' + name + ' غير صالحة');
+          return [...new Set(value.map(item => item.trim()))];
+        };
+        const blockedReleaseIds = cleanList(policy.blockedReleaseIds, 'Release ID', /^[A-Za-z0-9._:-]{1,128}$/);
+        const blockedBuildIds = cleanList(policy.blockedBuildIds, 'Build ID', /^[A-Za-z0-9._:-]{1,128}$/);
+        const blockedCertificateSha256 = cleanList(policy.blockedCertificateSha256, 'بصمات التوقيع', /^(?:[A-Fa-f0-9]{2}:){31}[A-Fa-f0-9]{2}$/);
+        const updatedAt = new Date().toISOString();
+        await env.DB.prepare('UPDATE az_shield_policy SET enabled = ?, emergency_disabled = ?, minimum_version = ?, policy_json = ?, updated_at = ? WHERE id = 1')
+          .bind(policy.enabled ? 1 : 0, policy.emergencyDisabled ? 1 : 0, minimumVersion, JSON.stringify({ blockedReleaseIds, blockedBuildIds, blockedCertificateSha256 }), updatedAt).run();
+        return json({ ok: true, updatedAt, policy: { enabled: policy.enabled, emergencyDisabled: policy.emergencyDisabled, minimumVersion, blockedReleaseIds, blockedBuildIds, blockedCertificateSha256 } });
+      }
+      // AZ Shield metadata enforcement is limited to public playback/source endpoints.
+      // Client metadata is forgeable; this retires old unmodified releases, not modified APKs.
+      const shieldProtectedRoute = (
+        (version === 'v1' && resource === 'episode-servers' && (
+          (/^\d+$/.test(raw || '') && /^\d+(?:\.\d+)?$/.test(url.pathname.split('/').filter(Boolean)[3] || '') && request.method === 'GET') ||
+          (raw === 'resolve' && request.method === 'POST') ||
+          (raw === 'stream' && ['GET','HEAD'].includes(request.method))
+        )) ||
+        (/^\/v1\/anime4up-servers\/\d+\/\d+(?:\.\d+)?$/.test(url.pathname) && request.method === 'GET')
+      );
+      if (shieldProtectedRoute) {
+        const identityResult = normalizeDirectReleaseIdentity({
+          version: request.headers.get('X-AZ-App-Version') || url.searchParams.get('azVersion'),
+          releaseId: request.headers.get('X-AZ-Release-Id') || url.searchParams.get('azReleaseId'),
+          buildId: request.headers.get('X-AZ-Build-Id') || url.searchParams.get('azBuildId'),
+          certificateSha256: request.headers.get('X-AZ-Certificate-SHA256') || url.searchParams.get('azCertificateSha256')
+        });
+        const policyRow = await env.DB.prepare('SELECT enabled, emergency_disabled, minimum_version, policy_json FROM az_shield_policy WHERE id = 1').first();
+        let configured = {};
+        try { configured = policyRow?.policy_json ? JSON.parse(policyRow.policy_json) : {}; } catch {}
+        const strings = value => Array.isArray(value) ? value.filter(x => typeof x === 'string').slice(0, 500) : [];
+        const decision = evaluateReleasePolicy({
+          enabled: Boolean(policyRow?.enabled),
+          emergencyDisabled: Boolean(policyRow?.emergency_disabled),
+          minimumVersion: String(policyRow?.minimum_version || '').slice(0, 32),
+          blockedReleaseIds: strings(configured.blockedReleaseIds),
+          blockedBuildIds: strings(configured.blockedBuildIds),
+          blockedCertificateSha256: strings(configured.blockedCertificateSha256)
+        }, identityResult);
+        if (!decision.allowed) throw fail(426, 'هذا الإصدار لم يعد مسموحاً. حدّث AnimeZenKora للمتابعة.');
+      }
       const publicEpisodeRead = request.method === 'GET' && version === 'v1' && resource === 'episode-servers' && /^\d+$/.test(raw || '') && /^\d+(?:\.\d+)?$/.test(url.pathname.split('/').filter(Boolean)[3] || '');
       const publicEpisodeResolve = request.method === 'POST' && version === 'v1' && resource === 'episode-servers' && raw === 'resolve';
       const publicEpisodeStream = version === 'v1' && resource === 'episode-servers' && raw === 'stream' && ['GET','HEAD'].includes(request.method);
@@ -1199,7 +1272,7 @@ export default {
       const anime4upRoute = /^\/v1\/anime4up-servers\/\d+\/\d+(?:\.\d+)?$/.test(url.pathname);
       const publicAnime4upRead = request.method === 'GET' && anime4upRoute;
       if (anime4upRoute && request.method !== 'GET') throw fail(403, 'الكتابة إلى كاش MegaMax معطلة');
-      if (!authRoute && !shieldPolicyRoute && !publicEpisodeRead && !publicEpisodeResolve && !publicEpisodeStream && !publicAnime4upRead && !characterListRoute && !characterHeartRoute && !newsRoute && !await authorized(request, env)) throw fail(401, 'غير مصرح');
+      if (!authRoute && !shieldPolicyRoute && !shieldAdminRoute && !publicEpisodeRead && !publicEpisodeResolve && !publicEpisodeStream && !publicAnime4upRead && !characterListRoute && !characterHeartRoute && !newsRoute && !await authorized(request, env)) throw fail(401, 'غير مصرح');
       // لا تهيّئ مخزن الترجمات في طلبات السيرفرات؛ GoFile وحل روابط الحلقات
       // يعتمدان على D1 فقط، وأي فشل في R2/إعداد التخزين يجب ألا يعطّل تشغيلها.
       let storage = null;
