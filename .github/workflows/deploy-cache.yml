@@ -69,6 +69,6 @@ jobs:
           $WRANGLER d1 execute animehub-cache --remote --yes --file=schema.sql
           $WRANGLER d1 execute animehub-cache --remote --yes --file=migrate-episode-server-types.sql
           $WRANGLER d1 execute animehub-cache --remote --yes --file=migrate-az-shield.sql
-          $WRANGLER deploy
+          $WRANGLER deploy --keep-vars
           printf '%s' "$CACHE_API_KEY" | $WRANGLER secret put CACHE_API_KEY
           if [ -n "$PIXELDRAIN_API_KEY" ]; then printf '%s' "$PIXELDRAIN_API_KEY" | $WRANGLER secret put PIXELDRAIN_API_KEY; fi
